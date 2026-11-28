@@ -19,7 +19,7 @@ import { SearchField } from "@/common/components/search-field";
 import { searchMatcher } from "@/common/lib/search";
 import { Button } from "@/common/ui/button";
 import { cn } from "@/common/lib/utils";
-import { addQuestionAction, archiveQuestionAction, decideAction, structureAction, undoDecisionAction, updateQuestionAction, type StructureEdit } from "../actions";
+import { addQuestionAction, archiveQuestionAction, createBlockRulesAction, decideAction, structureAction, undoDecisionAction, updateBlockRulesAction, updateQuestionAction, type ActionResult, type StructureEdit } from "../actions";
 import type { Block } from "../blocks";
 import type { Question, QueueItem } from "../data";
 import { levelName, liveTopics, MAX_LEVEL, subtopicNames, topicSteps, type Structure, type TopicDef } from "../lib/structure";
@@ -30,6 +30,8 @@ const input =
 const label = "flex flex-col gap-1.5 text-[13px] font-medium";
 const cleanName = (v: string) => v.replace(/\s+/g, " ").trim();
 const edit = (e: StructureEdit) => () => structureAction(e);
+/** The steps every Level 1+ subtopic shows, even empty (the curriculum owner's standard ladder). */
+const STANDARD_STEPS = new Set(["1.1", "2.1", "2.2", "3.1", "3.2"]);
 
 function Chip({ on, onClick, children, tone = "dark" }: { on: boolean; onClick: () => void; children: React.ReactNode; tone?: "dark" | "accent" }) {
   return (
@@ -180,31 +182,40 @@ function RoadmapEditor({ structure, questions, blocks }: { structure: Structure;
   const stepText = (code: string | null) => (code ? `Up to ${code} ${structure.steps.find((s) => s.code === code)?.label ?? ""}`.trim() : "Every step");
 
   return (
-    <div className="flex flex-wrap items-start gap-5">
+    // Levels run across the top (there are only a few), so the topics and questions below get the full width.
+    <div className="flex flex-col gap-5">
       {dialog}
-      <nav aria-label="Levels" className="flex min-w-0 flex-[1_1_220px] flex-col gap-1 rounded-xl border border-border bg-card p-3">
-        {structure.levels.map((l) => {
-          const count = questions.filter((q) => q.level === l.level && !q.archived).length;
-          const on = l.level === lvl.level;
-          const live = l.topics.filter((x) => !x.archived).length;
-          return (
-            <button
-              key={l.level}
-              type="button"
-              aria-pressed={on}
-              onClick={() => pickLevel(l.level)}
-              className={cn("flex min-h-12 items-center gap-3 rounded-lg border px-3 text-left", on ? "border-accent-border bg-accent" : "border-transparent hover:bg-muted")}
-            >
-              <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg font-heading text-[13px] font-bold", on ? "bg-primary text-primary-foreground" : "bg-muted")}>L{l.level}</span>
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate font-semibold">{l.title ? `${levelName(l.level)} · ${l.title}` : levelName(l.level)}</span>
-                <span className="text-xs text-muted-foreground">{live ? `${live} topics · ${count} questions` : "No topics yet"}</span>
-              </span>
-            </button>
-          );
-        })}
+      <nav aria-label="Levels" className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-2.5">
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+          {structure.levels.map((l) => {
+            const count = questions.filter((q) => q.level === l.level && !q.archived).length;
+            const on = l.level === lvl.level;
+            const live = l.topics.filter((x) => !x.archived).length;
+            return (
+              <button
+                key={l.level}
+                type="button"
+                aria-pressed={on}
+                onClick={() => pickLevel(l.level)}
+                title={l.title ? `${levelName(l.level)} · ${l.title}` : levelName(l.level)}
+                className={cn("flex min-h-12 shrink-0 items-center gap-2.5 rounded-lg border px-2.5 text-left", on ? "border-accent-border bg-accent" : "border-transparent hover:bg-muted")}
+              >
+                <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg font-heading text-[13px] font-bold", on ? "bg-primary text-primary-foreground" : "bg-muted")}>L{l.level}</span>
+                <span className="flex min-w-0 flex-col">
+                  <span className="max-w-40 truncate text-[13px] font-semibold">{l.title ? `${levelName(l.level)} · ${l.title}` : levelName(l.level)}</span>
+                  <span className="text-[11px] whitespace-nowrap text-muted-foreground">{live ? `${live} topics · ${count} questions` : "No topics yet"}</span>
+                </span>
+              </button>
+            );
+          })}
+          {open?.kind !== "addLevel" && nextLevel <= MAX_LEVEL ? (
+            <Button variant="ghost" className="h-12 shrink-0 text-primary" onClick={() => setOpen({ kind: "addLevel" })}>
+              <Plus aria-hidden="true" className="size-4" /> Add level
+            </Button>
+          ) : null}
+        </div>
         {open?.kind === "addLevel" ? (
-          <div className="mt-1">
+          <div className="max-w-xl px-1 pb-1">
             <NameForm
               fieldLabel={`Title for Level ${nextLevel} (optional)`}
               placeholder="e.g. Advanced DP"
@@ -229,14 +240,10 @@ function RoadmapEditor({ structure, questions, blocks }: { structure: Structure;
               }
             />
           </div>
-        ) : nextLevel <= MAX_LEVEL ? (
-          <Button variant="ghost" className="mt-1 h-10 justify-start text-primary" onClick={() => setOpen({ kind: "addLevel" })}>
-            <Plus aria-hidden="true" className="size-4" /> Add level
-          </Button>
         ) : null}
       </nav>
 
-      <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-4">
         <section aria-label={`${levelName(lvl.level)} topics`} className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-col">
@@ -684,19 +691,34 @@ function QuestionList({
   const [adding, setAdding] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(BLANK);
+  // Question pools that are open (by block or step key); all hidden at first.
+  const [openPools, setOpenPools] = useState<Set<string>>(() => new Set());
+  const togglePool = (id: string) =>
+    setOpenPools((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const here = questions.filter((q) => q.level === level && q.topic === topic.name && q.subtopic === subtopic);
   const live = here.filter((q) => !q.archived);
   const archived = here.filter((q) => q.archived);
-  // The topic's sheet blocks (rules + pool), in sheet order; questions in them are shown there.
-  const topicBlocks = subtopic === null ? blocks.filter((b) => b.level === level && b.topic === topic.name) : [];
+  // The sheet blocks (rules + pool) on this page, in sheet order; questions in them are shown there. A block
+  // belongs to the subtopic its questions are in (Level 1+), or to the topic page when they have none (Level 0).
+  const topicBlocks = blocks.filter(
+    (b) =>
+      b.level === level &&
+      b.topic === topic.name &&
+      (subtopic === null ? !questions.some((q) => q.blockId === b.id && q.subtopic !== null) : questions.some((q) => q.blockId === b.id && q.subtopic === subtopic)),
+  );
+  // Level 1+: the page walks the standard steps; each shows its block (rules + pool) or an empty rules box and its questions.
+  const stepped = level > 0;
   const blockIds = new Set(topicBlocks.map((b) => b.id));
   const loose = live.filter((q) => !q.blockId || !blockIds.has(q.blockId));
   const steps = level === 0 ? [{ code: "", label: topicBlocks.length ? "Other questions (not in a block)" : "Questions" }] : topicSteps(structure, level, topic.name);
   const known = new Set(steps.map((s) => s.code));
   const other = level === 0 ? [] : loose.filter((q) => !known.has(q.step));
-  // With blocks, the plain list only shows when something is outside them.
-  const groups = topicBlocks.length && !loose.length ? [] : other.length ? [...steps, { code: "other", label: "Other steps (archived or past this topic's last step)" }] : steps;
   const linkPreview = (d: Draft) => (d.url.trim() ? `${d.title.trim()} → ${d.url.trim()}` : `${d.title.trim()} (no link, plain text)`);
 
   function startAdd(key: string) {
@@ -826,78 +848,137 @@ function QuestionList({
     );
   }
 
+  /**
+   * A pool of questions: "POOL OF QUESTIONS · n" with the ▾/▴ arrow (hidden at first) and "+ Add question",
+   * then the questions under their headings. `key` names it (a block's or a step's); new questions go to
+   * `step` and, when given, into block `blockId`.
+   */
+  function poolSection(key: string, pool: Question[], where: string, step: string, blockId: string | null, stepNote = false) {
+    // Runs of questions under the same heading, in pool order ("" = no heading). Runs, not unique
+    // headings: a pool can repeat one (If else has "Pick 1 from this ->" twice, each its own group).
+    const runs: { heading: string; qs: Question[] }[] = [];
+    for (const q of pool) {
+      if (runs.at(-1)?.heading === q.poolGroup) runs.at(-1)!.qs.push(q);
+      else runs.push({ heading: q.poolGroup, qs: [q] });
+    }
+    const hidden = !openPools.has(key) && adding !== key;
+    const poolId = `pool-${key.replace(/[^\w-]/g, "_")}`;
+    return (
+      <div className="flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold tracking-wide text-muted-foreground uppercase">Pool of questions · {pool.length}</span>
+            {pool.length ? (
+              <button
+                type="button"
+                aria-expanded={!hidden}
+                aria-controls={poolId}
+                onClick={() => togglePool(key)}
+                aria-label={hidden ? "Show questions" : "Hide questions"}
+                title={hidden ? "Show questions" : "Hide questions"}
+                className="inline-flex size-7 items-center justify-center rounded-md border border-input bg-card text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+              >
+                {/* ▾ closed, ▴ open */}
+                <ChevronDown aria-hidden="true" className={cn("size-4 transition-transform", !hidden && "rotate-180")} />
+              </button>
+            ) : null}
+          </span>
+          <Button variant="ghost" className="h-9 text-primary" onClick={() => startAdd(key)}>
+            {adding === key ? "Cancel" : "+ Add question"}
+          </Button>
+        </div>
+        {!pool.length && adding !== key ? <span className="text-[13px] text-muted-foreground">No questions for this step</span> : null}
+        {hidden ? null : (
+          <div id={poolId} className="flex flex-col gap-2.5">
+            {runs.map((run, i) => (
+              <div key={`${i}|${run.heading}`} className="flex flex-col gap-2">
+                {run.heading ? <span className="text-[13px] font-semibold text-sidebar-foreground">{run.heading}</span> : null}
+                {run.qs.map((q) => questionRow(q, stepNote))}
+              </div>
+            ))}
+            {adding === key ? addForm(where, step, blockId, runs.at(-1)?.heading ?? "") : null}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  /** A sheet block: its rules, then its pool. `showStep`: its own title and Step badge (off under a step heading). */
+  function blockCard(b: Block, showStep: boolean) {
+    const pool = live.filter((q) => q.blockId === b.id && q.subtopic === subtopic);
+    return (
+      <div key={b.id} className="flex flex-col gap-3">
+        <BlockRules block={b} showStep={showStep} showTitle={showStep} />
+        {/* Level 1+ questions need a step: the block's. */}
+        {poolSection(`block:${b.id}`, pool, `${path} · ${b.ratingStep || `Step ${b.step}`}`, level > 0 ? b.step : "", b.id)}
+      </div>
+    );
+  }
+
+  /** A step (or Level 0 topic) with no block yet: an empty rules box, then its questions. */
+  function emptyStep(step: string, qs: Question[], where: string) {
+    return (
+      <div className="flex flex-col gap-3">
+        <EmptyBlockRules place={{ level, topic: topic.name, subtopic, step }} hasQuestions={qs.length > 0} />
+        {poolSection(`step:${step}`, qs, where, step, null)}
+      </div>
+    );
+  }
+
   return (
     <section aria-label={`Questions in ${path}`} className="overflow-hidden rounded-xl border border-border bg-card">
       {dialog}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
         <div className="flex flex-col">
           <h2 className="text-base font-semibold">{path}</h2>
-          <span className="text-xs text-muted-foreground">
-            {topicBlocks.length ? "As in the interaction sheet: each block's rules, then its pool of questions" : "Questions by step · instructors pick from these when logging"}
-          </span>
+          <span className="text-xs text-muted-foreground">Each step&apos;s rules, then its pool of questions · instructors pick from these when logging</span>
         </div>
         <span className="text-xs text-muted-foreground">{live.length} questions</span>
       </div>
 
-      {topicBlocks.map((b) => {
-        const pool = live.filter((q) => q.blockId === b.id);
-        const key = `block:${b.id}`;
-        // Runs of questions under the same heading, in pool order ("" = no heading). Runs, not unique
-        // headings: a pool can repeat one (If else has "Pick 1 from this ->" twice, each its own group).
-        const runs: { heading: string; qs: Question[] }[] = [];
-        for (const q of pool) {
-          if (runs.at(-1)?.heading === q.poolGroup) runs.at(-1)!.qs.push(q);
-          else runs.push({ heading: q.poolGroup, qs: [q] });
-        }
-        return (
-          <div key={b.id} className="flex flex-col gap-3 border-b border-muted px-4 py-4 last:border-b-0">
-            <BlockRules block={b} />
-            <div className="flex flex-col gap-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold tracking-wide text-muted-foreground uppercase">Pool of questions · {pool.length}</span>
-                <Button variant="ghost" className="h-9 text-primary" onClick={() => startAdd(key)}>
-                  {adding === key ? "Cancel" : "+ Add to this block"}
-                </Button>
+      {stepped
+        ? [...steps, ...(other.length || topicBlocks.some((b) => !known.has(b.step)) ? [{ code: "other", label: "Other steps (archived or past this topic's last step)" }] : [])].map((step) => {
+            const stepBlocks = topicBlocks.filter((b) => (step.code === "other" ? !known.has(b.step) : b.step === step.code));
+            const qs = step.code === "other" ? other : loose.filter((q) => q.step === step.code);
+            // Only the standard ladder (1.1 · 2.1 · 2.2 · 3.1 · 3.2) always shows; other steps (1.2, 1.3, 4.1, 4.2…)
+            // only where a sheet uses them, so they're hidden while empty.
+            if (!STANDARD_STEPS.has(step.code) && step.code !== "other" && !stepBlocks.length && !qs.length && adding !== `step:${step.code}`) return null;
+            return (
+              <div key={step.code} className="flex flex-col gap-3 border-b border-muted px-4 py-3.5 last:border-b-0">
+                <span className="flex items-center gap-2.5">
+                  {step.code !== "other" ? (
+                    <span className={cn("rounded-md px-2 py-0.5 text-xs font-bold tabular", step.code.startsWith("1.") ? "bg-muted" : "bg-accent text-accent-foreground")}>{step.code}</span>
+                  ) : null}
+                  <span className="font-semibold">{step.label}</span>
+                </span>
+                {stepBlocks.map((b) => blockCard(b, false))}
+                {step.code === "other"
+                  ? qs.map((q) => questionRow(q, true))
+                  : stepBlocks.length
+                    ? qs.length
+                      ? poolSection(`step:${step.code}`, qs, `${path} · ${step.code}`, step.code, null)
+                      : null
+                    : emptyStep(step.code, qs, `${path} · ${step.code}`)}
               </div>
-              {runs.map((run, i) => (
-                <div key={`${i}|${run.heading}`} className="flex flex-col gap-2">
-                  {run.heading ? <span className="text-[13px] font-semibold text-sidebar-foreground">{run.heading}</span> : null}
-                  {run.qs.map((q) => questionRow(q))}
-                </div>
-              ))}
-              {!pool.length && adding !== key ? <span className="text-[13px] text-muted-foreground">No questions in this block yet</span> : null}
-              {adding === key ? addForm(`${path} · ${b.ratingStep || `Step ${b.step}`}`, "", b.id, runs.at(-1)?.heading ?? "") : null}
-            </div>
-          </div>
-        );
-      })}
-
-      {groups.map((step) => {
-        const qs = step.code === "other" ? other : loose.filter((q) => (level === 0 ? true : q.step === step.code));
-        const open = adding === step.code;
-        return (
-          <div key={step.code || "all"} className="flex flex-col gap-2.5 border-b border-muted px-4 py-3 last:border-b-0">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="flex items-center gap-2.5">
-                {step.code && step.code !== "other" ? (
-                  <span className={cn("rounded-md px-2 py-0.5 text-xs font-bold tabular", step.code.startsWith("1.") ? "bg-muted" : "bg-accent text-accent-foreground")}>{step.code}</span>
-                ) : null}
-                <span className="font-semibold">{step.label}</span>
-              </span>
-              {step.code !== "other" ? (
-                <Button variant="ghost" className="h-9 text-primary" onClick={() => startAdd(step.code)}>
-                  {open ? "Cancel" : "+ Add question"}
-                </Button>
-              ) : null}
-            </div>
-            {qs.map((q) => questionRow(q, step.code === "other"))}
-            {step.code !== "other" && !qs.length && !open ? (
-              <span className={cn("text-[13px] font-medium", step.code.startsWith("1.") || level === 0 ? "text-muted-foreground" : "text-warning")}>No question yet for this step</span>
+            );
+          })
+        : (
+          <>
+            {topicBlocks.map((b) => (
+              <div key={b.id} className="border-b border-muted px-4 py-4 last:border-b-0">
+                {blockCard(b, true)}
+              </div>
+            ))}
+            {!topicBlocks.length ? (
+              <div className="px-4 py-4">{emptyStep("", loose, path)}</div>
+            ) : loose.length ? (
+              <div className="flex flex-col gap-3 border-b border-muted px-4 py-4 last:border-b-0">
+                <span className="font-semibold">Other questions (not in a block)</span>
+                {poolSection("step:", loose, path, "", null)}
+              </div>
             ) : null}
-            {open ? addForm(`${path}${step.code ? ` · ${step.code}` : ""}`, step.code, null, "") : null}
-          </div>
-        );
-      })}
+          </>
+        )}
 
       {archived.length ? (
         <details className="border-t border-border px-4 py-3 text-[13px]">
@@ -919,13 +1000,14 @@ function QuestionList({
 }
 
 /**
- * A sheet block's rules, as in the interaction sheet: step and step-wise rating, how many to ask,
- * hints, whether revisiting is mandatory, suggested time, and what to expect / when to stop. Only
- * the columns the sheet fills are shown. Also used for level-wide notes (no topic). The rules start
- * hidden behind "Show rules" so the questions stay in view; "How many to ask" stays visible.
+ * A sheet block's rules, as in the interaction sheet: step-wise rating, how many to ask, hints, whether
+ * revisiting is mandatory, suggested time, and what to expect / when to stop. Only the filled columns
+ * show. Also used for level-wide notes (no topic). Closed at first: a click anywhere on the box opens
+ * or closes it ("How many to ask" stays visible); open, it has "Edit rules".
  */
-function BlockRules({ block: b }: { block: Block }) {
+function BlockRules({ block: b, showStep = true, showTitle = true }: { block: Block; showStep?: boolean; showTitle?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const rules: [string, string][] = [
     ["How many to ask", b.ask],
     ["Hints", b.hints],
@@ -933,35 +1015,129 @@ function BlockRules({ block: b }: { block: Block }) {
     ["Suggested time", b.minutes ? `${b.minutes}${/\d$/.test(b.minutes) ? " min" : ""}` : ""],
   ];
   const shown = rules.filter(([, v]) => v.trim());
-  const hasRules = !!(shown.length || b.expectation || b.poolNote);
   const panelId = `block-rules-${b.id}`;
+  const header = (
+    <>
+      {showStep && b.step ? <span className="rounded-md bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground tabular">Step {b.step}</span> : null}
+      {showTitle ? <span className="font-semibold whitespace-pre-line">{b.ratingStep || "Continued"}</span> : <span className="text-xs font-bold tracking-wide text-muted-foreground uppercase">Rules</span>}
+      {b.ask && !open ? <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">{b.ask}</span> : null}
+    </>
+  );
+  // The whole box opens and closes on click (not while selecting text, not while editing); the header row
+  // is the keyboard-reachable button, the arrow only a sign.
+  const toggle = () => {
+    if (editing) return;
+    setOpen((v) => !v);
+  };
   return (
-    <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-card px-3.5 py-3">
-      <div className="flex flex-wrap items-center gap-2">
-        {b.step ? <span className="rounded-md bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground tabular">Step {b.step}</span> : null}
-        <span className="font-semibold whitespace-pre-line">{b.ratingStep || "Continued"}</span>
-        {b.ask && !open ? <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">{b.ask}</span> : null}
-        {hasRules ? (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={panelId}
-            onClick={() => setOpen(!open)}
-            className="ml-auto inline-flex h-8 items-center gap-1 rounded-md border border-input bg-card px-2.5 text-xs font-semibold hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-          >
-            <ChevronDown aria-hidden="true" className={cn("size-3.5 transition-transform", open && "rotate-180")} />
-            {open ? "Hide rules" : "Show rules"}
-          </button>
-        ) : null}
-      </div>
-      {open ? <BlockRuleDetails id={panelId} block={b} shown={shown} /> : null}
+    <div
+      onClick={() => {
+        if (window.getSelection()?.toString()) return;
+        toggle();
+      }}
+      className={cn("flex flex-col gap-2.5 rounded-lg border border-border bg-card px-3.5 py-3", editing ? "border-primary" : "cursor-pointer hover:border-accent-border")}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        aria-label={`${open ? "Hide" : "Show"} rules${showTitle && b.ratingStep ? ` for ${b.ratingStep}` : ""}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggle();
+        }}
+        className="flex w-full flex-wrap items-center gap-2 rounded-md text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+      >
+        {header}
+        {!editing ? <ChevronDown aria-hidden="true" className={cn("ml-auto size-4 text-muted-foreground transition-transform", open && "rotate-180")} /> : null}
+      </button>
+      {open && editing ? (
+        <BlockRulesForm initial={rulesOf(b)} id={panelId} save={(d) => updateBlockRulesAction(b.id, d)} onDone={() => setEditing(false)} />
+      ) : open ? (
+        <div id={panelId} className="flex flex-col gap-2.5">
+          <BlockRuleDetails block={b} shown={shown} />
+          <div className="flex justify-end">
+            <Button
+              variant="outline"
+              className="h-9"
+              onClick={(e) => {
+                e.stopPropagation();
+                setEditing(true);
+              }}
+            >
+              <Pencil aria-hidden="true" className="size-3.5" /> Edit rules
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function BlockRuleDetails({ id, block: b, shown }: { id: string; block: Block; shown: [string, string][] }) {
+/**
+ * The rules box of a step (or Level 0 topic) that has no block yet: "No rules yet", opening on click like
+ * BlockRules. "Edit rules" creates the block (createBlockRulesAction) and moves the step's questions into it;
+ * a block shows on the page its questions are on, so the step needs a question first.
+ */
+function EmptyBlockRules({ place, hasQuestions }: { place: { level: number; topic: string; subtopic: string | null; step: string }; hasQuestions: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const panelId = `rules-${place.level}-${place.topic}-${place.subtopic ?? ""}-${place.step}`.replace(/[^\w-]/g, "_");
+  const toggle = () => {
+    if (editing) return;
+    setOpen((v) => !v);
+  };
   return (
-    <div id={id} className="flex flex-col gap-2.5">
+    <div
+      onClick={() => {
+        if (window.getSelection()?.toString()) return;
+        toggle();
+      }}
+      className={cn("flex flex-col gap-2.5 rounded-lg border border-dashed border-border bg-card px-3.5 py-3", editing ? "border-primary" : "cursor-pointer hover:border-accent-border")}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        aria-label={open ? "Hide rules" : "Show rules"}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggle();
+        }}
+        className="flex w-full flex-wrap items-center gap-2 rounded-md text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+      >
+        <span className="text-xs font-bold tracking-wide text-muted-foreground uppercase">Rules</span>
+        <span className="text-xs text-muted-foreground">No rules yet</span>
+        {!editing ? <ChevronDown aria-hidden="true" className={cn("ml-auto size-4 text-muted-foreground transition-transform", open && "rotate-180")} /> : null}
+      </button>
+      {open && editing ? (
+        <BlockRulesForm initial={NO_RULES} id={panelId} save={(d) => createBlockRulesAction(place, d)} onDone={() => setEditing(false)} />
+      ) : open ? (
+        <div id={panelId} className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[13px] text-muted-foreground">
+            {hasQuestions ? "No rules written for this step yet." : "No rules yet. Add a question to this step first, then its rules."}
+          </p>
+          <Button
+            variant="outline"
+            className="h-9"
+            disabled={!hasQuestions}
+            onClick={(e) => {
+              e.stopPropagation();
+              setEditing(true);
+            }}
+          >
+            <Pencil aria-hidden="true" className="size-3.5" /> Edit rules
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function BlockRuleDetails({ block: b, shown }: { block: Block; shown: [string, string][] }) {
+  if (!shown.length && !b.expectation && !b.poolNote) return <p className="text-[13px] text-muted-foreground">No rules written for this block yet.</p>;
+  return (
+    <>
       {b.poolNote ? <p className="text-[13px] whitespace-pre-line text-sidebar-foreground">{b.poolNote}</p> : null}
       {shown.length ? (
         <dl className="grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
@@ -979,7 +1155,75 @@ function BlockRuleDetails({ id, block: b, shown }: { id: string; block: Block; s
           <p className="mt-0.5 text-[13px] leading-relaxed whitespace-pre-line">{b.expectation}</p>
         </div>
       ) : null}
-    </div>
+    </>
+  );
+}
+
+type RulesDraft = { ratingStep: string; ask: string; hints: string; revisit: string; minutes: string; expectation: string; poolNote: string };
+const rulesOf = (b: Block): RulesDraft => ({ ratingStep: b.ratingStep, ask: b.ask, hints: b.hints, revisit: b.revisit, minutes: b.minutes, expectation: b.expectation, poolNote: b.poolNote });
+const NO_RULES: RulesDraft = { ratingStep: "", ask: "", hints: "", revisit: "", minutes: "", expectation: "", poolNote: "" };
+
+const RULE_FIELDS: { key: keyof RulesDraft; label: string; rows: number; max: number }[] = [
+  { key: "ratingStep", label: "Step-wise rating (block title)", rows: 1, max: 500 },
+  { key: "ask", label: "How many to ask", rows: 2, max: 2000 },
+  { key: "hints", label: "Hints", rows: 2, max: 2000 },
+  { key: "revisit", label: "If the student can't answer (revisit mandatory, or proceed?)", rows: 3, max: 2000 },
+  { key: "minutes", label: "Suggested time (min)", rows: 1, max: 100 },
+  { key: "expectation", label: "What we expect & when to stop", rows: 4, max: 4000 },
+  { key: "poolNote", label: "Note above the pool (optional)", rows: 2, max: 4000 },
+];
+
+/** "Edit rules": every rule as a text box; saving asks first, listing what changes. */
+function BlockRulesForm({ initial, id, save, onDone }: { initial: RulesDraft; id: string; save: (draft: RulesDraft) => Promise<ActionResult>; onDone: () => void }) {
+  const { ask, dialog, pending } = useConfirm();
+  const [draft, setDraft] = useState<RulesDraft>(initial);
+  const changes = RULE_FIELDS.filter((f) => draft[f.key].trim() !== initial[f.key].trim()).map((f) => ({
+    label: f.label,
+    before: initial[f.key].trim() || null,
+    after: draft[f.key].trim() || null,
+  }));
+  return (
+    <form
+      id={id}
+      onClick={(e) => e.stopPropagation()}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!changes.length) return onDone();
+        ask({
+          title: "Save these rules?",
+          description: "Instructors see the new rules right away. The change goes to the change log.",
+          changes,
+          confirmLabel: "Save rules",
+          action: () => save(draft),
+          onSuccess: onDone,
+        });
+      }}
+      className="flex flex-col gap-3"
+    >
+      {dialog}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {RULE_FIELDS.map((f) => (
+          <label key={f.key} className={cn(label, f.rows > 2 && "sm:col-span-2")}>
+            {f.label}
+            <textarea
+              rows={f.rows}
+              maxLength={f.max}
+              value={draft[f.key]}
+              onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
+              className={cn(input, "h-auto py-2 leading-relaxed")}
+            />
+          </label>
+        ))}
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" className="h-10" disabled={pending} onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="submit" className="h-10" disabled={pending}>
+          Save rules
+        </Button>
+      </div>
+    </form>
   );
 }
 

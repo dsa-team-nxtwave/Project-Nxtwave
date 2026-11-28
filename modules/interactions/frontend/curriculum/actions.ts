@@ -11,6 +11,7 @@ Date : 17 Nov 2026
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionUser, viewOnly } from "@/common/auth/session";
+import { createBlockRules, updateBlockRules } from "./blocks";
 import { addQuestion, decide, setArchived, undoDecision, updateQuestion } from "./data";
 import { MAX_LEVEL } from "./lib/structure";
 import {
@@ -80,6 +81,42 @@ export async function updateQuestionAction(id: string, input: unknown): Promise<
   const result = await updateQuestion(user, String(id), parsed.data);
   if (result.ok) done();
   return result.ok ? { ok: true, message: `Saved "${parsed.data.title}".` } : result;
+}
+
+const blockRulesSchema = z.object({
+  ratingStep: z.string().max(500),
+  ask: z.string().max(2000),
+  hints: z.string().max(2000),
+  revisit: z.string().max(2000),
+  minutes: z.string().max(100),
+  expectation: z.string().max(4000),
+  poolNote: z.string().max(4000),
+});
+
+/** "Edit rules" on a sheet block in the Question Bank. */
+export async function updateBlockRulesAction(id: string, input: unknown): Promise<ActionResult> {
+  const blocked = await viewOnly(); // read-only while viewing as someone
+  if (blocked) return blocked;
+  const user = await getSessionUser();
+  const parsed = blockRulesSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "One of the rules is too long." };
+  const result = await updateBlockRules(user, String(id), parsed.data);
+  if (result.ok) done();
+  return result.ok ? { ok: true, message: "Rules saved." } : result;
+}
+
+/** "Edit rules" on a step that has no block yet: creates the block with these rules (see createBlockRules). */
+export async function createBlockRulesAction(place: unknown, input: unknown): Promise<ActionResult> {
+  const blocked = await viewOnly(); // read-only while viewing as someone
+  if (blocked) return blocked;
+  const user = await getSessionUser();
+  const where = z.object({ level: placement.level, topic: placement.topic, subtopic: placement.subtopic, step: placement.step }).safeParse(place);
+  const parsed = blockRulesSchema.safeParse(input);
+  if (!where.success) return { ok: false, error: "Pick where the rules go." };
+  if (!parsed.success) return { ok: false, error: "One of the rules is too long." };
+  const result = await createBlockRules(user, where.data, parsed.data);
+  if (result.ok) done();
+  return result.ok ? { ok: true, message: "Rules saved." } : result;
 }
 
 export async function archiveQuestionAction(id: string, archived: boolean): Promise<ActionResult> {
