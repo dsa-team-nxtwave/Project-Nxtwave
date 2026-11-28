@@ -20,6 +20,7 @@ const sendSchema = z.object({
   audience: z.discriminatedUnion("mode", [
     z.object({ mode: z.literal("roles"), roles: z.array(z.enum(ROLES)).min(1, "Pick at least one role"), college: z.string().max(20).nullable(), hall: z.string().max(20).nullable() }),
     z.object({ mode: z.literal("people"), ids: z.array(z.string().max(20)).min(1, "Pick at least one person").max(500) }),
+    z.object({ mode: z.literal("team"), seniorId: z.string().regex(/^\w{1,20}$/, "Pick a team") }),
   ]),
   subject: z.string().trim().min(1).max(150),
   body: z.string().trim().min(1).max(5000),

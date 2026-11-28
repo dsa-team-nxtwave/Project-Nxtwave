@@ -9,6 +9,7 @@ Date : 27 Nov 2026
 import "server-only";
 import { authMode } from "@/common/auth/config";
 import type { SessionUser } from "@/common/auth/roles";
+import { teamInstructors } from "@/common/auth/team";
 import { getDb } from "@/common/db/pool";
 import { withChange } from "@/common/db/change";
 import { getRoster } from "@/common/data/roster";
@@ -68,11 +69,18 @@ async function marks(): Promise<Map<string, TopKMark>> {
   return new Map(rows.map((r) => [r.niat_id, { niatId: r.niat_id, markedBy: r.marked_by, markedAt: new Date(r.marked_at).toISOString(), source: r.source }]));
 }
 
-/** Every Top K student this person may see, with their roster details: their own students' for an instructor, everyone's otherwise. */
+/** Whose students a Top K list covers: an instructor's own, a Senior SDI's team (everyone with no team yet), everyone for admins. */
+async function shownFor(user: SessionUser): Promise<(s: RosterStudent) => boolean> {
+  const team = user.role === "senior_instructor" ? await teamInstructors(user) : null;
+  if (team) return (s) => team.includes(s.instructor);
+  return (s) => seesAllTopK(user) || s.instructor === user.name;
+}
+
+/** Every Top K student this person sees, with their roster details. */
 export async function listTopK(user: SessionUser): Promise<TopKStudent[]> {
-  const [roster, marked] = await Promise.all([getRoster(), marks()]);
+  const [roster, marked, shown] = await Promise.all([getRoster(), marks(), shownFor(user)]);
   return roster
-    .filter((s) => marked.has(s.niatId) && (seesAllTopK(user) || s.instructor === user.name))
+    .filter((s) => marked.has(s.niatId) && shown(s))
     .map((s) => ({ ...s, mark: marked.get(s.niatId)! }))
     .sort((a, b) => a.instructor.localeCompare(b.instructor) || a.name.localeCompare(b.name));
 }
@@ -82,10 +90,10 @@ export async function topKIds(user: SessionUser): Promise<string[]> {
   return (await listTopK(user)).map((s) => s.niatId);
 }
 
-/** Students this person may still add to Top K (their own for instructors; everyone for seniors / admins). */
+/** Students this person may still add to Top K (their own for instructors, a Senior SDI's team, everyone for admins). */
 export async function topKCandidates(user: SessionUser): Promise<RosterStudent[]> {
-  const [roster, marked] = await Promise.all([getRoster(), marks()]);
-  return roster.filter((s) => !marked.has(s.niatId) && canMarkTopK(user, s));
+  const [roster, marked, shown] = await Promise.all([getRoster(), marks(), shownFor(user)]);
+  return roster.filter((s) => !marked.has(s.niatId) && shown(s) && canMarkTopK(user, s));
 }
 
 export type MarkResult = { ok: true; changed: number } | { ok: false; error: string };

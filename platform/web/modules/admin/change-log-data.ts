@@ -75,6 +75,7 @@ const FIELD_LABEL: Record<string, string> = {
   email: "Email",
   active: "Sign-in",
   left_on: "Left on",
+  senior_sdi: "Senior SDI",
   password: "Password",
   "sign-in": "Student sign-in",
   joined_on: "Joined on",

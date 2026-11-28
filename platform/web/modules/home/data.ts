@@ -20,7 +20,8 @@ import type { RosterStudent } from "@/common/sample-data/roster";
 import { formatDate, todayIst } from "@/common/lib/dates";
 import * as sample from "@/modules/home/sample-data";
 import { getSessionUser } from "@/common/auth/session";
-import { inScope, studentScope } from "@/common/auth/student-access";
+import { inScope } from "@/common/auth/student-access";
+import { teamScope } from "@/common/auth/team";
 import type { AtRiskStudent, HomeKpi } from "@/modules/home/sample-data";
 
 /**
@@ -162,8 +163,8 @@ async function loadHomeData(): Promise<HomeData> {
     };
   }
 
-  // Instructors and success coaches see their own students; everyone else the whole roster.
-  const scope = studentScope(await getSessionUser());
+  // Instructors and success coaches see their own students, Senior SDIs their team; everyone else the whole roster.
+  const scope = await teamScope(await getSessionUser());
   const roster = (await getRoster()).filter((s) => inScope(scope, s));
   const { day, interactions, contests, drafts, offRoadmap, term, todayLogs } = await homeQueries(today, scope ? roster.map((s) => s.niatId).sort() : null);
 

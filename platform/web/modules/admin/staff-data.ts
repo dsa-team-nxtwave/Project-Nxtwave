@@ -12,7 +12,7 @@ import { expire, TAGS } from "@/common/data/cache";
 import { authMode } from "@/common/auth/config";
 import { passwordPolicyError, hashPassword } from "@/common/auth/core/password";
 import { forgetSessions, platformRole, revokeAllSessions } from "@/common/auth/core/sessions";
-import { assignableRoles, visibleRoles, type Role, type SessionUser } from "@/common/auth/roles";
+import { assignableRoles, isAdminRole, visibleRoles, type Role, type SessionUser } from "@/common/auth/roles";
 import { withChange } from "@/common/db/change";
 import { getDb } from "@/common/db/pool";
 import { ROSTER } from "@/common/sample-data/roster";
@@ -22,7 +22,9 @@ import { STAFF } from "@/common/sample-data/staff";
  * Staff & roles. Who you see and who you may edit follows the rank rules in common/auth/roles.ts:
  * super admins see and manage everyone; admins see and manage everyone except super admins
  * (they can make and edit admins); senior instructors see instructors, coaches and other
- * seniors, read-only. Every change goes through withChange(), so core.change_log records who did it.
+ * seniors, read-only (on "My team", just their own team once they have one). Owners and admins put
+ * SDIs on a Senior SDI's team (core.staff.senior_id; common/auth/team.ts). Every change goes through
+ * withChange(), so core.change_log records who did it.
  */
 
 export type StaffListRow = {
@@ -37,6 +39,9 @@ export type StaffListRow = {
   role: Role | null;
   roles: { module: string; role: string }[];
   studentsAssigned: number;
+  /** The Senior SDI whose team they're on (SDIs only). */
+  seniorId: string | null;
+  seniorName: string | null;
   /** Whether the person looking may change this row. */
   editable: boolean;
   deactivatedAt: string | null;
@@ -72,6 +77,8 @@ function sampleRows(viewer: SessionUser): StaffListRow[] {
     role: s.role,
     roles: MODULE_ROLE[s.role],
     studentsAssigned: ROSTER.filter((r) => r.instructor === s.name).length,
+    seniorId: null,
+    seniorName: null,
     editable: false,
     deactivatedAt: null,
     deactivatedBy: null,
@@ -84,8 +91,9 @@ const STAFF_SQL = `SELECT s.id::text, s.name, lower(s.email::text) AS email, s.i
                       FROM core.staff_roles r WHERE r.staff_id = s.id), '[]') AS roles,
             (SELECT count(*)::int FROM core.student_assignments a
               WHERE a.staff_id = s.id AND a.to_date IS NULL) AS students,
-            s.deactivated_at, s.deactivated_by_name
+            s.deactivated_at, s.deactivated_by_name, s.senior_id::text, sr.name AS senior_name
      FROM core.staff s
+     LEFT JOIN core.staff sr ON sr.id = s.senior_id
      WHERE s.deleted_at IS NULL
      ORDER BY s.active DESC, s.name`;
 
@@ -100,6 +108,8 @@ type StaffRow = {
   students: number;
   deactivated_at: string | null;
   deactivated_by_name: string | null;
+  senior_id: string | null;
+  senior_name: string | null;
 };
 
 /** Everyone, shared by all viewers; each viewer's filter is applied afterwards. */
@@ -117,9 +127,12 @@ export async function listStaff(viewer: SessionUser): Promise<{ rows: StaffListR
   const visible = new Set<Role | null>(visibleRoles(viewer.role));
   // People with no platform access are listed for admins (so they can be given a role), not for seniors.
   if (assignableRoles(viewer.role).length) visible.add(null);
+  // A Senior SDI with a team sees just their team on My team.
+  const team = viewer.role === "senior_instructor" && rows.some((r) => r.senior_id === viewer.id && r.active);
   return {
     sample: false,
     rows: rows
+      .filter((r) => !team || r.senior_id === viewer.id)
       .map((r) => {
         const role = platformRole(r.roles);
         return {
@@ -132,6 +145,8 @@ export async function listStaff(viewer: SessionUser): Promise<{ rows: StaffListR
           role,
           roles: r.roles,
           studentsAssigned: r.students,
+          seniorId: r.senior_id,
+          seniorName: r.senior_name,
           editable: canEdit(viewer, r.id, role),
           deactivatedAt: r.deactivated_at ? new Date(r.deactivated_at).toISOString() : null,
           deactivatedBy: r.deactivated_by_name,
@@ -177,6 +192,34 @@ export async function setStaffRole(viewer: SessionUser, staffId: string, role: R
   forgetSessions(staffId); // the new role applies on their next click
   expire(TAGS.staff);
   return { ok: true, message: `${check.target.name} is now ${role.replace("_", " ")}.` };
+}
+
+/**
+ * Owners and admins put SDIs on a Senior SDI's team (seniorId), or take them off it (null). Only
+ * instructors join teams, and only an active senior instructor leads one.
+ */
+export async function setStaffSenior(viewer: SessionUser, staffIds: string[], seniorId: string | null): Promise<Result> {
+  if (!isAdminRole(viewer.role)) return { ok: false, error: "Only admins and super admins change teams." };
+  const check = await checkTargets(viewer, staffIds);
+  if ("error" in check) return { ok: false, error: check.error! };
+  const notSdi = check.targets.filter((t) => t.role !== "instructor");
+  if (notSdi.length) return { ok: false, error: `Only instructors join a team: ${notSdi.map((t) => t.name).slice(0, 3).join(", ")}. Nothing was changed.` };
+  let seniorName = "";
+  if (seniorId !== null) {
+    const senior = /^\d+$/.test(seniorId) ? await currentRole(seniorId) : null;
+    if (!senior || senior.role !== "senior_instructor") return { ok: false, error: "Pick a Senior SDI." };
+    seniorName = senior.name;
+  }
+  const n = check.targets.length;
+  await withChange(viewer, "ui", n > 1 ? (seniorId ? `moved ${n} people to ${seniorName}'s team` : `took ${n} people off their team`) : null, async (db) => {
+    await db.query("UPDATE core.staff SET senior_id = $2 WHERE id = ANY($1::bigint[]) AND senior_id IS DISTINCT FROM $2::bigint", [
+      check.targets.map((t) => t.id),
+      seniorId,
+    ]);
+  });
+  expire(TAGS.staff);
+  const who = n === 1 ? check.targets[0].name : people(n);
+  return { ok: true, message: seniorId ? `${who} ${n === 1 ? "is" : "are"} on ${seniorName}'s team.` : `${who} ${n === 1 ? "is" : "are"} off their team.` };
 }
 
 const ids = (staffIds: string[]) => [...new Set(staffIds.map(String))].filter((id) => /^\d+$/.test(id));

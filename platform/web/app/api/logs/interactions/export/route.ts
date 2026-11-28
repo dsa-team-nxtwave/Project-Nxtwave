@@ -7,7 +7,8 @@ Date : 16 Nov 2026
 */
 
 import { getOptionalSessionUser } from "@/common/auth/session";
-import { inScope, studentScope } from "@/common/auth/student-access";
+import { inScope } from "@/common/auth/student-access";
+import { teamScope } from "@/common/auth/team";
 import { getRoster } from "@/common/data/roster";
 import { toCsv } from "@/common/lib/csv";
 import { todayIst } from "@/common/lib/dates";
@@ -17,15 +18,15 @@ import { filterLog } from "@nxtone/interactions-ui/lib/log-filter";
 import { parseRange } from "@/common/lib/range";
 
 /**
- * CSV of interactions the signed-in person can see (instructors: their own students). With ?from=&to=
+ * CSV of interactions the signed-in person can see (instructors: their own students; Senior SDIs: their team). With ?from=&to=
  * (and optional q=, by=, poc=) only those rows, exactly as the Interactions / Today's interactions pages list them.
  */
 export async function GET(request: Request) {
   const user = await getOptionalSessionUser();
   if (!user) return Response.json({ error: "Not signed in" }, { status: 401 });
 
-  const scope = studentScope(user);
-  const visible = scope?.coach !== undefined
+  const scope = await teamScope(user);
+  const visible = scope?.coach !== undefined || scope?.instructors
     ? await listInteractions({ niatIds: (await getRoster()).filter((s) => inScope(scope, s)).map((s) => s.niatId) })
     : await listInteractions({ instructor: scope?.instructor });
   const url = new URL(request.url);

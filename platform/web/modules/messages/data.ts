@@ -42,7 +42,7 @@ export type Message = {
 };
 
 export async function directory(): Promise<DirectoryEntry[]> {
-  if (!fromDb()) return STAFF.map(({ id, name, role, active, colleges, halls }) => ({ id, name, role, active, colleges, halls }));
+  if (!fromDb()) return STAFF.map(({ id, name, role, active, colleges, halls }) => ({ id, name, role, active, colleges, halls, seniorId: null }));
   return cachedDirectory();
 }
 
@@ -50,8 +50,8 @@ async function cachedDirectory(): Promise<DirectoryEntry[]> {
   "use cache: remote";
   cacheLife({ stale: 30, revalidate: 60, expire: 900 });
   cacheTag(TAGS.staff, TAGS.roster);
-  const { rows } = await getDb().query<{ id: string; name: string; active: boolean; roles: { module: string; role: string }[]; colleges: string[]; halls: string[] }>(
-    `SELECT s.id::text, s.name, s.active AND s.left_on IS NULL AS active,
+  const { rows } = await getDb().query<{ id: string; name: string; active: boolean; roles: { module: string; role: string }[]; colleges: string[]; halls: string[]; senior_id: string | null }>(
+    `SELECT s.id::text, s.name, s.active AND s.left_on IS NULL AS active, s.senior_id::text,
             COALESCE((SELECT json_agg(json_build_object('module', r.module, 'role', r.role)) FROM core.staff_roles r WHERE r.staff_id = s.id), '[]') AS roles,
             COALESCE(ARRAY(SELECT DISTINCT cs.college FROM core.student_assignments a JOIN core.students cs ON cs.niat_id = a.niat_id
                            WHERE a.staff_id = s.id AND a.to_date IS NULL ORDER BY 1), '{}') AS colleges,
@@ -61,7 +61,7 @@ async function cachedDirectory(): Promise<DirectoryEntry[]> {
   );
   return rows.flatMap((r) => {
     const role = platformRole(r.roles);
-    return role ? [{ id: r.id, name: r.name, role, active: r.active, colleges: r.colleges, halls: r.halls }] : [];
+    return role ? [{ id: r.id, name: r.name, role, active: r.active, colleges: r.colleges, halls: r.halls, seniorId: r.senior_id }] : [];
   });
 }
 
@@ -75,7 +75,7 @@ async function meIn(user: SessionUser) {
 
 const g = globalThis as unknown as { __messageStore?: Message[] };
 function seed(): Message[] {
-  const dir = STAFF.map(({ id, name, role, active, colleges, halls }) => ({ id, name, role, active, colleges, halls }));
+  const dir = STAFF.map(({ id, name, role, active, colleges, halls }) => ({ id, name, role, active, colleges, halls, seniorId: null }));
   const mk = (subject: string, body: string, priority: Priority, audience: Audience, createdAt: string, readers: string[], ackers: string[], requireAck = false): Message => {
     const sender = STAFF[0];
     const recipients = resolveAudience(audience, dir, sender.id).map((r) => ({
@@ -128,11 +128,16 @@ type Fail = { ok: false; error: string };
 export type SendInput = { audience: Audience; subject: string; body: string; priority: Priority; requireAck: boolean; alsoEmail: boolean };
 
 export async function sendMessage(user: SessionUser, input: SendInput): Promise<{ ok: true; message: Message } | Fail> {
-  if (!isAdminRole(user.role)) return { ok: false, error: "Only owners and admins send messages." };
+  // Owners and admins message anyone they can see; Senior SDIs message their own team.
+  const senior = user.role === "senior_instructor";
+  if (!isAdminRole(user.role) && !senior) return { ok: false, error: "Only owners, admins and Senior SDIs send messages." };
   if (!input.subject.trim() || !input.body.trim()) return { ok: false, error: "Add a subject and a message." };
   const allowed = new Set(visibleRoles(user.role));
-  const dir = (await directory()).filter((d) => allowed.has(d.role));
+  const dir = (await directory()).filter((d) => allowed.has(d.role) || (input.audience.mode === "team" && d.id === input.audience.seniorId));
   const sender = await meIn(user);
+  if (senior && (input.audience.mode !== "team" || input.audience.seniorId !== (sender?.id ?? user.id))) {
+    return { ok: false, error: "Senior SDIs message their own team." };
+  }
   const recipients = resolveAudience(input.audience, dir, sender?.id ?? user.id);
   if (!recipients.length) return { ok: false, error: "Nobody matches these recipients." };
   const audienceLabel = describeAudience(input.audience, dir);
@@ -294,9 +299,12 @@ const summarise = (m: Message): SentItem => ({
   acked: m.recipients.filter((r) => r.ackAt).length,
 });
 
+/** Owners and admins: every sent message. Senior SDIs: the ones they sent. */
 export async function sentMessages(user: SessionUser): Promise<SentItem[] | null> {
-  if (!isAdminRole(user.role)) return null;
-  if (!fromDb()) return store().map(summarise);
+  const own = user.role === "senior_instructor";
+  if (!isAdminRole(user.role) && !own) return null;
+  if (!fromDb()) return store().filter((m) => !own || m.fromId === user.id).map(summarise);
+  if (own && !/^\d+$/.test(user.id)) return [];
   const roles = new Map((await directory()).map((d) => [d.id, d.role]));
   const { rows } = await getDb().query<MessageRow & { recipients: { id: string; name: string; deliveredAt: string | null; readAt: string | null; ackAt: string | null }[] }>(
     `SELECT ${MESSAGE_COLUMNS},
@@ -306,7 +314,9 @@ export async function sentMessages(user: SessionUser): Promise<SentItem[] | null
      FROM core.messages m
      LEFT JOIN core.message_recipients r ON r.message_id = m.id
      LEFT JOIN core.staff st ON st.id = r.staff_id
+     WHERE $1::bigint IS NULL OR m.sender_staff_id = $1
      GROUP BY m.id ORDER BY m.created_at DESC LIMIT 100`,
+    [own ? user.id : null],
   );
   return rows.map((r) =>
     summarise({

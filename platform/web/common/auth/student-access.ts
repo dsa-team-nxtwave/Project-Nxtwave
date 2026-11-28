@@ -10,12 +10,13 @@ import type { SessionUser } from "@/common/auth/roles";
 
 /**
  * Who sees which students:
- * - super admins, admins and senior instructors: every student
+ * - super admins, admins and senior instructors: every student (a Senior SDI's Home,
+ *   Interactions and Top K cover their team: common/auth/team.ts)
  * - instructors: the students currently assigned to them (My students)
  * - success coaches: the students they currently coach (My students)
  * Assignments come from core.student_assignments (the roster's instructor / coach).
  */
-export type StudentScope = { instructor?: string; coach?: string };
+export type StudentScope = { instructor?: string; coach?: string; /** A Senior SDI's team (common/auth/team.ts). */ instructors?: string[] };
 
 export function studentScope(user: SessionUser): StudentScope | undefined {
   if (user.role === "instructor") return { instructor: user.name };
@@ -27,6 +28,7 @@ export function inScope(scope: StudentScope | undefined, student: { instructor: 
   if (!scope) return true;
   if (scope.instructor !== undefined && student.instructor !== scope.instructor) return false;
   if (scope.coach !== undefined && student.coach !== scope.coach) return false;
+  if (scope.instructors !== undefined && !scope.instructors.includes(student.instructor)) return false;
   return true;
 }
 

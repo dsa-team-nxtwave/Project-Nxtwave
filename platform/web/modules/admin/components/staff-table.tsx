@@ -17,7 +17,7 @@ import { searchMatcher } from "@/common/lib/search";
 import { canViewAs, ROLE_LABEL, ROLES, type Role } from "@/common/auth/roles";
 import { ViewAsButton } from "@/modules/shell/view-as";
 import { Button } from "@/common/ui/button";
-import { changeRoleAction, deactivateAction, deleteStaffAction, reactivateAction, resetPasswordAction } from "@/modules/admin/actions";
+import { changeRoleAction, deactivateAction, deleteStaffAction, reactivateAction, resetPasswordAction, setSeniorAction } from "@/modules/admin/actions";
 import type { StaffListRow } from "@/modules/admin/staff-data";
 
 const roleName = (r: Role | null) => (r ? ROLE_LABEL[r] : "No access");
@@ -29,16 +29,21 @@ const when = (iso: string | null) =>
  * - "active":      role picker, Deactivate (one or selected) for people the viewer may edit
  * - "deactivated": super admins' list; Reactivate or Delete (one or selected)
  * - "readonly":    no controls
+ * With `seniors` (owners and admins), a Senior SDI column and team filter; SDIs are moved between
+ * teams there, one at a time or the selected ones together.
  */
 export function StaffTable({
   rows,
   roles,
   mode = "active",
   viewerRole,
+  seniors = [],
 }: {
   rows: StaffListRow[];
   roles: Role[];
   mode?: "active" | "deactivated" | "readonly";
+  /** Senior SDIs who lead teams (owners and admins only): shows the Senior SDI column, its filter and team moves. */
+  seniors?: { id: string; name: string }[];
   /** The person looking (database mode only): admins and super admins get "View as" on people ranked below them. */
   viewerRole?: Role;
 }) {
@@ -47,17 +52,34 @@ export function StaffTable({
   const [query, setQuery] = useState("");
   // Role filter: "" everyone, a role, or "none" (no NxtOne role).
   const [roleFilter, setRoleFilter] = useState("");
+  // Team filter: "" everyone, a Senior SDI's id (their team), or "none" (SDIs on no team).
+  const [teamFilter, setTeamFilter] = useState("");
+  const showTeams = seniors.length > 0 && mode !== "deactivated";
+  const canMove = showTeams && mode === "active";
+  const isSdi = (r: StaffListRow) => r.role === "instructor";
+  const onTeam = (r: StaffListRow, team: string) => (team === "none" ? isSdi(r) && !r.seniorId : r.seniorId === team);
   const match = searchMatcher(query);
   const shown = rows.filter(
-    (r) => match(r.name, r.email, r.instructorCode, roleName(r.role)) && (!roleFilter || (roleFilter === "none" ? r.role === null : r.role === roleFilter)),
+    (r) =>
+      match(r.name, r.email, r.instructorCode, roleName(r.role), r.seniorName) &&
+      (!roleFilter || (roleFilter === "none" ? r.role === null : r.role === roleFilter)) &&
+      (!teamFilter || onTeam(r, teamFilter)),
   );
+  const teamCount = (team: string) => rows.filter((r) => onTeam(r, team)).length;
+  const teamOptions = [
+    { value: "", label: "All teams" },
+    ...seniors.map((s) => ({ value: s.id, label: `${s.name}'s team (${teamCount(s.id)})` })),
+    { value: "none", label: `No Senior SDI (${teamCount("none")})` },
+  ];
+  const seniorOptions = [{ value: "", label: "No Senior SDI" }, ...seniors.map((s) => ({ value: s.id, label: s.name }))];
+  const seniorName = (id: string | null) => seniors.find((s) => s.id === id)?.name ?? "No Senior SDI";
   const roleCount = (role: Role | null) => rows.filter((r) => r.role === role).length;
   const roleOptions = [
     { value: "", label: `All roles (${rows.length})` },
     ...ROLES.filter((role) => roleCount(role) > 0).map((role) => ({ value: role, label: `${ROLE_LABEL[role]} (${roleCount(role)})` })),
     ...(roleCount(null) > 0 ? [{ value: "none", label: `No access (${roleCount(null)})` }] : []),
   ];
-  const filtering = !!query.trim() || !!roleFilter;
+  const filtering = !!query.trim() || !!roleFilter || !!teamFilter;
   // "Select everyone" and bulk actions cover the people shown by the search.
   const selectable = mode !== "readonly" ? shown.filter((r) => r.editable) : [];
   const chosen = selectable.filter((r) => picked.has(r.id));
@@ -109,6 +131,26 @@ export function StaffTable({
       action: () => deleteStaffAction(list.map((r) => r.id)),
       onSuccess: clear,
     });
+  const moveTeam = (list: StaffListRow[], seniorId: string | null) => {
+    const sdis = list.filter(isSdi);
+    const skipped = list.length - sdis.length;
+    if (!sdis.length) return;
+    ask({
+      title: sdis.length === 1 ? `Move ${sdis[0].name}?` : `Move ${sdis.length} SDIs?`,
+      changes:
+        sdis.length === 1
+          ? [
+              { label: "Person", after: `${sdis[0].name} · ${sdis[0].email}` },
+              { label: "Senior SDI", before: sdis[0].seniorName ?? "No Senior SDI", after: seniorName(seniorId) },
+            ]
+          : undefined,
+      items: sdis.length > 1 ? sdis.map((r) => `${r.name} · ${r.seniorName ?? "No Senior SDI"} → ${seniorName(seniorId)}`) : undefined,
+      description: `${seniorId ? `Their students show on ${seniorName(seniorId)}'s Home, Interactions and Top K.` : "They leave their team."}${skipped ? ` ${skipped} selected ${skipped === 1 ? "person isn't an SDI and stays" : "people aren't SDIs and stay"} as they are.` : ""}`,
+      confirmLabel: sdis.length === 1 ? "Move" : `Move ${sdis.length}`,
+      action: () => setSeniorAction(sdis.map((r) => r.id), seniorId),
+      onSuccess: clear,
+    });
+  };
   const changeRole = (row: StaffListRow, next: Role) =>
     ask({
       title: `Change ${row.name}'s role?`,
@@ -127,6 +169,9 @@ export function StaffTable({
         <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
           <SearchField label="Search staff" placeholder="Name, email, instructor code or role" value={query} onChange={setQuery} className="w-full max-w-80" />
           <Dropdown aria-label="Filter by role" value={roleFilter} onValueChange={setRoleFilter} options={roleOptions} className="w-full sm:w-56" />
+          {showTeams ? (
+            <Dropdown aria-label="Filter by team" value={teamFilter} onValueChange={setTeamFilter} options={teamOptions} className="w-full sm:w-64" />
+          ) : null}
           {filtering ? <span className="text-[13px] text-muted-foreground">{shown.length} of {rows.length}</span> : null}
         </div>
       ) : null}
@@ -143,6 +188,17 @@ export function StaffTable({
                   <Button size="sm" variant="outline" onClick={() => deactivate(chosen)}>
                     Deactivate {chosen.length}
                   </Button>
+                  {canMove && chosen.some(isSdi) ? (
+                    <Dropdown
+                      aria-label="Move the selected SDIs to a team"
+                      value=""
+                      onValueChange={(next) => {
+                        if (next) moveTeam(chosen, next === "none" ? null : next);
+                      }}
+                      options={[{ value: "", label: "Move to team…" }, ...seniors.map((s) => ({ value: s.id, label: `${s.name}'s team` })), { value: "none", label: "No Senior SDI" }]}
+                      className="h-8 w-48 text-[13px]"
+                    />
+                  ) : null}
                 </>
               ) : (
                 <>
@@ -162,7 +218,7 @@ export function StaffTable({
         </div>
       ) : null}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[960px] border-collapse text-[13px]">
+        <table className={`w-full ${showTeams ? "min-w-[1120px]" : "min-w-[960px]"} border-collapse text-[13px]`}>
           <caption className="sr-only">Staff and their roles</caption>
           <thead>
             <tr className="bg-surface-subtle text-left text-xs text-muted-foreground">
@@ -179,6 +235,7 @@ export function StaffTable({
               ) : null}
               <th scope="col" className="border-b border-border px-5 py-2.5 font-semibold">Person</th>
               <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">NxtOne role</th>
+              {showTeams ? <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">Senior SDI</th> : null}
               <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">Students</th>
               {mode === "deactivated" ? (
                 <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">Deactivated by</th>
@@ -225,6 +282,23 @@ export function StaffTable({
                       <span className="font-medium">{roleName(row.role)}</span>
                     )}
                   </td>
+                  {showTeams ? (
+                    <td className="border-b border-muted px-3 py-3">
+                      {canMove && editable && isSdi(row) ? (
+                        <Dropdown
+                          aria-label={`Senior SDI for ${row.name}`}
+                          className="h-9 w-48 text-[13px]"
+                          value={row.seniorId ?? ""}
+                          onValueChange={(next) => {
+                            if (next !== (row.seniorId ?? "")) moveTeam([row], next || null);
+                          }}
+                          options={seniorOptions}
+                        />
+                      ) : (
+                        <span className={row.seniorName ? "font-medium" : "text-muted-foreground"}>{row.seniorName ?? "—"}</span>
+                      )}
+                    </td>
+                  ) : null}
                   <td className="border-b border-muted px-3 py-3 tabular">{row.studentsAssigned || "—"}</td>
                   {mode === "deactivated" ? (
                     <td className="border-b border-muted px-3 py-3">
@@ -269,11 +343,11 @@ export function StaffTable({
             })}
             {!shown.length ? (
               <tr>
-                <td colSpan={6}className="px-5 py-6 text-center text-muted-foreground">
+                <td colSpan={showTeams ? 7 : 6} className="px-5 py-6 text-center text-muted-foreground">
                   {rows.length
                     ? query.trim()
-                      ? `Nobody matches “${query.trim()}”${roleFilter ? " with that role" : ""}.`
-                      : "Nobody has that role."
+                      ? `Nobody matches “${query.trim()}”${roleFilter || teamFilter ? " with these filters" : ""}.`
+                      : "Nobody matches these filters."
                     : mode === "deactivated"
                       ? "Nobody is deactivated."
                       : "Nobody here."}
