@@ -24,7 +24,7 @@ export const metadata = { title: "Super admin" };
 const RULES: [Role, string][] = [
   ["owner", "Superadmin panel and everything else. Super admins are set in the database only: nobody can add, change or remove one from NxtOne, including other super admins."],
   ["admin", "Admin panel: assignments, staff (including other admins), change log, question bank, messages. Never sees super admins."],
-  ["senior_instructor", "Senior SDI panel: assignments and their team. Never sees admins or super admins, and no change log."],
+  ["senior_instructor", "Senior SDI panel: assignments, their team and messages to it. Never sees admins or super admins, and no change log."],
   ["instructor", "No panel. My students: the students assigned to them."],
   ["success_coach", "No panel. My students: the students they coach."],
 ];
@@ -47,7 +47,7 @@ async function Content() {
   const roles = assignableRoles(user.role);
   return (
     <>
-      <PageHeader eyebrow="Superadmin panel" title="Super admins & access" description="Who can do what in NxtOne." />
+      <PageHeader title="Super admins & access" />
       <SectionCard title="Access rules">
         <dl className="grid gap-2.5 text-[13px]">
           {RULES.map(([role, text]) => (

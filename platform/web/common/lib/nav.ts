@@ -48,7 +48,7 @@ const PANEL: readonly Role[] = ["owner", "admin", "senior_instructor"];
 const ADMINS: readonly Role[] = ["owner", "admin"];
 const SUPER_ADMIN: readonly Role[] = ["owner"];
 /** Attendance analytics: Owners and success coaches. */
-const ATTENDANCE_ANALYTICS: readonly Role[] = ["owner", "success_coach"];
+const ATTENDANCE_ANALYTICS: readonly Role[] = ["owner", "admin", "success_coach"];
 
 /** Single source for the sidebar and for route access checks. */
 export const NAV: NavSection[] = [
@@ -75,7 +75,8 @@ export const NAV: NavSection[] = [
       { href: "/admin/change-log", label: "Change log", icon: "changelog", roles: ADMINS },
       { href: "/admin/student-access", label: "Student access", icon: "studentkey", roles: ADMINS },
       { href: "/admin/curriculum", label: "Question Bank", icon: "curriculum", roles: PANEL },
-      { href: "/admin/messages", label: "Messages", icon: "messages", roles: ADMINS },
+      // Senior SDIs message their own team.
+      { href: "/admin/messages", label: "Messages", icon: "messages", roles: PANEL },
       { href: "/admin/attendance-data", label: "DSA attendance data", icon: "import", roles: ADMINS },
       { href: "/admin/attendance-analytics", label: "DSA attendance analytics", icon: "analytics", roles: ATTENDANCE_ANALYTICS },
       { href: "/analytics", label: "Analytics", icon: "analytics", roles: ADMINS },
@@ -102,9 +103,18 @@ export function navForRole(role: Role): NavSection[] {
   })).filter((section) => section.items.length > 0);
 }
 
+/**
+ * Pages inside a sidebar section that need narrower access than the section itself. Route guards
+ * only; never shown in the sidebar.
+ */
+const PAGE_RULES: NavItem[] = [
+  // DSA attendance › Students: the attendance service lets only Owners and admins list and edit students.
+  { href: "/attendance/students", label: "DSA attendance students", icon: "attendance", roles: ADMINS },
+];
+
 /** Longest matching nav entry for a path, used for route guards. */
 export function navItemForPath(pathname: string): NavItem | undefined {
-  const all = NAV.flatMap((section) => section.items);
+  const all = [...NAV.flatMap((section) => section.items), ...PAGE_RULES];
   return all
     .filter((item) => (item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(item.href + "/")))
     .sort((a, b) => b.href.length - a.href.length)[0];

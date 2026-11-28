@@ -1,18 +1,19 @@
 "use client";
 
-import { ChevronDown, CircleHelp, Code2, ListChecks, MessageSquareText, NotebookPen, PencilLine, ThumbsUp, TrendingUp, UserRound, Video } from "lucide-react";
+import { ChevronDown, CircleHelp, Code2, FileText, ListChecks, MessageSquareText, NotebookPen, PencilLine, ThumbsUp, TrendingUp, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { StatusPill } from "@/common/components/chips";
 import { EmptyState } from "@/common/components/empty-state";
 import { formatDate } from "@/common/lib/dates";
+import { cleanNote } from "@/common/lib/question-text";
 import { cn } from "@/common/lib/utils";
 import type { HistoryEntry, HistoryStudent } from "../actions";
 
 const dateField =
   "h-8 rounded-md border border-input bg-card px-2 text-xs text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
-const tone = (statusKey: string) => (statusKey === "Cleared" ? "accent" : statusKey === "Need to Revisit" ? "warning" : "neutral");
+const tone = (statusKey: string) => (statusKey === "Cleared" ? "accent" : statusKey === "Need to Revisit" ? "danger" : "neutral");
 
 /** Header line under the student's name: class, hall and current instructor. */
 export function TimelineSubtitle({ student }: { student: HistoryStudent }) {
@@ -156,7 +157,7 @@ export function InteractionTimeline({ student, entries, logHref }: { student: Hi
                           <StatusPill tone={tone(e.statusKey)}>{e.status}</StatusPill>
                         </span>
                         <span className="text-[13px] font-semibold">
-                          L{e.level} · {e.covered || "—"}
+                          Level {e.level} · {e.covered || "—"}
                           {e.steps ? <span className="font-normal text-muted-foreground"> ({e.steps})</span> : null}
                         </span>
                         <span className="text-xs text-muted-foreground">
@@ -248,7 +249,7 @@ function Details({ entry: e, id }: { entry: HistoryEntry; id: string }) {
                 <Icon aria-hidden="true" className={cn("size-3.5", iconClass)} />
                 {label}
               </h4>
-              <p className="mt-1 leading-relaxed whitespace-pre-line text-foreground/90">{e[key]}</p>
+              <p className="mt-1 leading-relaxed whitespace-pre-line text-foreground/90">{cleanNote(e[key])}</p>
             </section>
           ))}
         </div>
@@ -263,8 +264,8 @@ function Details({ entry: e, id }: { entry: HistoryEntry; id: string }) {
         </span>
         {e.meetRecording ? (
           <a href={e.meetRecording} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-1 font-semibold text-primary hover:bg-muted">
-            <Video aria-hidden="true" className="size-3.5" />
-            Recording
+            <FileText aria-hidden="true" className="size-3.5" />
+            Transcript link
           </a>
         ) : null}
         {e.codeRoom ? (

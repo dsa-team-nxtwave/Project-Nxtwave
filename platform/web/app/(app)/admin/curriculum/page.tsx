@@ -36,9 +36,7 @@ export default function CurriculumPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Admin panel"
         title="Question Bank"
-        description="The roadmap instructors follow when they log interactions: levels, topics, subtopics, steps and questions. Changes apply to new interactions; past logs keep what was asked."
         actions={
           <Suspense fallback={null}>
             <SamplePill />

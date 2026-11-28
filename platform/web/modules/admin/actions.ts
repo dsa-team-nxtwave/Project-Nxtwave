@@ -22,7 +22,7 @@ import {
   type AssignmentHistory,
   type ImportPreview,
 } from "@/modules/admin/assignments-data";
-import { addStaff, deactivateStaff, deleteStaff, reactivateStaff, setStaffRole, resetStaffPassword } from "@/modules/admin/staff-data";
+import { addStaff, deactivateStaff, deleteStaff, reactivateStaff, setStaffRole, setStaffSenior, resetStaffPassword } from "@/modules/admin/staff-data";
 import { issuePasswords, setStudentAccess, type Issued } from "@/modules/admin/student-access-data";
 
 export type ActionResult = { ok: true; message: string } | { ok: false; error: string };
@@ -44,6 +44,19 @@ export async function changeRoleAction(staffId: string, role: string): Promise<A
 }
 
 const idList = z.array(z.string().max(20)).min(1).max(300);
+
+/** Put SDIs on a Senior SDI's team, or take them off it (seniorId null). Admins and super admins. */
+export async function setSeniorAction(staffIds: string[], seniorId: string | null): Promise<ActionResult> {
+  const blocked = await viewOnly(); // read-only while viewing as someone
+  if (blocked) return blocked;
+  const user = await getSessionUser();
+  const parsed = idList.safeParse(staffIds);
+  if (!parsed.success) return { ok: false, error: "Pick people again." };
+  if (seniorId !== null && !/^\d+$/.test(seniorId)) return { ok: false, error: "Pick a Senior SDI." };
+  const result = await setStaffSenior(user, parsed.data, seniorId);
+  if (result.ok) refreshStaff(); // teams are cached under the staff tag, so Home, My students etc. follow
+  return result;
+}
 
 /** Deactivate one or many (admins and super admins). They go to the super admins' Deactivated list. */
 export async function deactivateAction(staffIds: string[]): Promise<ActionResult> {

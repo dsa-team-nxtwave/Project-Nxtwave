@@ -31,7 +31,7 @@ const field =
   "h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
 async function Content({ searchParams }: { searchParams: Promise<SearchParamsRecord> }) {
-  const user = await requireAccess("/admin/assignments");
+  await requireAccess("/admin/assignments");
   const params = await searchParams;
   const match = searchMatcher(one(params.q));
   const instructor = one(params.instructor);
@@ -55,9 +55,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   return (
     <>
       <PageHeader
-        eyebrow={user.role === "senior_instructor" ? "Senior SDI panel" : "Admin panel"}
         title="Assign POC"
-        description="Who teaches and who coaches each student. Every change keeps history and goes to the change log with your name."
         actions={
           <div className="flex flex-wrap gap-2">
             <StatusPill tone={unassigned ? "warning" : "accent"}>{unassigned} without an instructor</StatusPill>

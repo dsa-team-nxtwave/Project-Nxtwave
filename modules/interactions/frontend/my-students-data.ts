@@ -13,7 +13,6 @@ import { getRoster } from "@/common/data/roster";
 import type { RosterStudent } from "@/common/sample-data/roster";
 import { RISK_THRESHOLDS } from "@/common/domain/risk";
 import type { FormStudent } from "@nxtone/interactions-ui/components/interaction-form";
-import type { MyStudent } from "@nxtone/interactions-ui/components/my-students";
 import { canLogInteractions } from "@nxtone/interactions-ui/lib/permissions";
 
 /**
@@ -28,22 +27,6 @@ export async function scopedStudents(user: SessionUser) {
 }
 
 export const isOverdue = (s: RosterStudent) => s.lastInteractionDays === null || s.lastInteractionDays >= RISK_THRESHOLDS.interactionGapDays;
-
-/** Rows for the "My students" list (only for people who log their own students). */
-export async function myStudentsList(user: SessionUser): Promise<MyStudent[] | null> {
-  if (!canLogInteractions(user)) return null;
-  const { students } = await scopedStudents(user);
-  return students.map((s) => ({
-    niatId: s.niatId,
-    name: s.name,
-    section: `${s.college} · ${s.section}`,
-    level: s.level,
-    topic: s.subtopic ? `${s.topic} › ${s.subtopic}` : s.topic,
-    standing: s.standing,
-    lastInteractionDays: s.lastInteractionDays,
-    overdue: isOverdue(s),
-  }));
-}
 
 const lastLabel = (days: number | null) => (days === null ? null : days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`);
 

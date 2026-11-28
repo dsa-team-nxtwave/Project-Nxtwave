@@ -55,9 +55,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   return (
     <>
       <PageHeader
-        eyebrow="Admin panel"
         title="Student access"
-        description="Students sign in to NxtOne with their NIAT ID and see only their own progress. Issue a temporary password here; they choose their own the first time they sign in. Every change is in the change log."
         actions={
           <div className="flex flex-wrap gap-2">
             <StatusPill tone="accent">{counts.active} active</StatusPill>

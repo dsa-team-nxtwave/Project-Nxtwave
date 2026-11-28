@@ -25,7 +25,8 @@ export const metadata = { title: "Contest profile" };
 /**
  * A student's contest profile (as NxtRank had): their LeetCode contests only, reached from a
  * contest's results. Contest results are open to everyone who can see Contests, so this page is
- * too; "View complete profile" goes to the full student page for those allowed to see it.
+ * too; "View complete profile" goes to the full student page for those allowed to see it (never
+ * for instructors: from here they see the contest profile only).
  */
 async function Content({ params, searchParams }: { params: Promise<{ niatId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireAccess("/contests");
@@ -58,7 +59,8 @@ async function Content({ params, searchParams }: { params: Promise<{ niatId: str
             </span>
           </div>
         </div>
-        {canViewStudent(user, s) ? (
+        {/* Instructors open contest profiles only, never the full profile from here. */}
+        {user.role !== "instructor" && canViewStudent(user, s) ? (
           <Link
             href={`/students/${s.niatId}`}
             className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/85 sm:w-auto"

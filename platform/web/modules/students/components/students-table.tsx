@@ -80,6 +80,8 @@ export function StudentsTable({
   hideInstructor?: boolean;
 }) {
   const showInstructor = viewer.role !== "instructor" && !hideInstructor;
+  // "My students" (instructors', coaches' and a Senior SDI's own list) leaves out LeetCode.
+  const showLeetCode = !(viewer.role === "instructor" || viewer.role === "success_coach" || basePath === "/my-students");
   return (
     // @container: the row buttons show their text only when this area is at least 78rem wide
     // (row-actions.tsx); below that they're icon-only, so the table needs less width.
@@ -92,9 +94,9 @@ export function StudentsTable({
             <Th>College · Section</Th>
             <Th>Hall</Th>
             {showInstructor ? <Th>Instructor</Th> : null}
-            <SortHeader label="Attendance · 30d" sortKey="attendance" query={query} params={params} basePath={basePath} />
-            <SortHeader label="Level" sortKey="level" query={query} params={params} basePath={basePath} />
-            <SortHeader label="LeetCode" sortKey="rating" query={query} params={params} basePath={basePath} />
+            <SortHeader label={"DSA attendance · 30 days"} sortKey="attendance" query={query} params={params} basePath={basePath} />
+            <SortHeader label="Level · Topic" sortKey="level" query={query} params={params} basePath={basePath} />
+            {showLeetCode ? <SortHeader label="LeetCode" sortKey="rating" query={query} params={params} basePath={basePath} /> : null}
             <SortHeader label="Last interaction" sortKey="interaction" query={query} params={params} basePath={basePath} />
             <Th>Flags</Th>
             <th scope="col" className="border-b border-border py-2.5 pr-5 pl-3 text-right font-semibold">
@@ -127,11 +129,14 @@ export function StudentsTable({
                   </div>
                 </td>
                 <td className="border-b border-muted px-3 py-2.5">
-                  <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold">L{s.level}</span>
+                  <div className="font-semibold whitespace-nowrap">Level {s.level}</div>
+                  <div className="max-w-56 text-xs text-muted-foreground">{[s.topic, s.subtopic].filter(Boolean).join(" › ") || "—"}</div>
                 </td>
-                <td className="border-b border-muted px-3 py-2.5 text-sidebar-foreground tabular">
-                  {s.lcRating ? s.lcRating.toLocaleString("en-IN") : <span className="text-muted-foreground">No handle</span>}
-                </td>
+                {showLeetCode ? (
+                  <td className="border-b border-muted px-3 py-2.5 text-sidebar-foreground tabular">
+                    {s.lcRating ? s.lcRating.toLocaleString("en-IN") : <span className="text-muted-foreground">No handle</span>}
+                  </td>
+                ) : null}
                 <td className="border-b border-muted px-3 py-2.5 text-sidebar-foreground">
                   {s.lastInteractionDays === null ? "Never" : s.lastInteractionDays === 0 ? "Today" : s.lastInteractionDays === 1 ? "Yesterday" : `${s.lastInteractionDays} days ago`}
                 </td>

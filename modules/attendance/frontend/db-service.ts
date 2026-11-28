@@ -9,7 +9,7 @@ Date : 17 Nov 2026
 import "server-only";
 import type { SessionUser } from "@/common/auth/roles";
 import { getDb } from "@/common/db/pool";
-import { addDays, todayIst } from "@/common/lib/dates";
+import { addDays, isRealDate, todayIst } from "@/common/lib/dates";
 import type { CalendarDay, CalendarEntry, CalendarMonth, DayType, Hall, InternshipListItem, SheetRow, TermRow } from "@nxtone/attendance-ui/types";
 
 /**
@@ -134,12 +134,8 @@ function notCountedReason(day: Day) {
   return `${when} does not count.`;
 }
 
-/** time.Parse(time.DateOnly): a real calendar date like 2026-10-28. */
-function isDate(v: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
-  const [y, m, d] = v.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10) === v;
-}
+/** A real calendar date like 2026-10-28 (2000 to 2100). */
+const isDate = (v: string) => isRealDate(v);
 const badDate = (v: string) => `${JSON.stringify(v)} is not a date like 2026-10-28`;
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
@@ -242,15 +238,44 @@ type SheetStudent = {
   mark: string | null;
 };
 
-/** demo.go handleAdminSheet: ?date= (default today) &hall= ("hall=" alone: students with no hall). */
-async function sheet(url: URL, today: string) {
+/** attendance.sql ListMarkSavers: who last saved each mark on $1 (Owner only). */
+const SAVERS_SQL = `
+SELECT a.niat_id, to_char(a.updated_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD"T"HH24:MI:SS"+05:30"') AS at,
+       coalesce(nullif(ad.name, ''), ad.email, '') AS admin_name, coalesce(a.marked_by, '') AS marked_by
+FROM attendance.attendance a
+LEFT JOIN attendance.admins ad ON ad.id = a.updated_by
+WHERE a.date = $1::date AND a.niat_id = ANY($2::text[])`;
+
+/** demo.go saverName: the attendance admin, else NxtOne's marked_by ("Name <email>": the name, or the email), else "". */
+function saverName(adminName: string, markedBy: string) {
+  if (adminName) return adminName;
+  const m = /^(.*?)<(.*)>$/.exec(markedBy.trim());
+  if (!m) return markedBy.trim();
+  return m[1].trim() || m[2].trim();
+}
+
+/**
+ * demo.go handleAdminSheet: ?date= (default today) &hall= ("hall=" alone: students with no hall).
+ * Owner only: saved_by on each saved mark; nobody else's response carries it.
+ */
+async function sheet(url: URL, today: string, isOwner: boolean) {
   const date = url.searchParams.get("date") || today;
   if (!isDate(date)) return err(400, "bad_request", badDate(date));
   const hall = url.searchParams.has("hall") ? (url.searchParams.get("hall") ?? "").trim() : null;
   const { rows } = await getDb().query<{ terms: TermRange[]; entries: EntryRow[]; students: SheetStudent[] }>(SHEET_SQL, [date, hall]);
   const rules = rulesOf(today, rows[0].terms, rows[0].entries);
+  const savers = new Map<string, { name: string; at: string }>();
+  if (isOwner && rows[0].students.length) {
+    const { rows: saved } = await getDb().query<{ niat_id: string; at: string; admin_name: string; marked_by: string }>(SAVERS_SQL, [
+      date,
+      rows[0].students.map((s) => s.niat_id),
+    ]);
+    for (const r of saved) savers.set(r.niat_id, { name: saverName(r.admin_name, r.marked_by), at: r.at });
+  }
   const students: SheetRow[] = rows[0].students.map((st) => {
     const day = resolveDay(date, ruleStudent(st.degree, st.status, st.joined_on, st.dropped_on), rules);
+    const status = st.mark === "P" || st.mark === "A" ? st.mark : null;
+    const savedBy = status ? savers.get(st.niat_id) : undefined;
     return {
       niat_id: st.niat_id,
       name: st.name,
@@ -259,7 +284,8 @@ async function sheet(url: URL, today: string) {
       hall_no: st.hall_no,
       counted: day.counted,
       reason: day.counted ? "" : notCountedReason(day),
-      status: st.mark === "P" || st.mark === "A" ? st.mark : null,
+      status,
+      ...(savedBy ? { saved_by: savedBy } : {}),
     };
   });
   return json(200, { date, today, students });
@@ -399,6 +425,68 @@ async function listInternships(url: URL, today: string) {
   return json(200, { from, to, today, current, internships });
 }
 
+/* ------------------------------------------------------------------ halls not marked */
+
+export type UnmarkedHall = { hall: string; expected: number; marked: number };
+export type UnmarkedDay = { date: string; halls: UnmarkedHall[] };
+export type UnmarkedReport = { from: string; to: string; counted: number; fullyMarked: number; days: UnmarkedDay[] };
+export type UnmarkedFilter = { degree?: string; hall?: string | null; section?: string };
+
+/** Longest span checked at once (days). */
+export const UNMARKED_MAX_DAYS = 92;
+
+const UNMARKED_SQL = `
+SELECT ${TERMS_JSON} AS terms,
+  ${entriesJson("c.date BETWEEN $1::date AND $2::date")} AS entries,
+  (SELECT coalesce(json_agg(json_build_object('niat_id', s.niat_id, 'degree', s.degree_code, 'hall_no', coalesce(s.hall_no, ''),
+       'status', s.status, 'joined_on', s.joined_on::text, 'dropped_on', s.dropped_on::text)), '[]'::json)
+     FROM attendance.students s
+     WHERE s.status = 'active' AND ($3::text = '' OR s.degree_code = $3::text)
+       AND ($4::text IS NULL OR coalesce(s.hall_no, '') = $4::text) AND ($5::text = '' OR coalesce(s.section, '') = $5::text)) AS students,
+  (SELECT coalesce(json_object_agg(d, ids), '{}'::json) FROM (
+     SELECT a.date::text AS d, json_agg(a.niat_id) AS ids FROM attendance.attendance a
+     WHERE a.date BETWEEN $1::date AND $2::date AND a.status IN ('P', 'A') GROUP BY a.date) m) AS marks`;
+
+/**
+ * For each day from `from` to `to` (not after today): the halls where some student the day counts for
+ * (same rules as the hall sheet) has no mark. A day nobody's day counts on (a holiday, a Sunday) isn't
+ * listed; `counted` is how many days counted for someone, `fullyMarked` how many of those every hall marked.
+ */
+export async function unmarkedHalls(from: string, to: string, today: string, f: UnmarkedFilter = {}): Promise<UnmarkedReport> {
+  const last = to > today ? today : to;
+  if (!isDate(from) || !isDate(to) || from > last) return { from, to: last, counted: 0, fullyMarked: 0, days: [] };
+  if (daysBetween(from, last) >= UNMARKED_MAX_DAYS) throw new Error(`Choose at most ${UNMARKED_MAX_DAYS} days.`);
+  const { rows } = await getDb().query<{
+    terms: TermRange[];
+    entries: EntryRow[];
+    students: { niat_id: string; degree: string; hall_no: string; status: string; joined_on: string | null; dropped_on: string | null }[];
+    marks: Record<string, string[]>;
+  }>(UNMARKED_SQL, [from, last, f.degree ?? "", f.hall === undefined ? null : f.hall, f.section ?? ""]);
+  const rules = rulesOf(today, rows[0].terms, rows[0].entries);
+  const students = rows[0].students.map((st) => ({ ...st, rule: ruleStudent(st.degree, st.status, st.joined_on, st.dropped_on) }));
+  const days: UnmarkedDay[] = [];
+  let counted = 0;
+  let fullyMarked = 0;
+  for (let i = 0; i <= daysBetween(from, last); i++) {
+    const date = addDays(from, i);
+    const marked = new Set(rows[0].marks[date] ?? []);
+    const byHall = new Map<string, UnmarkedHall>();
+    for (const st of students) {
+      if (!resolveDay(date, st.rule, rules).counted) continue;
+      const h = byHall.get(st.hall_no) ?? { hall: st.hall_no, expected: 0, marked: 0 };
+      h.expected++;
+      if (marked.has(st.niat_id)) h.marked++;
+      byHall.set(st.hall_no, h);
+    }
+    if (!byHall.size) continue;
+    counted++;
+    const missing = [...byHall.values()].filter((h) => h.marked < h.expected).sort((a, b) => compareHalls(a.hall, b.hall));
+    if (missing.length) days.push({ date, halls: missing });
+    else fullyMarked++;
+  }
+  return { from, to: last, counted, fullyMarked, days: days.reverse() };
+}
+
 /* ------------------------------------------------------------------ saving marks from NxtOne */
 
 /** Who can mark attendance in NxtOne: admins, and instructors and senior instructors for any hall. */
@@ -505,7 +593,7 @@ export async function attendanceDb(request: Request, path: string[], user: Sessi
       case "GET admin/halls":
         return await listHalls();
       case "GET admin/attendance/sheet":
-        return await sheet(url, today);
+        return await sheet(url, today, user.role === "owner");
       case "GET admin/calendar":
         return await calendarMonth(url, today);
       case "GET admin/terms":

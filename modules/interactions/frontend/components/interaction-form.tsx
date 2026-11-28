@@ -93,6 +93,15 @@ const area =
 const label = "flex flex-col gap-1.5 text-[13px] font-medium";
 const dropdown = "h-11 w-full font-normal aria-invalid:border-warning-strong";
 
+/** Marks a field the instructor must fill. */
+function Req() {
+  return (
+    <span aria-hidden="true" className="ml-0.5 text-[#E5484D]">
+      *
+    </span>
+  );
+}
+
 function FieldError({ id, message }: { id: string; message?: string }) {
   return message ? (
     <span id={id} className="text-xs font-semibold text-warning">
@@ -122,6 +131,8 @@ function Chip({ on, onClick, children, tone = "dark" }: { on: boolean; onClick: 
 }
 
 const stepKey = (item: string, code: string) => `${item}|${code}`;
+/** A question name or link outside the roadmap (the service takes up to 300 characters). */
+const OFF_ROADMAP_MAX = 300;
 
 /** Adds (on) or removes the keys from a set, returning a new set. */
 function toggleKeys(prev: Set<string>, keys: string[], on: boolean): Set<string> {
@@ -272,6 +283,7 @@ export function InteractionForm({
   questionBank,
   structure,
   fixedTakenBy,
+  defaultTakenBy,
 }: {
   /**
    * Logging for another instructor's student (the Log interaction page): "Taken by" is always the
@@ -279,6 +291,8 @@ export function InteractionForm({
    * (attendance, tests, contests, the student page) is not shown.
    */
   fixedTakenBy?: string;
+  /** Who "Taken by" starts as (still changeable): the person logging, or the student's instructor. */
+  defaultTakenBy?: string;
   /** Live question bank from the Curriculum module, keyed by bankKey(). */
   questionBank: Record<string, BankQuestion[]>;
   /** The roadmap's levels, topics, subtopics and steps (Curriculum module). */
@@ -296,7 +310,7 @@ export function InteractionForm({
   const student = students.find((s) => s.niatId === niatId);
   // "Taken by" is not filled in from the signed-in user (rule carried over from the Interactions app),
   // except on the Log interaction page, where it is always the person logging.
-  const takenByStart = fixedTakenBy ?? "";
+  const takenByStart = fixedTakenBy ?? (defaultTakenBy && instructors.includes(defaultTakenBy) ? defaultTakenBy : "");
   const [f, setF] = useState<Fields>(() => blankFields(student, today, takenByStart));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
@@ -433,8 +447,9 @@ export function InteractionForm({
       performedWell: f.performedWell,
       improvementAreas: f.improvementAreas,
       actionItems: f.actionItems,
-      meetRecording: f.meetRecording,
-      transcriptUrl: f.transcriptUrl,
+      // One transcript link (the old recording and transcript links were the same thing); older drafts may hold it as transcriptUrl.
+      meetRecording: f.meetRecording.trim() || f.transcriptUrl.trim(),
+      transcriptUrl: "",
       transcriptText: f.transcriptText,
     };
     const next: Record<string, string> = {};
@@ -477,16 +492,17 @@ export function InteractionForm({
       noValidate
     >
       <div className="flex flex-wrap gap-3">
-        {fixedTakenBy ? (
+        {/* The student picked in the search above the form: shown, not a dropdown. */}
+        {fixedTakenBy || students.length === 1 ? (
           <div className={cn(label, "flex-[2_1_240px]")}>
-            Student
+            <span>Student<Req /></span>
             <span className="flex h-11 items-center rounded-lg border border-input bg-background px-3 text-sm font-semibold">
               {student ? `${student.name} · ${student.niatId}` : "—"}
             </span>
           </div>
         ) : (
         <label className={cn(label, "flex-[2_1_240px]")}>
-          Student
+          <span>Student<Req /></span>
           <Dropdown
             value={niatId}
             onValueChange={setNiatId}
@@ -501,18 +517,18 @@ export function InteractionForm({
         </label>
         )}
         <label className={cn(label, "flex-[1_1_150px]")}>
-          Date
-          <input type="date" value={f.date} max={today} onChange={(e) => set("date", e.target.value)} aria-invalid={!!errors.date} aria-describedby="err-date" className={input} />
+          <span>Date<Req /></span>
+          <input type="date" required value={f.date} max={today} onChange={(e) => set("date", e.target.value)} aria-invalid={!!errors.date} aria-describedby="err-date" className={input} />
           <FieldError id="err-date" message={errors.date} />
         </label>
         {fixedTakenBy ? (
           <div className={cn(label, "flex-[1_1_170px]")}>
-            Taken by
+            <span>Taken by<Req /></span>
             <span className="flex h-11 items-center rounded-lg border border-input bg-background px-3 text-sm font-semibold">{fixedTakenBy} (you)</span>
           </div>
         ) : (
         <label className={cn(label, "flex-[1_1_170px]")}>
-          Taken by
+          <span>Taken by<Req /></span>
           <Dropdown
             value={f.takenBy}
             onValueChange={(v) => set("takenBy", v)}
@@ -602,7 +618,7 @@ export function InteractionForm({
           <fieldset className="flex flex-col gap-3">
             <legend className="mb-2 text-[13px] font-semibold">What was covered</legend>
             <label className={cn(label, "max-w-48")}>
-              Level
+              <span>Level<Req /></span>
               <Dropdown
                 value={String(f.level)}
                 onValueChange={(v) => changeLevel(Number(v))}
@@ -611,7 +627,7 @@ export function InteractionForm({
               />
             </label>
             <div role="group" aria-label="Topic" className="flex flex-col gap-1.5">
-              <span className="text-[13px] font-medium">Topic <span className="font-normal text-muted-foreground">· one per interaction</span></span>
+              <span className="text-[13px] font-medium">Topic<Req /> <span className="font-normal text-muted-foreground">· one per interaction</span></span>
               <div className="flex flex-wrap gap-2">
                 {topicOptions.map((topic) => (
                   <Chip key={topic} on={f.topics.includes(topic)} onClick={() => selectTopic(topic)}>
@@ -626,7 +642,7 @@ export function InteractionForm({
                 {/* The picked topic's subtopic chips (an interaction covers one topic). */}
                 {topicsWithSubs.map((topic) => (
                   <div key={topic} role="group" aria-label={`Subtopics of ${topic}`} className="flex flex-col gap-1.5">
-                    <span className="text-[13px] font-medium">Subtopics of {topic}</span>
+                    <span className="text-[13px] font-medium">Subtopics of {topic}<Req /></span>
                     <div className="flex flex-wrap gap-2">
                       {subsOf(topic).map((sub) => (
                         <Chip key={sub} tone="accent" on={f.subtopics.includes(sub)} onClick={() => toggleSubtopic(sub)}>
@@ -643,7 +659,7 @@ export function InteractionForm({
 
           <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-4">
             {/* Count only ticks on questions shown now; ticks under a subtopic that was unticked aren't saved. */}
-            <legend className="px-1.5 text-[13px] font-semibold">Questions asked · {bank.filter((q) => f.picked.includes(q.title)).length + f.offRoadmap.length} selected</legend>
+            <legend className="px-1.5 text-[13px] font-semibold">Questions asked<Req /> · {bank.filter((q) => f.picked.includes(q.title)).length + f.offRoadmap.length} selected</legend>
             {missingSubs.length ? (
               <p className="text-[13px] text-muted-foreground">Pick a subtopic of {missingSubs.join(" and ")} above to see its questions.</p>
             ) : null}
@@ -671,7 +687,7 @@ export function InteractionForm({
               <span className="text-xs font-bold text-muted-foreground">Outside the roadmap</span>
               {f.offRoadmap.map((title) => (
                 <div key={title} className="flex min-h-10 items-center gap-2.5 rounded-lg border border-warning-border bg-warning-soft pr-1 pl-3 text-sm">
-                  <span className="flex-1 font-medium">{title}</span>
+                  <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{title}</span>
                   <span className="text-xs font-semibold text-warning">Off-roadmap · goes to admin review</span>
                   <button
                     type="button"
@@ -696,6 +712,7 @@ export function InteractionForm({
                       }
                     }}
                     placeholder="e.g. Trapping Rain Water, or a link"
+                    maxLength={OFF_ROADMAP_MAX}
                     className={input}
                   />
                 </label>
@@ -706,14 +723,14 @@ export function InteractionForm({
             </div>
             <label className={label}>
               Tweaked questions asked (optional)
-              <textarea rows={2} value={f.tweakedQuestions} onChange={(e) => set("tweakedQuestions", e.target.value)} className={area} />
+              <textarea rows={2} maxLength={4000} value={f.tweakedQuestions} onChange={(e) => set("tweakedQuestions", e.target.value)} className={area} />
             </label>
             <FieldError id="err-questions" message={errors.questions} />
           </fieldset>
 
           <div className="flex flex-col gap-3">
             <div role="group" aria-label="Outcome" className="flex flex-col gap-1.5">
-              <span className="text-[13px] font-semibold">Outcome</span>
+              <span className="text-[13px] font-semibold">Outcome<Req /></span>
               <div className="flex flex-wrap gap-2">
                 {STATUSES.map((s) => (
                   <Chip key={s} on={f.status === s} onClick={() => set("status", s)}>
@@ -723,9 +740,9 @@ export function InteractionForm({
               </div>
             </div>
             <div role="group" aria-label="Rating" className="flex flex-col gap-1.5">
-              <span className="text-[13px] font-semibold">Rating · {f.rating} / 5</span>
+              <span className="text-[13px] font-semibold">Rating<Req /> · {f.rating} / 5</span>
               <div className="flex flex-wrap gap-1.5">
-                {[0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map((r) => (
+                {[0, 1, 2, 3, 4, 5].map((r) => (
                   <button
                     key={r}
                     type="button"
@@ -745,38 +762,40 @@ export function InteractionForm({
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className={cn(label, "sm:col-span-2")}>
-              Remarks
-              <textarea rows={3} value={f.remarks} onChange={(e) => set("remarks", e.target.value)} aria-invalid={!!errors.remarks} aria-describedby="err-remarks" className={area} />
+              <span>Remarks<Req /></span>
+              <textarea rows={3} maxLength={4000} value={f.remarks} onChange={(e) => set("remarks", e.target.value)} aria-invalid={!!errors.remarks} aria-describedby="err-remarks" className={area} />
               <FieldError id="err-remarks" message={errors.remarks} />
             </label>
             <label className={label}>
               Performed well
-              <textarea rows={2} value={f.performedWell} onChange={(e) => set("performedWell", e.target.value)} className={area} />
+              <textarea rows={2} maxLength={4000} value={f.performedWell} onChange={(e) => set("performedWell", e.target.value)} className={area} />
             </label>
             <label className={label}>
               Improvement areas
-              <textarea rows={2} value={f.improvementAreas} onChange={(e) => set("improvementAreas", e.target.value)} className={area} />
+              <textarea rows={2} maxLength={4000} value={f.improvementAreas} onChange={(e) => set("improvementAreas", e.target.value)} className={area} />
             </label>
             <label className={cn(label, "sm:col-span-2")}>
               Action items
-              <textarea rows={2} value={f.actionItems} onChange={(e) => set("actionItems", e.target.value)} className={area} />
+              <textarea rows={2} maxLength={4000} value={f.actionItems} onChange={(e) => set("actionItems", e.target.value)} className={area} />
             </label>
           </div>
 
           <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-4">
-            <legend className="px-1.5 text-[13px] font-semibold">Recording & transcript</legend>
-            <div className="flex flex-wrap gap-3">
-              <label className={cn(label, "flex-[1_1_240px]")}>
-                Transcript link
-                <input type="url" value={f.transcriptUrl} onChange={(e) => set("transcriptUrl", e.target.value)} placeholder="https://… (shared note or doc)" aria-invalid={!!errors.transcriptUrl} aria-describedby="err-turl" className={input} />
-                <FieldError id="err-turl" message={errors.transcriptUrl} />
-              </label>
-              <label className={cn(label, "flex-[1_1_240px]")}>
-                Recording link
-                <input type="url" value={f.meetRecording} onChange={(e) => set("meetRecording", e.target.value)} placeholder="https://…" aria-invalid={!!errors.meetRecording} aria-describedby="err-rec" className={input} />
-                <FieldError id="err-rec" message={errors.meetRecording} />
-              </label>
-            </div>
+            <legend className="px-1.5 text-[13px] font-semibold">Transcript</legend>
+            <label className={label}>
+              Transcript link
+              <input
+                type="url"
+                maxLength={2000}
+                value={f.meetRecording}
+                onChange={(e) => set("meetRecording", e.target.value)}
+                placeholder="https://…"
+                aria-invalid={!!errors.meetRecording}
+                aria-describedby="err-rec"
+                className={input}
+              />
+              <FieldError id="err-rec" message={errors.meetRecording} />
+            </label>
             <label className={label}>
               <span className="flex flex-wrap justify-between gap-2">
                 <span>Paste transcript</span>
@@ -786,7 +805,8 @@ export function InteractionForm({
                 rows={5}
                 value={f.transcriptText}
                 onChange={(e) => set("transcriptText", e.target.value)}
-                placeholder="Paste the full transcript. It's saved with this interaction and shown on the student page. Staff only."
+                maxLength={200000}
+                placeholder="Paste the full transcript."
                 className={cn(area, "font-mono text-xs leading-relaxed")}
               />
             </label>

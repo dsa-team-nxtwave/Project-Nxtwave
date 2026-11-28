@@ -7,10 +7,10 @@ Date : 25 Nov 2026
 */
 
 import Link from "next/link";
-import { BarChart2, CalendarCheck, Download, Percent, UserCheck, Users, UserX } from "lucide-react";
+import { CalendarCheck, Download, UserCheck, Users } from "lucide-react";
 import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
 import { BarList } from "@/common/components/bar-list";
-import { TrendLine } from "@/common/components/charts";
+import { PresentAbsentBars } from "@/common/components/charts";
 import { DateRange } from "@/common/components/date-range";
 import { LiveForm } from "@/common/components/live-form";
 import { getRoster } from "@/common/data/roster";
@@ -38,26 +38,111 @@ import { TopicProgression } from "@/modules/analytics/components/topic-progressi
 const EXPORT_HREF = "/api/logs/interactions/export";
 const MIN = RISK_THRESHOLDS.attendancePct;
 const fmt = (n: number) => n.toLocaleString("en-IN");
-const pctText = (n: number | null) => (n === null ? "—" : `${n}%`);
 
-function Tile({ icon: Icon, label, value, sub, warn }: { icon: typeof Users; label: string; value: string; sub: string; warn?: boolean }) {
+type Half = { college: string; value: React.ReactNode; note?: React.ReactNode; /** This college's final result, under its numbers. */ final?: React.ReactNode };
+
+function CardTitle({ icon: Icon, label }: { icon: typeof Users; label: string }) {
   return (
-    <div className="flex min-w-0 flex-col rounded-xl border border-border bg-card p-3.5 sm:p-4">
-      <div className="flex items-start gap-1.5 text-xs font-medium text-muted-foreground sm:gap-2">
-        <Icon aria-hidden="true" className="mt-px size-3.5 shrink-0" />
-        <span className="min-w-0">{label}</span>
-      </div>
-      <div className={cn("mt-1.5 font-heading text-2xl leading-tight font-semibold tracking-tight tabular sm:mt-2 sm:text-[28px]", warn && "text-warning")}>{value}</div>
-      <div className="mt-1 text-[11px] leading-snug text-muted-foreground sm:mt-1.5 sm:text-xs">{sub}</div>
+    <div className="flex items-start gap-1.5 text-xs font-medium text-muted-foreground sm:gap-2">
+      <Icon aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+      <span className="min-w-0">{label}</span>
     </div>
   );
 }
 
-// Gray not started, blue ongoing, orange to redo, teal cleared (as in the DSA progress view).
+/** One row of per-college numbers: CDU | BITS side by side (one college fills the row). */
+function CollegeRow({ halves, big }: { halves: Half[]; big?: boolean }) {
+  return (
+    <div className={cn("grid gap-3", halves.length > 1 && "grid-cols-2 divide-x divide-border")}>
+      {halves.map((h, i) => (
+        <div key={h.college} className={cn("flex min-w-0 flex-col", i > 0 && "pl-3")}>
+          <span className="text-xs font-semibold text-muted-foreground">{h.college}</span>
+          <span className={cn("font-heading leading-tight font-semibold tracking-tight tabular", big ? "mt-0.5 text-[28px] sm:text-[34px]" : "text-xl sm:text-2xl")}>{h.value}</span>
+          {h.note ? <span className="mt-0.5 text-[11px] leading-snug text-muted-foreground sm:text-xs">{h.note}</span> : null}
+          {h.final ? <span className="mt-2 border-t border-border pt-1.5 text-[11px] leading-snug text-muted-foreground sm:text-xs">{h.final}</span> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** "Final record by 5 PM · pending" before that time; "Final record at 1 PM ✓" once it has passed. */
+function FinalRecord({ at, due }: { at: string; due: boolean }) {
+  return due ? (
+    <span>
+      <span className="font-semibold text-foreground">Final record at {at}</span>{" "}
+      <span className="font-semibold text-chart-4" aria-label="done">✓</span>
+    </span>
+  ) : (
+    <span>
+      <span className="font-semibold text-foreground">Final record by {at}</span> · pending
+    </span>
+  );
+}
+
+/** An attendance card split into one half per college (CDU | BITS): big numbers centred, the note at the bottom. */
+function HalvesCard({ icon, label, sub, halves }: { icon: typeof Users; label: string; sub?: React.ReactNode; halves: Half[] }) {
+  return (
+    <div className="flex h-full min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-3.5 sm:p-4">
+      <CardTitle icon={icon} label={label} />
+      <div className="flex flex-1 flex-col justify-center py-1">
+        <CollegeRow halves={halves} big />
+      </div>
+      {sub ? <div className="border-t border-border pt-2 text-[11px] leading-snug text-muted-foreground sm:text-xs">{sub}</div> : null}
+    </div>
+  );
+}
+
+/**
+ * Present on top, absent below (split across the middle). Colleges are the columns: each heading
+ * carries that college's final record once (CDU by 1 PM, BITS by 5 PM).
+ */
+function StackedCard({
+  icon,
+  label,
+  columns,
+  rows,
+}: {
+  icon: typeof Users;
+  label: string;
+  columns: { college: string; final?: React.ReactNode }[];
+  rows: { label: string; values: string[] }[];
+}) {
+  const grid = columns.length > 1 ? "grid grid-cols-2 divide-x divide-border" : "grid";
+  return (
+    <div className="flex h-full min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-3.5 sm:p-4">
+      <CardTitle icon={icon} label={label} />
+      <div className={grid}>
+        {columns.map((c, i) => (
+          <div key={c.college} className={cn("flex min-w-0 flex-col", i > 0 && "pl-3")}>
+            <span className="text-xs font-semibold text-muted-foreground">{c.college}</span>
+            {c.final ? <span className="text-[11px] leading-snug text-muted-foreground sm:text-xs">{c.final}</span> : null}
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-1 flex-col justify-center divide-y divide-border">
+        {rows.map((r) => (
+          <div key={r.label} className="flex flex-col gap-0.5 py-2 last:pb-0">
+            <span className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">{r.label}</span>
+            <div className={grid}>
+              {r.values.map((v, i) => (
+                <span key={i} className={cn("font-heading text-xl leading-tight font-semibold tracking-tight tabular sm:text-2xl", i > 0 && "pl-3")}>
+                  {v}
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Gray not started, blue ongoing, red to redo, teal cleared (as in the DSA progress view).
 const STANDING_DOT: Record<Standing, string> = {
   pending: "bg-muted-foreground/60",
   in_progress: "bg-primary",
-  revisit: "bg-warning-strong",
+  revisit: "bg-destructive",
   cleared: "bg-chart-4",
 };
 
@@ -105,7 +190,20 @@ function Panel({ title, action, description, className, children }: { title: str
   );
 }
 
-export async function EvaluationDashboard({ range, today, scope, eyebrow }: { range: Range; today: string; scope: StudentScope | undefined; eyebrow?: React.ReactNode }) {
+/** pageTitle: the page's heading for screen readers (the visible header is the eyebrow and the date controls). */
+export async function EvaluationDashboard({
+  range,
+  today,
+  scope,
+  eyebrow,
+  pageTitle = "Home",
+}: {
+  range: Range;
+  today: string;
+  scope: StudentScope | undefined;
+  eyebrow?: React.ReactNode;
+  pageTitle?: string;
+}) {
   const roster = (await getRoster()).filter((s) => inScope(scope, s));
   const ids = scope ? roster.map((s) => s.niatId).sort() : null;
   const [ev, att, conversions, structure] = await Promise.all([
@@ -120,7 +218,37 @@ export async function EvaluationDashboard({ range, today, scope, eyebrow }: { ra
 
   // Tiles
   const standingCounts = Object.fromEntries(STANDINGS.map((st) => [st, roster.filter((s) => s.standing === st).length])) as Record<Standing, number>;
-  const markedToday = att.today.present + att.today.absent;
+  // DSA attendance cards: one half per college (CDU first, then BITS). "Today" adds each college's final
+  // result: CDU's attendance is final at 1 PM, BITS's at 5 PM (any other college shows both).
+  const isToday = range.from === today && range.to === today;
+  const ORDER = ["CDU", "BITS"];
+  const FINAL_AT: Record<string, string> = { CDU: "1 PM", BITS: "5 PM" };
+  const perCollege = att.coverage
+    .filter((c): c is typeof c & { college: string } => c.college !== null && c.expected > 0)
+    .sort((a, b) => (ORDER.indexOf(a.college) + 1 || 99) - (ORDER.indexOf(b.college) + 1 || 99));
+  const nothingCounts = perCollege.length === 0;
+  const halves = (
+    value: (c: (typeof perCollege)[number]) => React.ReactNode,
+    note?: (c: (typeof perCollege)[number]) => React.ReactNode,
+    final?: (c: (typeof perCollege)[number]) => React.ReactNode,
+  ): Half[] =>
+    nothingCounts
+      ? [{ college: isToday ? "Today" : dates, value: "—", note: isToday ? "Not a class day, or outside the term" : "No class days in these dates" }]
+      : perCollege.map((c) => ({ college: c.college, value: value(c), note: note?.(c), final: final?.(c) }));
+  // Today: each college's final result in its own half (CDU's at 1 PM, BITS's at 5 PM), "pending" until then.
+  const finalOf = (c: (typeof perCollege)[number]) => {
+    if (!isToday) return null;
+    const at = FINAL_AT[c.college];
+    const f = c.finals.find((x) => x.at === at) ?? c.finals[c.finals.length - 1];
+    return <FinalRecord at={f.at} due={f.due} />;
+  };
+  const total = att.coverage.find((c) => c.college === null);
+  const outOf = (n: number, of: number) => (
+    <>
+      {fmt(n)}
+      <span className="text-base font-medium text-muted-foreground sm:text-lg">/{fmt(of)}</span>
+    </>
+  );
 
   // Level distribution and topic progression (curriculum order; topics nobody is on show 0)
   const levelCount = Math.max(structure.levels.length, 1);
@@ -162,8 +290,8 @@ export async function EvaluationDashboard({ range, today, scope, eyebrow }: { ra
     };
   });
 
-  const attendanceByDay = new Map(att.byDay.map((d) => [d.day, d.pct]));
-  const attendanceSeries = days.map((day) => ({ day, label: shortDay(day), value: attendanceByDay.get(day) ?? null }));
+  const attendanceByDay = new Map(att.byDay.map((d) => [d.day, d]));
+  const attendanceSeries = days.map((day) => ({ day, label: shortDay(day), present: attendanceByDay.get(day)?.present ?? 0, absent: attendanceByDay.get(day)?.absent ?? 0 }));
 
   // Instructors: their interactions, and their assigned students' attendance (last 30 days)
   const assigned = new Map<string, { students: number; sum: number; n: number }>();
@@ -205,17 +333,10 @@ export async function EvaluationDashboard({ range, today, scope, eyebrow }: { ra
 
   return (
     <div className="flex flex-col gap-4">
-      <header className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-3.5 sm:p-4 xl:flex-row xl:items-end">
+      <header className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-3.5 sm:p-4 xl:flex-row xl:items-center">
         <div className="flex min-w-0 flex-col gap-0.5 xl:max-w-xl">
           {eyebrow ? <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{eyebrow}</p> : null}
-          <div className="flex items-center gap-2">
-            <BarChart2 aria-hidden="true" className="size-4 text-muted-foreground" />
-            <h1 className="text-base font-semibold tracking-tight">Cohort Telemetry &amp; Performance</h1>
-          </div>
-          <p className="text-[13px] text-muted-foreground">
-            Daily interaction metrics, revisit counts, attendance, and instructor/student analytics
-            {scope ? " for your students" : " across the cohort"} · {fmt(roster.length)} students
-          </p>
+          <h1 className="sr-only">{pageTitle}</h1>
         </div>
         <div className="flex flex-wrap items-end gap-3 xl:shrink-0 xl:justify-end">
           <LiveForm className="flex min-w-0 flex-wrap items-end gap-3" aria-label="Choose dates">
@@ -246,22 +367,57 @@ export async function EvaluationDashboard({ range, today, scope, eyebrow }: { ra
         ))}
       </section>
 
-      <section aria-label="DSA attendance" className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
-        <Tile
+      <section aria-label="DSA attendance" className="grid gap-2.5 sm:gap-3 md:grid-cols-3">
+        <HalvesCard
           icon={CalendarCheck}
-          label="Attendance Today"
-          value={markedToday ? pctText(att.today.pct) : "—"}
-          sub={markedToday ? `${fmt(markedToday)} students marked today` : "Not marked yet, or a day off"}
-          warn={att.today.pct !== null && att.today.pct < MIN}
+          label={isToday ? "DSA Attendance Today" : "DSA Attendance"}
+          sub={isToday ? undefined : `Present out of student-days that count · ${dates}`}
+          halves={halves(
+            (c) => outOf(c.present, c.expected),
+            (c) => (
+              <>
+                present · <span className={cn(c.expected - c.marked > 0 && "font-semibold text-warning")}>{fmt(c.expected - c.marked)} unmarked</span>
+              </>
+            ),
+            finalOf,
+          )}
         />
-        <Tile icon={UserCheck} label="Present Today" value={markedToday ? fmt(att.today.present) : "—"} sub="Students marked present today" />
-        <Tile icon={UserX} label="Absent Today" value={markedToday ? fmt(att.today.absent) : "—"} sub="Students marked absent today" warn={att.today.absent > 0} />
-        <Tile
-          icon={Percent}
-          label="Average Attendance"
-          value={pctText(att.period.pct)}
-          sub={`${dates} · counted days · ${MIN}% minimum`}
-          warn={att.period.pct !== null && att.period.pct < MIN}
+        {perCollege.length > 1 && total ? (
+          <HalvesCard
+            icon={Users}
+            label={isToday ? "DSA Total Present Today" : "DSA Total Present"}
+            sub={
+              isToday ? (
+                (() => {
+                  // Everyone's final result is at 5 PM (when BITS, the later college, is final).
+                  const f = total.finals.find((x) => x.at === "5 PM");
+                  return <FinalRecord at="5 PM" due={!!f?.due} />;
+                })()
+              ) : (
+                `CDU and BITS together · ${dates}`
+              )
+            }
+            halves={[
+              {
+                college: perCollege.map((c) => c.college).join(" + "),
+                value: outOf(total.present, total.expected),
+                note: (
+                  <>
+                    present · <span className={cn(total.expected - total.marked > 0 && "font-semibold text-warning")}>{fmt(total.expected - total.marked)} unmarked</span>
+                  </>
+                ),
+              },
+            ]}
+          />
+        ) : null}
+        <StackedCard
+          icon={UserCheck}
+          label={isToday ? "DSA Present & Absent Today" : `DSA Present & Absent · ${dates}`}
+          columns={nothingCounts ? [{ college: isToday ? "Today" : dates }] : perCollege.map((c) => ({ college: c.college, final: finalOf(c) }))}
+          rows={[
+            { label: "Present", values: nothingCounts ? ["—"] : perCollege.map((c) => fmt(c.present)) },
+            { label: "Absent", values: nothingCounts ? ["—"] : perCollege.map((c) => fmt(c.marked - c.present)) },
+          ]}
         />
       </section>
 
@@ -297,11 +453,16 @@ export async function EvaluationDashboard({ range, today, scope, eyebrow }: { ra
       </Panel>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Attendance by Day" description={`Present ÷ marked, counted days · ${MIN}% line · days off are gaps`}>
-          <TrendLine data={attendanceSeries} valueLabel="Attendance" target={MIN} />
-          <p className="sr-only">{attendanceSeries.filter((d) => d.value !== null).map((d) => `${d.label}: ${d.value}%`).join(", ")}</p>
+        <Panel title="DSA Attendance by Day" description="Students present and absent each day · counted days · days off are empty">
+          <PresentAbsentBars data={attendanceSeries} />
+          <p className="sr-only">
+            {attendanceSeries
+              .filter((d) => d.present + d.absent > 0)
+              .map((d) => `${d.label}: ${d.present} present, ${d.absent} absent`)
+              .join(", ")}
+          </p>
         </Panel>
-        <Panel title="Attendance by Hall" description={`${dates} · below ${MIN}% in orange · students marked`}>
+        <Panel title="DSA Attendance by Hall" description={`${dates} · below ${MIN}% in orange · students marked`}>
           {att.byHall.length ? (
             <BarList
               items={att.byHall.map((h) => ({ label: h.hall, value: h.pct, display: `${h.pct}% · ${h.students}`, warn: h.pct < MIN }))}

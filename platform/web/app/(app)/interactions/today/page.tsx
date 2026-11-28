@@ -8,7 +8,8 @@ import { LiveForm } from "@/common/components/live-form";
 import { PageHeader } from "@/common/components/page-header";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
-import { inScope, studentScope } from "@/common/auth/student-access";
+import { inScope } from "@/common/auth/student-access";
+import { teamScope } from "@/common/auth/team";
 import { getRoster } from "@/common/data/roster";
 import { formatDate, todayIst } from "@/common/lib/dates";
 import { parseRange } from "@/common/lib/range";
@@ -40,9 +41,9 @@ async function TodayContent({ searchParams }: { searchParams: Promise<SearchPara
   const takenBy = typeof params.by === "string" && params.by ? params.by : null;
   const poc = typeof params.poc === "string" && params.poc ? params.poc : null;
 
-  const scope = studentScope(user);
+  const scope = await teamScope(user);
   const all =
-    scope?.coach !== undefined
+    scope?.coach !== undefined || scope?.instructors
       ? await listInteractions({ niatIds: (await getRoster()).filter((s) => inScope(scope, s)).map((s) => s.niatId) })
       : await listInteractions({ instructor: scope?.instructor });
   const rows = filterLog(all, { from: range.from, to: range.to, q, takenBy, poc });
@@ -59,7 +60,6 @@ async function TodayContent({ searchParams }: { searchParams: Promise<SearchPara
   return (
     <>
       <PageHeader
-        eyebrow="Interactions"
         title={isToday ? "Today's interactions" : "Interactions by date"}
         description={`${dates} · ${rows.length.toLocaleString("en-IN")} record${rows.length === 1 ? "" : "s"}${support ? ` · ${support} taken by a support POC` : ""}. ${
           scope ? "Your students only." : "Every instructor."

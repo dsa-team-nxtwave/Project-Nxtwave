@@ -52,8 +52,8 @@ const TONE: Record<string, { rail: string; pill: string }> = {
 };
 const tone = (status: string) =>
   TONE[status] ?? {
-    rail: "bg-warning-strong",
-    pill: "bg-warning-soft text-warning",
+    rail: "bg-destructive",
+    pill: "bg-destructive/10 text-destructive dark:bg-destructive/20",
   };
 
 const empty = (v: string) => !v.trim() || v.trim() === "—";
@@ -357,7 +357,6 @@ export function InteractionsList({
                       {student ? null : (
                         <span className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
                           <FileText aria-hidden="true" className="size-4" />
-                          <span className="text-primary">Recording</span>·
                           <span className="text-primary">Transcript link</span>
                           {it.transcriptWords ? (
                             <>

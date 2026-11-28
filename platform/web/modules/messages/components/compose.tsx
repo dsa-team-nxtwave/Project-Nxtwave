@@ -25,10 +25,33 @@ import { PRIORITIES, PRIORITY_INFO, resolveAudience, ROLE_PLURAL, type Audience,
 const input =
   "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
-export function Compose({ directory, senderId, colleges, halls }: { directory: DirectoryEntry[]; senderId: string; colleges: string[]; halls: string[] }) {
+/**
+ * New message. Owners and admins send by role, to a Senior SDI's team, or to people they pick.
+ * A Senior SDI (`teamOnly`) sends to their own team only.
+ */
+export function Compose({
+  directory,
+  senderId,
+  colleges,
+  halls,
+  teams = [],
+  teamOnly = false,
+}: {
+  directory: DirectoryEntry[];
+  senderId: string;
+  colleges: string[];
+  halls: string[];
+  /** Senior SDIs who have a team (owners and admins pick one). */
+  teams?: { id: string; name: string }[];
+  /** The sender is a Senior SDI: their own team is the only audience. */
+  teamOnly?: boolean;
+}) {
   const queryClient = useQueryClient();
   const [pending, startTransition] = useTransition();
-  const [mode, setMode] = useState<"roles" | "people">("roles");
+  const [mode, setMode] = useState<"roles" | "team" | "people">(teamOnly ? "team" : "roles");
+  const [seniorId, setSeniorId] = useState(teamOnly ? senderId : (teams[0]?.id ?? ""));
+  const modes = teams.length ? (["roles", "team", "people"] as const) : (["roles", "people"] as const);
+  const MODE_LABEL = { roles: "By role", team: "Team", people: "Pick people" } as const;
   const [roles, setRoles] = useState<Role[]>(["instructor", "senior_instructor"]);
   const [college, setCollege] = useState<string | null>(null);
   const [hall, setHall] = useState<string | null>(null);
@@ -40,7 +63,7 @@ export function Compose({ directory, senderId, colleges, halls }: { directory: D
   const [requireAck, setRequireAck] = useState(false);
   const [alsoEmail, setAlsoEmail] = useState(false);
 
-  const audience: Audience = mode === "roles" ? { mode, roles, college, hall } : { mode, ids };
+  const audience: Audience = mode === "roles" ? { mode, roles, college, hall } : mode === "team" ? { mode, seniorId } : { mode, ids };
   const recipients = resolveAudience(audience, directory, senderId);
   const match = searchMatcher(q);
   const people = directory.filter((s) => s.active && s.id !== senderId && match(s.name, ROLE_LABEL[s.role]));
@@ -75,8 +98,11 @@ export function Compose({ directory, senderId, colleges, halls }: { directory: D
 
       <fieldset className="flex flex-col gap-3">
         <legend className="mb-2 text-[13px] font-semibold">To</legend>
+        {teamOnly ? (
+          <p className="text-[13px] text-muted-foreground">Your team: the SDIs who report to you.</p>
+        ) : (
         <div role="tablist" aria-label="Choose recipients" className="inline-flex self-start rounded-lg bg-muted p-1">
-          {(["roles", "people"] as const).map((m) => (
+          {modes.map((m) => (
             <button
               key={m}
               type="button"
@@ -85,11 +111,24 @@ export function Compose({ directory, senderId, colleges, halls }: { directory: D
               onClick={() => setMode(m)}
               className={cn("min-h-9 rounded-md px-3.5 text-[13px] font-semibold", mode === m ? "bg-card shadow-sm" : "text-muted-foreground")}
             >
-              {m === "roles" ? "By role" : "Pick people"}
+              {MODE_LABEL[m]}
             </button>
           ))}
         </div>
-        {mode === "roles" ? (
+        )}
+        {mode === "team" ? (
+          teamOnly ? null : (
+            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+              Senior SDI
+              <Dropdown
+                value={seniorId}
+                onValueChange={setSeniorId}
+                options={teams.map((t) => ({ value: t.id, label: `${t.name}'s team` }))}
+                className="w-64"
+              />
+            </label>
+          )
+        ) : mode === "roles" ? (
           <>
             <div className="flex flex-wrap gap-2">
               {ROLES.map((r) => {
@@ -154,7 +193,7 @@ export function Compose({ directory, senderId, colleges, halls }: { directory: D
         )}
         <p className="text-[13px] font-semibold text-accent-strong" aria-live="polite">
           {recipients.length} {recipients.length === 1 ? "person" : "people"} will get this
-          {recipients.length && recipients.length <= 6 ? `: ${recipients.map((r) => r.name).join(", ")}` : ""}
+          {recipients.length && (recipients.length <= 6 || mode === "team") ? `: ${recipients.map((r) => r.name).join(", ")}` : ""}
         </p>
       </fieldset>
 

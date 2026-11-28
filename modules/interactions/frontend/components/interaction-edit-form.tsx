@@ -23,6 +23,8 @@ import { STATUSES, STATUS_LABEL, type InteractionStatus } from "@nxtone/interact
 
 const input =
   "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
+/** Marks a field that must be filled. */
+const req = <span aria-hidden="true" className="ml-0.5 text-[#E5484D]">*</span>;
 const area =
   "w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
@@ -69,11 +71,11 @@ export function InteractionEditForm({ v, onDone, onCancel }: { v: InteractionLog
     >
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
-          Date
+          <span>Date{req}</span>
           <input type="date" required max={today} value={f.date} onChange={(e) => set("date", e.target.value)} className={input} />
         </label>
         <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
-          Outcome
+          <span>Outcome{req}</span>
           <select value={f.status} onChange={(e) => set("status", e.target.value as InteractionStatus)} className={input}>
             {STATUSES.map((s) => (
               <option key={s} value={s}>
@@ -83,7 +85,7 @@ export function InteractionEditForm({ v, onDone, onCancel }: { v: InteractionLog
           </select>
         </label>
         <fieldset className="flex flex-col gap-1">
-          <legend className="mb-1 text-xs font-semibold text-muted-foreground">Rating</legend>
+          <legend className="mb-1 text-xs font-semibold text-muted-foreground">Rating{req}</legend>
           <div className="flex gap-1">
             {[0, 1, 2, 3, 4, 5].map((r) => (
               <button
@@ -128,8 +130,8 @@ export function InteractionEditForm({ v, onDone, onCancel }: { v: InteractionLog
       ) : null}
 
       <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
-        Questions asked (one per line)
-        <textarea required rows={6} value={f.questionsText} onChange={(e) => set("questionsText", e.target.value)} className={area} />
+        <span>Questions asked (one per line){req}</span>
+        <textarea required rows={6} maxLength={4000} value={f.questionsText} onChange={(e) => set("questionsText", e.target.value)} className={area} />
       </label>
       <div className="grid gap-3 sm:grid-cols-3">
         {(
@@ -140,18 +142,21 @@ export function InteractionEditForm({ v, onDone, onCancel }: { v: InteractionLog
           ] as const
         ).map(([k, label]) => (
           <label key={k} className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
-            {label}
-            <textarea rows={3} required={required(k)} value={f[k]} onChange={(e) => set(k, e.target.value)} className={area} />
+            <span>
+              {label}
+              {required(k) ? req : null}
+            </span>
+            <textarea rows={3} maxLength={4000} required={required(k)} value={f[k]} onChange={(e) => set(k, e.target.value)} className={area} />
           </label>
         ))}
       </div>
       <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
-        Remarks
-        <textarea required rows={2} value={f.remarks} onChange={(e) => set("remarks", e.target.value)} className={area} />
+        <span>Remarks{req}</span>
+        <textarea required rows={2} maxLength={4000} value={f.remarks} onChange={(e) => set("remarks", e.target.value)} className={area} />
       </label>
       <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
-        Recording link
-        <input type="url" value={f.meetRecording} onChange={(e) => set("meetRecording", e.target.value)} placeholder="https://…" className={input} />
+        Transcript link
+        <input type="url" maxLength={2000} value={f.meetRecording} onChange={(e) => set("meetRecording", e.target.value)} placeholder="https://…" className={input} />
       </label>
 
       {error ? (

@@ -11,7 +11,7 @@ import { getDb } from "@/common/db/pool";
 import { flagDetail, RISK_THRESHOLDS } from "@/common/domain/risk";
 import { addDays, formatDate, todayIst } from "@/common/lib/dates";
 import type { RosterStudent } from "@/common/sample-data/roster";
-import type { buildStudentDetail, CalendarDay } from "@/common/sample-data/student-detail";
+import type { buildStudentDetail, CalendarDay, StudentPeriodView } from "@/common/sample-data/student-detail";
 import { listInteractions } from "@nxtone/interactions-ui/data";
 import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
 import { liveTopics, studentSteps, subtopicNames, topicSteps } from "@nxtone/interactions-ui/curriculum/lib/structure";
@@ -98,10 +98,11 @@ export async function buildStudentDetailFromDb(s: RosterStudent): Promise<Studen
       "SELECT degree_code, joined_on::text, dropped_on::text, status, created_at FROM attendance.students WHERE niat_id = $1", [id]),
     db.query<Term>("SELECT name, start_date::text AS start, end_date::text AS end, is_current FROM attendance.terms ORDER BY start_date"),
     db.query<Entry>("SELECT date::text, applies_to, day_type, counts, label FROM attendance.calendar_days WHERE applies_to IN ('ALL', $1)", [s.college]),
-    db.query<{ date: string; status: "P" | "A" }>("SELECT date::text, status FROM attendance.attendance WHERE niat_id = $1 ORDER BY date", [id]),
+    db.query<{ date: string; status: "P" | "A"; category: "INTERNSHIP" | "REGISTRATION_PENDING" | null }>(
+      "SELECT date::text, status, category FROM attendance.attendance WHERE niat_id = $1 ORDER BY date", [id]),
     db.query<{ month: string; remark: string }>("SELECT to_char(month, 'YYYY-MM') AS month, remark FROM attendance.student_remarks WHERE niat_id = $1", [id]),
-    db.query<{ kind: string; start: string; end: string }>(
-      "SELECT kind, start_date::text AS start, end_date::text AS end FROM attendance.student_periods WHERE niat_id = $1 AND cancelled_at IS NULL ORDER BY start_date", [id]),
+    db.query<{ kind: string; start: string; end: string; completed_on: string | null }>(
+      "SELECT kind, start_date::text AS start, end_date::text AS end, completed_on::text FROM attendance.student_periods WHERE niat_id = $1 AND cancelled_at IS NULL ORDER BY start_date", [id]),
     db.query<{ created_at: string }>("SELECT created_at FROM logs.students WHERE upper(id) = $1", [id]),
     db.query<{ from_level: number; to_level: number; change_date: string; changed_at: string; by: string | null; source: string }>(
       `SELECT lc.from_level, lc.to_level, lc.change_date::text, lc.changed_at, COALESCE(st.name, u.name, lc.changed_by) AS by, lc.source
@@ -121,6 +122,7 @@ export async function buildStudentDetailFromDb(s: RosterStudent): Promise<Studen
   const a = att.rows[0];
   const resolve = dayResolver(a?.degree_code ?? s.college, a?.joined_on ?? null, a?.dropped_on ?? null, terms.rows, calendar.rows, today);
   const markOn = new Map(marks.rows.map((m) => [m.date, m.status]));
+  const categoryOn = new Map(marks.rows.filter((m) => m.category).map((m) => [m.date, m.category!]));
   const term = terms.rows.find((t) => today >= t.start && today <= t.end) ?? terms.rows.find((t) => t.is_current) ?? terms.rows.at(-1) ?? null;
 
   const count = (from: string, to: string) => {
@@ -149,7 +151,11 @@ export async function buildStudentDetailFromDb(s: RosterStudent): Promise<Studen
           : mark === "A"
             ? "absent"
             : "blank";
-    cells.push({ day: Number(d.slice(8)), status, today: d === today, ...noClassReason(d, r) });
+    // An internship or registration-pending mark colours the day when it counts (or will: a planned
+    // internship day), as on the attendance service's student calendar.
+    const cat = categoryOn.get(d);
+    const category = cat && r.dayCounts && r.inTerm && r.enrolled ? cat : undefined;
+    cells.push({ day: Number(d.slice(8)), status, today: d === today, ...noClassReason(d, r), ...(category ? { category } : {}) });
   }
   const thisMonth = count(firstOfMonth, today);
 
@@ -204,7 +210,7 @@ export async function buildStudentDetailFromDb(s: RosterStudent): Promise<Studen
       if (asked.size >= 8) break;
       const key = q.title.toLowerCase();
       if (!asked.has(key)) {
-        asked.set(key, { tag: q.offRoadmap ? "Off-roadmap" : (q.step ?? `L${it.level}`), title: q.title, result: `${STATUS_LABEL[it.status].toLowerCase()} · ${shortDate(it.date)}`, offRoadmap: q.offRoadmap });
+        asked.set(key, { tag: q.offRoadmap ? "Off-roadmap" : (q.step ?? `Level ${it.level}`), title: q.title, result: `${STATUS_LABEL[it.status].toLowerCase()} · ${shortDate(it.date)}`, offRoadmap: q.offRoadmap });
       }
     }
   }
@@ -330,11 +336,11 @@ export async function buildStudentDetailFromDb(s: RosterStudent): Promise<Studen
     }) as StudentDetailShape["progress"]["steps"],
     levelHistory: [
       ...realLevelChanges.map((c) => ({
-        change: `L${c.from_level} → L${c.to_level}`,
+        change: `Level ${c.from_level} → Level ${c.to_level}`,
         date: formatDate(c.change_date),
         by: c.by ?? (c.source === "backfill" ? "From interactions" : "—"),
       })),
-      ...(startedOn ? [{ change: `Started at L${levelChanges.rows.at(-1)?.from_level ?? s.level}`, date: formatDate(startedOn), by: "Roster import" }] : []),
+      ...(startedOn ? [{ change: `Started at Level ${levelChanges.rows.at(-1)?.from_level ?? s.level}`, date: formatDate(startedOn), by: "Roster import" }] : []),
     ],
     questions: [...asked.values()],
   };
@@ -345,7 +351,7 @@ export async function buildStudentDetailFromDb(s: RosterStudent): Promise<Studen
     date: formatDate(it.date),
     round: it.round,
     by: it.takenBy,
-    level: `L${it.level}`,
+    level: `Level ${it.level}`,
     topics: coveredLabel(it.topics, it.subtopics),
     status: STATUS_LABEL[it.status],
     rating: it.rating,
@@ -377,7 +383,7 @@ export async function buildStudentDetailFromDb(s: RosterStudent): Promise<Studen
       ["Joined", joined ? formatDate(joined) : "—"],
       ["Term", term ? `${term.name} · ${shortDate(term.start)} – ${formatDate(term.end)}` : "—"],
       ["LeetCode handle", s.lcHandle ? `${s.lcHandle}${contest.checkedOn ? ` · checked ${shortDate(contest.checkedOn)}` : ""}` : "Not provided"],
-      ["DSA level", `L${s.level} · ${s.topic}${s.subtopic ? ` › ${s.subtopic}` : ""}${stepCode(s.step) && s.level > 0 ? ` · step ${stepCode(s.step)}` : ""}`],
+      ["DSA level", `Level ${s.level} · ${s.topic}${s.subtopic ? ` › ${s.subtopic}` : ""}${stepCode(s.step) && s.level > 0 ? ` · step ${stepCode(s.step)}` : ""}`],
     ],
     assignments: assignments.rows.map((r) => ({
       who: r.name,
@@ -385,7 +391,7 @@ export async function buildStudentDetailFromDb(s: RosterStudent): Promise<Studen
       when: `${formatDate(r.from_date)} → ${r.to_date ? formatDate(r.to_date) : "now"}`,
     })),
     changeLog: [
-      ...levelChanges.rows.map((c) => ({ at: c.change_date, what: `Level L${c.from_level} → L${c.to_level}${c.by ? ` by ${c.by}` : ""}`, when: formatDate(c.change_date) })),
+      ...levelChanges.rows.map((c) => ({ at: c.change_date, what: `Level ${c.from_level} → Level ${c.to_level}${c.by ? ` by ${c.by}` : ""}`, when: formatDate(c.change_date) })),
       ...interactions.slice(0, 5).map((it) => ({ at: it.createdAt.slice(0, 10), what: `Round ${it.round} logged by ${it.takenBy}`, when: istStamp(it.createdAt) })),
       ...(firstSeen.length ? [{ at: new Date(Math.min(...firstSeen)).toISOString().slice(0, 10), what: "Added to the roster", when: istStamp(new Date(Math.min(...firstSeen))) }] : []),
     ]
@@ -413,7 +419,7 @@ export async function buildStudentDetailFromDb(s: RosterStudent): Promise<Studen
       title: r.attended ? `${r.name} · solved ${r.solved ?? 0} / 4` : `Missed ${r.name}`,
       detail: r.collegeRank ? `college rank #${r.collegeRank}` : "",
     })),
-    ...levelChanges.rows.slice(0, 3).map((c) => ({ at: c.change_date, date: shortDate(c.change_date), module: "interactions" as const, title: `Level L${c.from_level} → L${c.to_level}`, detail: c.by ?? "" })),
+    ...levelChanges.rows.slice(0, 3).map((c) => ({ at: c.change_date, date: shortDate(c.change_date), module: "interactions" as const, title: `Level ${c.from_level} → Level ${c.to_level}`, detail: c.by ?? "" })),
   ];
   const lastMark = [...marks.rows].reverse().find((m) => resolve(m.date).counted);
   const lastActivity = [
@@ -428,7 +434,7 @@ export async function buildStudentDetailFromDb(s: RosterStudent): Promise<Studen
     profile: {
       instructorSince: current ? shortDate(current.from_date) : null,
       coach: null,
-      levelBand: `L${Math.min(s.level, 3)}${s.level >= 3 ? "+" : ""}`,
+      levelBand: `Level ${Math.min(s.level, 3)}${s.level >= 3 ? "+" : ""}`,
       lastActivity: lastActivity?.text ?? "No activity recorded",
       termLabel: term?.name ?? "",
       joinedLabel: joined ? formatDate(joined) : null,
@@ -457,7 +463,26 @@ export async function buildStudentDetailFromDb(s: RosterStudent): Promise<Studen
       months,
       daysTo75: s.attendance30d === null ? 0 : daysTo75,
       placementReachable,
-      periods: periods.rows.map((p) => ({ kind: p.kind === "INTERNSHIP" ? "Internship" : "Registration pending", from: p.start, to: p.end })),
+      periods: periods.rows.map((p): StudentPeriodView => {
+        const internship = p.kind === "INTERNSHIP";
+        // stats.StateOf and PeriodDays in the attendance service.
+        const state: StudentPeriodView["state"] = internship
+          ? today < p.start
+            ? "upcoming"
+            : today > p.end
+              ? "ended"
+              : "active"
+          : p.completed_on
+            ? "completed"
+            : "pending";
+        let calendarDays = 0;
+        let attendanceDays = 0;
+        for (let d = p.start; d <= p.end; d = addDays(d, 1)) {
+          calendarDays++;
+          if (resolve(d).counted) attendanceDays++;
+        }
+        return { kind: internship ? "Internship" : "Registration pending", from: p.start, to: p.end, state, completedOn: p.completed_on, calendarDays, attendanceDays };
+      }),
     },
     progress,
     interactions: items,

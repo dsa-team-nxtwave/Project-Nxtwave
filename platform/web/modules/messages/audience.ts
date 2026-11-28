@@ -14,9 +14,11 @@ import type { Role } from "@/common/auth/roles";
  */
 export type Audience =
   | { mode: "roles"; roles: Role[]; college: string | null; hall: string | null }
-  | { mode: "people"; ids: string[] };
+  | { mode: "people"; ids: string[] }
+  /** A Senior SDI's team: the SDIs who report to them (core.staff.senior_id). */
+  | { mode: "team"; seniorId: string };
 
-export type DirectoryEntry = { id: string; name: string; role: Role; active: boolean; colleges: string[]; halls: string[] };
+export type DirectoryEntry = { id: string; name: string; role: Role; active: boolean; colleges: string[]; halls: string[]; /** Their Senior SDI (team). */ seniorId: string | null };
 
 const TEACHING: Role[] = ["instructor", "senior_instructor", "success_coach"];
 
@@ -28,6 +30,7 @@ const TEACHING: Role[] = ["instructor", "senior_instructor", "success_coach"];
 export function resolveAudience(audience: Audience, directory: DirectoryEntry[], senderId: string): DirectoryEntry[] {
   const active = directory.filter((s) => s.active && s.id !== senderId);
   if (audience.mode === "people") return active.filter((s) => audience.ids.includes(s.id));
+  if (audience.mode === "team") return active.filter((s) => s.seniorId === audience.seniorId);
   return active.filter((s) => {
     if (!audience.roles.includes(s.role)) return false;
     if (!TEACHING.includes(s.role)) return true;
@@ -50,6 +53,7 @@ export function describeAudience(audience: Audience, directory: DirectoryEntry[]
     const names = directory.filter((s) => audience.ids.includes(s.id)).map((s) => s.name);
     return names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", ");
   }
+  if (audience.mode === "team") return `${directory.find((s) => s.id === audience.seniorId)?.name ?? "Senior SDI"}'s team`;
   const where = [audience.college, audience.hall].filter(Boolean).join(" · ");
   return `${audience.roles.map((r) => ROLE_PLURAL[r]).join(", ")}${where ? ` · ${where}` : ""}`;
 }

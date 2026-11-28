@@ -17,6 +17,7 @@ import { requireAccess } from "@/common/auth/guard";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
 import { ENTITIES, ENTITY_LABEL, listChanges, SOURCE_LABEL, SOURCES, type ChangeFilter } from "@/modules/admin/change-log-data";
 import { ChangeTable } from "@/modules/admin/components/change-table";
+import { isRealDate } from "@/common/lib/dates";
 
 export const metadata = { title: "Change log" };
 
@@ -25,7 +26,7 @@ const field =
   "h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
 function parse(params: SearchParamsRecord): ChangeFilter {
-  const date = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+  const date = (v: string | undefined) => (isRealDate(v) ? v : undefined);
   const page = Number(one(params.page));
   return {
     q: one(params.q)?.slice(0, 100),
@@ -47,9 +48,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   return (
     <>
       <PageHeader
-        eyebrow="Admin panel"
         title="Change log"
-        description="Every change to who teaches or coaches whom, to a student's class (college, section, hall, status) and to staff and roles: who made it, when, and from where (NxtOne, an Excel import, a backend service or a direct database edit)."
         actions={
           <a href={`/api/admin/change-log/export?${new URLSearchParams(query)}`} className="flex min-h-10 items-center rounded-lg border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted">
             Export CSV

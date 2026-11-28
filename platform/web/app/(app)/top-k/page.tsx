@@ -50,9 +50,7 @@ export default function TopKPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Students"
         title="Top K"
-        description="The students each instructor counts among their best. Their contest results are under Contests › Top K."
       />
       <Suspense fallback={<Skeleton className="h-[480px] rounded-xl" />}>
         <Content />

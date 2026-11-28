@@ -14,7 +14,7 @@ export const metadata = { title: "Inbox" };
 export default function InboxPage() {
   return (
     <>
-      <PageHeader eyebrow="Messages" title="Inbox" description="Messages from owners and admins. Opening one marks it read." />
+      <PageHeader title="Inbox" />
       <Inbox />
     </>
   );

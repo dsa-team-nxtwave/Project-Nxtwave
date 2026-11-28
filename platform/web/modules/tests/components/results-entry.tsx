@@ -160,7 +160,7 @@ export function ResultsEntry({
                 <tr className="bg-surface-subtle text-left text-xs text-muted-foreground">
                   <th scope="col" className="border-b border-border py-2.5 pr-2 pl-4">Student</th>
                   <th scope="col" className="border-b border-border px-2 py-2.5">
-                    <span title="Filled in automatically: attendance this semester and last week, and roadmap progress">Attendance · roadmap</span>
+                    <span title="Filled in automatically: attendance this semester and last week, and roadmap progress">DSA attendance · roadmap</span>
                   </th>
                   <th scope="col" className="border-b border-border px-2 py-2.5">Took test</th>
                   {columns.map((f) => (
@@ -353,7 +353,7 @@ function AutoCell({ auto }: { auto: AutoFill | null }) {
         <b className={cn(low(auto.week.pct) && "text-warning")}>{pctText(auto.week)}</b>
       </span>
       <span className="max-w-48 truncate text-muted-foreground" title={progressText(p)}>
-        L{p.level}
+        Level {p.level}
         {p.topic ? ` · ${p.topicNo}/${p.topicCount} ${p.topic}` : ""}
         {p.step && p.level > 0 ? ` · ${p.step}` : ""}
       </span>

@@ -21,7 +21,7 @@ import { daysBetween } from "@/common/lib/range";
  */
 
 const COUNTED_MARKS = `
-  SELECT a.niat_id, a.date, a.status, s.hall_no
+  SELECT a.niat_id, a.date, a.status, a.updated_at, s.hall_no
   FROM attendance.attendance a
   JOIN attendance.students s ON s.niat_id = a.niat_id AND s.status = 'active'
   LEFT JOIN attendance.calendar_days cd ON cd.date = a.date AND cd.applies_to = s.degree_code
@@ -48,10 +48,67 @@ export type AttendanceOverview = {
   today: Marks;
   /** Every counted mark in the chosen dates. */
   period: Marks & { students: number };
-  byDay: { day: string; pct: number | null }[];
+  byDay: { day: string; pct: number | null; present: number; absent: number }[];
   byHall: { hall: string; pct: number; students: number }[];
-  byCollege: { college: string; pct: number | null }[];
+  /** The chosen dates per college (students: how many have a mark). */
+  byCollege: (Marks & { college: string; students: number })[];
+  /**
+   * Per college (college null: everyone) for the chosen dates: `expected` is every student-day that
+   * counts (a student whose day counts, on a counted day up to today), `marked`/`present` of those.
+   * `finals` is the same as of 1 PM and 5 PM IST on the last day, `due` once that time has come.
+   */
+  coverage: Coverage[];
 };
+
+export type Coverage = {
+  college: string | null;
+  expected: number;
+  marked: number;
+  present: number;
+  finals: { at: "1 PM" | "5 PM"; due: boolean; marked: number; present: number }[];
+};
+
+/**
+ * Every student-day that counts from $1 to $2 (active students of $3, null: everyone; after joining,
+ * inside a term, on a day their degree's calendar counts), with its mark if any, per college and in
+ * total. m1/p1 and m2/p2: marks saved by the times in $4 (1 PM and 5 PM IST on the last day).
+ */
+const EXPECTED_SQL = `
+WITH days AS (SELECT d::date AS d FROM generate_series($1::date, $2::date, interval '1 day') d),
+expected AS (
+  SELECT s.niat_id, days.d, COALESCE(cs.college, 'Other') AS college
+  FROM attendance.students s
+  CROSS JOIN days
+  LEFT JOIN core.students cs ON cs.niat_id = s.niat_id
+  LEFT JOIN attendance.calendar_days cd ON cd.date = days.d AND cd.applies_to = s.degree_code
+  LEFT JOIN attendance.calendar_days ca ON ca.date = days.d AND ca.applies_to = 'ALL'
+  WHERE s.status = 'active'
+    AND (s.joined_on IS NULL OR days.d >= s.joined_on)
+    AND ($3::text[] IS NULL OR s.niat_id = ANY($3::text[]))
+    AND EXISTS (SELECT 1 FROM attendance.terms t WHERE days.d BETWEEN t.start_date AND t.end_date)
+    AND CASE
+          WHEN cd.day_type IS NOT NULL THEN cd.day_type = 'working' OR (cd.day_type = 'event' AND cd.counts)
+          WHEN ca.day_type IS NOT NULL THEN ca.day_type = 'working' OR (ca.day_type = 'event' AND ca.counts)
+          ELSE extract(isodow FROM days.d) <> 7
+        END
+)
+SELECT e.college,
+       count(*)::int AS expected,
+       count(a.niat_id)::int AS marked,
+       count(*) FILTER (WHERE a.status = 'P')::int AS present,
+       count(a.niat_id) FILTER (WHERE a.updated_at <= ($4::timestamptz[])[1])::int AS m1,
+       count(*) FILTER (WHERE a.status = 'P' AND a.updated_at <= ($4::timestamptz[])[1])::int AS p1,
+       count(a.niat_id) FILTER (WHERE a.updated_at <= ($4::timestamptz[])[2])::int AS m2,
+       count(*) FILTER (WHERE a.status = 'P' AND a.updated_at <= ($4::timestamptz[])[2])::int AS p2
+FROM expected e
+LEFT JOIN attendance.attendance a ON a.niat_id = e.niat_id AND a.date = e.d
+GROUP BY ROLLUP (e.college)`;
+
+/** Today's final updates (IST). */
+const FINALS = [
+  { at: "1 PM", time: "13:00" },
+  { at: "5 PM", time: "17:00" },
+] as const;
 
 /**
  * Attendance for the evaluation dashboard (Home and Analytics): today, the chosen dates, per day, per hall and
@@ -63,7 +120,8 @@ export async function getAttendanceOverview(from: string, to: string, today: str
   cacheTag(TAGS.roster, TAGS.home);
   const db = getDb();
   type Row = { p: number; m: number };
-  const [day, period, byDay, byHall, byCollege] = await Promise.all([
+  const finalAt = FINALS.map((f) => `${to}T${f.time}:00+05:30`);
+  const [day, period, byDay, byHall, byCollege, coverage] = await Promise.all([
     db.query<Row>(`SELECT count(*) FILTER (WHERE status = 'P')::int AS p, count(*)::int AS m FROM (${SCOPED_MARKS}) x`, [today, today, ids]),
     db.query<Row & { students: number }>(
       `SELECT count(*) FILTER (WHERE status = 'P')::int AS p, count(*)::int AS m, count(DISTINCT niat_id)::int AS students FROM (${SCOPED_MARKS}) x`,
@@ -75,18 +133,37 @@ export async function getAttendanceOverview(from: string, to: string, today: str
        FROM (${SCOPED_MARKS}) x GROUP BY 1`,
       [from, to, ids],
     ),
-    db.query<Row & { college: string }>(`SELECT college, count(*) FILTER (WHERE status = 'P')::int AS p, count(*)::int AS m FROM (${SCOPED_MARKS}) x GROUP BY 1`, [from, to, ids]),
+    db.query<Row & { college: string; students: number }>(
+      `SELECT college, count(*) FILTER (WHERE status = 'P')::int AS p, count(*)::int AS m, count(DISTINCT niat_id)::int AS students FROM (${SCOPED_MARKS}) x GROUP BY 1`,
+      [from, to, ids],
+    ),
+    db.query<{ college: string | null; expected: number; marked: number; present: number; m1: number; p1: number; m2: number; p2: number }>(EXPECTED_SQL, [
+      from,
+      to < today ? to : today,
+      ids,
+      finalAt,
+    ]),
   ]);
   const marks = (r: Row): Marks => ({ present: r.p, absent: r.m - r.p, pct: pct(r.p, r.m) });
   return {
     today: marks(day.rows[0]),
     period: { ...marks(period.rows[0]), students: period.rows[0].students },
-    byDay: byDay.rows.map((r) => ({ day: r.day, pct: pct(r.p, r.m) })),
+    byDay: byDay.rows.map((r) => ({ day: r.day, pct: pct(r.p, r.m), present: r.p, absent: r.m - r.p })),
     byHall: byHall.rows
       .filter((r) => r.m > 0)
       .map((r) => ({ hall: r.hall, pct: Math.round((r.p * 100) / r.m), students: r.students }))
       .sort((a, b) => Number(a.hall.match(/\d+/)?.[0] ?? 999) - Number(b.hall.match(/\d+/)?.[0] ?? 999)),
-    byCollege: byCollege.rows.map((r) => ({ college: r.college, pct: pct(r.p, r.m) })),
+    byCollege: byCollege.rows.map((r) => ({ college: r.college, students: r.students, ...marks(r) })),
+    coverage: coverage.rows.map((r) => ({
+      college: r.college,
+      expected: r.expected,
+      marked: r.marked,
+      present: r.present,
+      finals: [
+        { at: FINALS[0].at, due: Date.now() >= Date.parse(finalAt[0]), marked: r.m1, present: r.p1 },
+        { at: FINALS[1].at, due: Date.now() >= Date.parse(finalAt[1]), marked: r.m2, present: r.p2 },
+      ],
+    })),
   };
 }
 

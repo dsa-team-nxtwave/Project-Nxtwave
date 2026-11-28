@@ -360,7 +360,6 @@ export default function ContestsPage({ searchParams }: PageProps<"/contests">) {
   return (
     <>
       <PageHeader
-        eyebrow="LeetCode contests · scanned automatically"
         title="Contests"
         actions={
           <Suspense fallback={null}>

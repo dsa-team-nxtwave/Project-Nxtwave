@@ -33,7 +33,6 @@ async function Content() {
           </Link>
         }
         title="What instructors fill in for each test"
-        description="Add, remove and reorder fields. The results screen is built from this format; the preview updates as you edit."
       />
       {/* key: reset the editor to the newest version after publishing */}
       <FormatBuilder key={current.version} formatId={format.id} name={format.name} current={current} usedBy={usedBy} />

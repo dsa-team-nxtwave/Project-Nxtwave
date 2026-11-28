@@ -16,7 +16,7 @@ export const metadata = { title: "My students" };
 export default function MyStudentsPage({ searchParams }: PageProps<"/my-students">) {
   return (
     <>
-      <PageHeader eyebrow="Assigned to you" title="My students" />
+      <PageHeader title="My students" />
       <Suspense fallback={<StudentsResultsSkeleton />}>
         <StudentsResults searchParams={searchParams} mine />
       </Suspense>
