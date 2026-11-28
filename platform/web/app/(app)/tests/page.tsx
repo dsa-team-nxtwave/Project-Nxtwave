@@ -58,7 +58,6 @@ async function Content() {
   return (
     <>
       <PageHeader
-        eyebrow={admin ? "Weekly tests · all level bands" : `Weekly tests · my bands: ${[...myBands].join(", ") || "none"}`}
         title="Weekly tests"
         actions={
           <>

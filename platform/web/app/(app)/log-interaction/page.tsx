@@ -115,11 +115,6 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   return (
     <>
       {lookup}
-      <p className="rounded-xl border border-border bg-card px-4 py-3 text-[13px] text-sidebar-foreground">
-        Logging for <b className="text-foreground">{student.name}</b> · Level {student.level} · {student.topic}
-        {student.subtopic ? ` › ${student.subtopic}` : ""}.{" "}
-        {isMine ? "One of your students." : "Saved with you as the person who took it; their instructor sees it in the student's history."}
-      </p>
       <LogSnapshot student={student} latestTest={latestTest} interactions={history} />
       <div className="flex flex-wrap items-start gap-5">
         <InteractionForm
@@ -133,6 +128,8 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
           questionBank={questionBank}
           structure={structure}
           fixedTakenBy={isMine ? undefined : user.name}
+          // Starts as the person logging when they're an instructor, otherwise the student's instructor; changeable.
+          defaultTakenBy={instructors.includes(user.name) ? user.name : student.instructor}
         />
       </div>
       {recent}
@@ -144,9 +141,7 @@ export default function LogInteractionPage({ searchParams }: PageProps<"/log-int
   return (
     <>
       <PageHeader
-        eyebrow="Interactions"
         title="Log interaction"
-        description="Type the student's name or NIAT ID."
       />
       <Suspense fallback={<Skeleton className="h-[480px] rounded-xl" />}>
         <Content searchParams={searchParams} />

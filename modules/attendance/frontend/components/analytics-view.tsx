@@ -140,9 +140,7 @@ export function AnalyticsView() {
     <div className="flex flex-col gap-5">
       <div className="print:hidden">
         <PageHeader
-          eyebrow="Admin panel"
           title="DSA attendance analytics"
-          description="DSA attendance across degrees and halls."
           actions={
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" className="h-10 px-3.5" onClick={exportExcel} disabled={!a || exporting}>
