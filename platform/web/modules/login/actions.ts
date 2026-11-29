@@ -30,17 +30,19 @@ const sessionCookieOptions = {
 };
 
 /**
- * Sign-in, with a Student / Staff choice on the page. Students: NIAT ID (their own page at /me).
+ * Sign-in with one "NIAT ID or work email" box: what's typed decides who it is (no Student / Staff
+ * choice on the page). Students: NIAT ID (their own page at /me).
  * Staff: work email, then what their role allows. Each kind keeps its own session cookie. Anyone
  * who hasn't chosen a password yet signs in with the default first password and chooses one next.
  */
 export async function passwordSignIn(_prev: SignInState, formData: FormData): Promise<SignInState> {
-  const kind = formData.get("kind") === "student" ? "student" : "staff";
+  // One box for everyone: an email (has "@") is staff, a NIAT ID is a student. The two can't look alike.
   const identifier = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
+  const kind = identifier.includes("@") ? "staff" : "student";
   const fail = (error: string): SignInState => ({ error, email: identifier, kind });
   if (authMode() !== "database") return fail("Sign-in needs the database. Use the development picker below.");
-  if (!identifier || !password) return fail(kind === "student" ? "Enter your NIAT ID and password." : "Enter your work email and password.");
+  if (!identifier || !password) return fail("Enter your NIAT ID or work email, and your password.");
 
   const requestHeaders = await headers();
   const ip = clientIp(requestHeaders);
@@ -50,7 +52,7 @@ export async function passwordSignIn(_prev: SignInState, formData: FormData): Pr
 
   if (kind === "student") {
     const niatId = identifier.toUpperCase();
-    if (!NIAT_ID.test(niatId)) return fail("Enter your NIAT ID, for example N24H01A0031.");
+    if (!NIAT_ID.test(niatId)) return fail("Enter your NIAT ID (for example N24H01A0031) or your work email.");
     const result = await studentPasswordLogin(db, niatId, password, ip);
     if (!result.ok) {
       return fail(
@@ -68,7 +70,6 @@ export async function passwordSignIn(_prev: SignInState, formData: FormData): Pr
   }
 
   const email = identifier.toLowerCase();
-  if (!email.includes("@")) return fail("Enter your work email, for example name@nxtwave.co.in.");
   const result = await passwordLogin(db, email, password, ip);
   if (!result.ok) {
     return fail(

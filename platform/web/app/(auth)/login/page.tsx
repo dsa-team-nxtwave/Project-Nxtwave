@@ -31,7 +31,7 @@ async function SignInForm() {
 }
 
 /**
- * Landing + sign-in. A Student / Staff choice, then NIAT ID or work email and password. First-time
+ * Landing + sign-in. One NIAT ID or work email box and password (the server tells students from staff). First-time
  * sign-ins use the default first password and choose their own next. Static apart from the form.
  */
 export default function LoginPage() {

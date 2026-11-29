@@ -9,11 +9,10 @@ Date : 14 Nov 2026
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense, useActionState, useState } from "react";
+import { Suspense, useActionState } from "react";
 import { Button } from "@/common/ui/button";
 import { Dropdown } from "@/common/components/dropdown";
 import { ROLE_LABEL, ROLES } from "@/common/auth/roles";
-import { cn } from "@/common/lib/utils";
 import { devSignIn, passwordSignIn, setOwnPassword, type SetPasswordState, type SignInState } from "@/modules/login/actions";
 
 const inputClass =
@@ -27,54 +26,31 @@ function NextField() {
   return next ? <input type="hidden" name="next" value={next} /> : null;
 }
 
-const KINDS = [
-  { value: "student", label: "Student" },
-  { value: "staff", label: "Faculty" },
-] as const;
-
-/** Student or Staff, then the matching sign-in field. Staff covers instructors, coaches and admins. */
+/**
+ * One sign-in for everyone: NIAT ID or work email, and password. The server works out who it is
+ * (an email is staff: instructors, coaches, admins; a NIAT ID is a student).
+ */
 export function PasswordForm({ enabled }: { enabled: boolean }) {
   const [state, action, pending] = useActionState<SignInState, FormData>(passwordSignIn, { error: null, email: "", kind: "student" });
-  const [kind, setKind] = useState<"student" | "staff">(state.kind);
-  const student = kind === "student";
   return (
     <div className="flex flex-col gap-5">
-      <div role="radiogroup" aria-label="I am" className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
-        {KINDS.map((k) => (
-          <button
-            key={k.value}
-            type="button"
-            role="radio"
-            aria-checked={kind === k.value}
-            onClick={() => setKind(k.value)}
-            className={cn(
-              "h-10 rounded-lg text-sm font-semibold transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
-              kind === k.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {k.label}
-          </button>
-        ))}
-      </div>
       <form action={action} className="flex flex-col gap-4">
-        <input type="hidden" name="kind" value={kind} />
         <Suspense fallback={null}>
           <NextField />
         </Suspense>
         <label className="flex flex-col gap-2 text-sm font-medium">
-          Username
+          NIAT ID or work email
           <input
-            key={kind}
             name="email"
-            type={student ? "text" : "email"}
-            inputMode={student ? "text" : "email"}
+            type="text"
             autoComplete="username"
-            autoCapitalize={student ? "characters" : "none"}
+            autoCapitalize="none"
             spellCheck={false}
             required
-            defaultValue={state.kind === kind ? state.email : ""}
+            placeholder="N24H01A0031 or name@nxtwave.co.in"
+            defaultValue={state.email}
             disabled={!enabled}
-            className={cn(inputClass, student && "uppercase tabular")}
+            className={inputClass}
           />
         </label>
         <label className="flex flex-col gap-2 text-sm font-medium">
