@@ -9,7 +9,7 @@ Date : 28 Nov 2026
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search, SearchX, UserCheck, UserPlus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Search, SearchX, UserCheck, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -36,6 +36,7 @@ import {
   PctBadge,
   pctText,
   refreshAttendance,
+  selectClass,
   studentHref,
   TermPicker,
   TermRange,
@@ -49,6 +50,31 @@ const NO_HALL = "__none__";
 
 /** How long the search box waits after the last keystroke before it updates the URL and the list. */
 const SEARCH_DELAY_MS = 300;
+
+/** Columns the table sorts by (?sort=…&dir=…). With no ?sort the service's own order stays. */
+const SORTS = {
+  name: { label: "Name", value: (s: AdminStudent) => s.name.toLowerCase(), first: "asc" },
+  present: { label: "Days present", value: (s: AdminStudent) => s.summary.days_attended, first: "desc" },
+  absent: { label: "Days absent", value: (s: AdminStudent) => s.summary.days_absent, first: "desc" },
+  working: { label: "Working days", value: (s: AdminStudent) => s.summary.marked_days, first: "desc" },
+  pct: { label: "Attendance", value: (s: AdminStudent) => s.summary.pct, first: "asc" },
+} as const satisfies Record<string, { label: string; value: (s: AdminStudent) => string | number | null; first: "asc" | "desc" }>;
+type SortKey = keyof typeof SORTS;
+type Sort = { key: SortKey; dir: "asc" | "desc" } | null;
+const isSortKey = (v: string | null): v is SortKey => !!v && v in SORTS;
+
+/** Sorted copy; students with no value (no marks yet) always go last. Ties keep the service's order. */
+function sortRows(rows: AdminStudent[], sort: Sort) {
+  if (!sort) return rows;
+  const { value } = SORTS[sort.key];
+  const sign = sort.dir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const x = value(a);
+    const y = value(b);
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    return (x < y ? -1 : x > y ? 1 : 0) * sign;
+  });
+}
 
 /** Every student for the chosen term: the summary cards and filter choices never follow the filters. */
 function useAllStudents() {
@@ -71,6 +97,13 @@ export function StudentsList({ isOwner }: { isOwner: boolean }) {
   const hall = params.has("hall") ? (params.get("hall") ?? "") : undefined;
   const presentToday = params.get("present") === "today";
   const term = params.get("term") ?? "";
+  const sortParam = params.get("sort");
+  const sort: Sort = isSortKey(sortParam) ? { key: sortParam, dir: params.get("dir") === "desc" ? "desc" : params.get("dir") === "asc" ? "asc" : SORTS[sortParam].first } : null;
+  // Clicking the sorted column flips it; another column starts in its natural direction.
+  const onSort = (key: SortKey) => {
+    const dir = sort?.key === key ? (sort.dir === "asc" ? "desc" : "asc") : SORTS[key].first;
+    setParam({ sort: key, dir });
+  };
   // The search box and the dates keep their own state so typing stays smooth and changing From
   // then To at once never loses a value; the URL follows them. The search reaches the URL and
   // the list only after a short pause in typing (debouncedQ).
@@ -162,7 +195,10 @@ export function StudentsList({ isOwner }: { isOwner: boolean }) {
   });
   const total = all.data?.overview.students ?? 0;
   // Band filtering happens here, over the band the service returned for each row.
-  const rows = (list.data?.students ?? []).filter((s) => !band || s.band === band);
+  const rows = sortRows(
+    (list.data?.students ?? []).filter((s) => !band || s.band === band),
+    sort,
+  );
   const filtered = q !== "" || band !== null || degree !== "" || section !== "" || hall !== undefined || presentToday || from !== "" || to !== "";
 
   const everyone = all.data?.students ?? [];
@@ -173,6 +209,35 @@ export function StudentsList({ isOwner }: { isOwner: boolean }) {
   const t = all.data?.term ?? null;
   const today = all.data?.today ?? "";
   const hallValue = hall === undefined ? "" : hall || NO_HALL;
+
+  // Each filter in use as a chip; its × removes only that one.
+  const chips: { key: string; label: string; remove: () => void }[] = [];
+  if (debouncedQ.trim())
+    chips.push({
+      key: "q",
+      label: `Search: “${debouncedQ.trim()}”`,
+      remove: () => {
+        if (searchTimer.current) clearTimeout(searchTimer.current);
+        searchTimer.current = null;
+        setQ("");
+        setDebouncedQ("");
+        setParam({ q: null });
+      },
+    });
+  if (band) chips.push({ key: "band", label: BAND_INFO[band].label, remove: () => setParam({ band: null }) });
+  if (degree) chips.push({ key: "degree", label: `Degree: ${degree}`, remove: () => setParam({ degree: null }) });
+  if (section) chips.push({ key: "section", label: `Section: ${section}`, remove: () => setParam({ section: null }) });
+  if (hall !== undefined) chips.push({ key: "hall", label: hallLabel(hall), remove: () => setParam({ hall: null }) });
+  if (presentToday) chips.push({ key: "present", label: "Present today", remove: () => setParam({ present: null }) });
+  if (from || to)
+    chips.push({
+      key: "dates",
+      label: ranged ? `${fmtDate(from)} – ${fmtDate(to)}` : "Dates (incomplete)",
+      remove: () => {
+        setDates({ from: "", to: "" });
+        setParam({ from: null, to: null });
+      },
+    });
 
   return (
     <div className="flex flex-col gap-4">
@@ -311,17 +376,38 @@ export function StudentsList({ isOwner }: { isOwner: boolean }) {
             </>
           ) : null}
           Showing {rows.length} of {total} students
-          {band ? <> · band: {BAND_INFO[band].label}</> : null}
-          {debouncedQ ? <> · search: “{debouncedQ}”</> : null}
           {demoCount > 0 ? <> · includes {demoCount} demo students (N99…)</> : null}
         </p>
+        {chips.length ? (
+          <ul aria-label="Filters in use" className="-mt-1 flex flex-wrap items-center gap-1.5">
+            {chips.map((c) => (
+              <li key={c.key}>
+                <button
+                  type="button"
+                  onClick={c.remove}
+                  aria-label={`Remove filter: ${c.label}`}
+                  className="inline-flex min-h-7 items-center gap-1 rounded-full border border-primary/40 bg-primary/5 py-0.5 pr-1.5 pl-2.5 text-xs font-semibold text-primary hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  {c.label}
+                  <X aria-hidden="true" className="size-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
 
         {list.error && list.data ? <ErrorNotice message={list.error.message} onRetry={() => void list.refetch()} /> : null}
         {list.error && !list.data ? <LoadError title="Couldn't load students" error={list.error} onRetry={() => void list.refetch()} /> : null}
         {rows.length > 0 ? (
           // Dimmed while a new search or filter loads (the previous list stays on screen meanwhile).
           <div className={cn("flex flex-col gap-3 transition-opacity", list.isPlaceholderData && STALE_CLASS)}>
-            <StudentRows rows={rows} term={term} selection={isOwner ? { selected, onChange: select } : undefined} />
+            <StudentRows
+              rows={rows}
+              term={term}
+              sort={sort}
+              onSort={onSort}
+              onPickSort={(s) => setParam({ sort: s?.key ?? null, dir: s?.dir ?? null })}
+              selection={isOwner ? { selected, onChange: select } : undefined} />
           </div>
         ) : null}
         {list.isPending && !list.data ? <RowsSkeleton rows={6} /> : null}
@@ -534,7 +620,75 @@ function BulkDeleteBar({
 }
 
 /** The table on desktop, one card per student on phones. Working days = present + absent. */
-function StudentRows({ rows, term, selection }: { rows: AdminStudent[]; term: string; selection?: Selection }) {
+/** A column heading that sorts the table; aria-sort says how it is sorted now. */
+function SortTh({ k, sort, onSort, right = false }: { k: SortKey; sort: Sort; onSort: (k: SortKey) => void; right?: boolean }) {
+  const on = sort?.key === k;
+  const Icon = !on ? ArrowUpDown : sort.dir === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <th scope="col" aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={cn("px-3 py-1.5 font-semibold", right && "text-right")}>
+      <button
+        type="button"
+        onClick={() => onSort(k)}
+        className={cn(
+          "-mx-1 inline-flex min-h-8 items-center gap-1 rounded-md px-1 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+          on && "text-foreground",
+        )}
+      >
+        {SORTS[k].label}
+        <Icon aria-hidden="true" className={cn("size-3.5", !on && "opacity-50")} />
+      </button>
+    </th>
+  );
+}
+
+/** Phones have no column headings: the same sort as one select above the cards. */
+function SortSelect({ sort, onPick }: { sort: Sort; onPick: (s: Sort) => void }) {
+  const value = sort ? `${sort.key}:${sort.dir}` : "";
+  const options: { value: string; label: string }[] = [
+    { value: "", label: "Default order" },
+    { value: "name:asc", label: "Name, A to Z" },
+    { value: "pct:asc", label: "Attendance, lowest first" },
+    { value: "pct:desc", label: "Attendance, highest first" },
+    { value: "absent:desc", label: "Most days absent" },
+    { value: "present:desc", label: "Most days present" },
+  ];
+  return (
+    <label className="flex items-center gap-2 text-[13px] font-semibold sm:hidden">
+      Sort
+      <select
+        className={cn(selectClass, "min-w-0 flex-1")}
+        value={options.some((o) => o.value === value) ? value : ""}
+        onChange={(e) => {
+          const [key, dir] = e.target.value.split(":");
+          onPick(isSortKey(key) ? { key, dir: dir === "desc" ? "desc" : "asc" } : null);
+        }}
+      >
+        {sort && !options.some((o) => o.value === value) ? <option value="">{`${SORTS[sort.key].label}, ${sort.dir === "asc" ? "ascending" : "descending"}`}</option> : null}
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function StudentRows({
+  rows,
+  term,
+  sort,
+  onSort,
+  onPickSort,
+  selection,
+}: {
+  rows: AdminStudent[];
+  term: string;
+  sort: Sort;
+  onSort: (k: SortKey) => void;
+  onPickSort: (s: Sort) => void;
+  selection?: Selection;
+}) {
   const link = "hover:text-primary hover:underline";
   const allShown = rows.length > 0 && !!selection && rows.every((s) => selection.selected.has(s.niat_id));
   const someShown = !allShown && !!selection && rows.some((s) => selection.selected.has(s.niat_id));
@@ -565,6 +719,7 @@ function StudentRows({ rows, term, selection }: { rows: AdminStudent[]; term: st
   if (rows.length === 0) return null;
   return (
     <>
+      <SortSelect sort={sort} onPick={onPickSort} />
       {selection ? (
         <label className="flex items-center gap-2 text-[13px] sm:hidden">
           <input ref={partial} type="checkbox" className={box} checked={allShown} onChange={toggleAllShown} />
@@ -582,14 +737,14 @@ function StudentRows({ rows, term, selection }: { rows: AdminStudent[]; term: st
                 </th>
               ) : null}
               <th scope="col" className={th}>NIAT ID</th>
-              <th scope="col" className={th}>Name</th>
+              <SortTh k="name" sort={sort} onSort={onSort} />
               <th scope="col" className={th}>Degree</th>
               <th scope="col" className={th}>Section</th>
               <th scope="col" className={th}>Hall</th>
-              <th scope="col" className={cn(th, "text-right")}>Days present</th>
-              <th scope="col" className={cn(th, "text-right")}>Days absent</th>
-              <th scope="col" className={cn(th, "text-right")}>Working days</th>
-              <th scope="col" className={cn(th, "text-right")}>Attendance</th>
+              <SortTh k="present" sort={sort} onSort={onSort} right />
+              <SortTh k="absent" sort={sort} onSort={onSort} right />
+              <SortTh k="working" sort={sort} onSort={onSort} right />
+              <SortTh k="pct" sort={sort} onSort={onSort} right />
             </tr>
           </thead>
           <tbody>

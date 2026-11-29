@@ -19,7 +19,7 @@ import { studentHistoryAction, type HistoryEntry, type HistoryStudent } from "..
 import { InteractionTimeline, TimelineSubtitle } from "./interaction-timeline";
 
 const button =
-  "flex h-9 items-center gap-1.5 rounded-lg border border-input bg-card px-2.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
+  "flex h-9 items-center gap-1.5 rounded-lg border border-input bg-card px-2.5 text-xs font-semibold whitespace-nowrap text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
 /**
  * Button text, shown only when the Students table has room (its wrapper is the @container,

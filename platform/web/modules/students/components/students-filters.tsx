@@ -8,12 +8,16 @@ Date : 16 Nov 2026
 
 "use client";
 
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Dropdown } from "@/common/components/dropdown";
 import { STANDING_LABEL, STANDINGS } from "@/common/domain/standing";
 import { withParams } from "@/common/lib/url";
+import { cn } from "@/common/lib/utils";
+
+/** Everything "Clear filters" resets; the sort order stays. */
+const FILTER_KEYS = ["q", "college", "section", "hall", "instructor", "level", "standing", "flag", "page"] as const;
 
 type Options = { sections: string[]; halls: string[]; instructors: string[] };
 
@@ -32,6 +36,15 @@ export function StudentsFilters({ options, hide = [] }: { options: Options; /** 
 
   function go(changes: Record<string, string | null>) {
     startTransition(() => router.replace(withParams(pathname, params, changes), { scroll: false }));
+  }
+
+  // Anything narrowing the list: a search, a dropdown or a quick filter chip.
+  const filtered = q.trim() !== "" || FILTER_KEYS.some((key) => key !== "page" && params.get(key));
+
+  function clearAll() {
+    if (timer.current) clearTimeout(timer.current);
+    setQ("");
+    go(Object.fromEntries(FILTER_KEYS.map((key) => [key, null])));
   }
 
   function onSearch(value: string) {
@@ -72,10 +85,20 @@ export function StudentsFilters({ options, hide = [] }: { options: Options; /** 
             onValueChange={(value) => go({ [select.key]: value || null })}
             options={[{ value: "", label: select.all }, ...select.values]}
             searchPlaceholder={`Search ${select.label.toLowerCase()}s…`}
-            className="min-w-28"
+            // A picked filter is tinted, so a narrowed list shows at a glance.
+            className={cn("min-w-28", params.get(select.key) && "border-primary/60 text-primary")}
           />
         </label>
       ))}
+      {filtered ? (
+        <button
+          type="button"
+          onClick={clearAll}
+          className="flex h-10 items-center gap-1.5 rounded-lg border border-input bg-card px-3 text-[13px] font-semibold whitespace-nowrap text-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <X aria-hidden="true" className="size-4" /> Clear filters
+        </button>
+      ) : null}
     </div>
   );
 }
