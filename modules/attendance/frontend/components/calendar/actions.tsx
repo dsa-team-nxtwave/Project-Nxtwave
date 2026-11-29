@@ -10,6 +10,7 @@ Date : 28 Nov 2026
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { EmptyState } from "@/common/components/empty-state";
 import { Button } from "@/common/ui/button";
 import { cn } from "@/common/lib/utils";
 import { attendanceApi } from "@nxtone/attendance-ui/api";
@@ -31,6 +32,7 @@ import {
   Who,
   type Msg,
 } from "@nxtone/attendance-ui/components/calendar/shared";
+import { InlineError, RowsSkeleton } from "@nxtone/attendance-ui/components/states";
 import { fmtDate } from "@nxtone/attendance-ui/components/students/ui";
 import type { CalendarDeletion, CalendarEntryRange, DayType, DeletionPreview, DeletionSelector, EntryKey, ImportBatch } from "@nxtone/attendance-ui/types";
 
@@ -48,16 +50,35 @@ function useRefreshAll() {
   return () => qc.invalidateQueries();
 }
 
+/** "2 entries (7 days)": entries are the ranges listed in the table (as on Manage entries), days are the dates they cover. */
+const entriesAndDays = (p: DeletionPreview) => `${entries(p.entries.length)} (${plural(p.count, "day")})`;
+
 function PreviewBody({ p }: { p: DeletionPreview }) {
+  const row = (k: string, v: React.ReactNode) => (
+    <div className="grid grid-cols-[7rem_1fr] gap-2 py-0.5">
+      <dt className="text-xs text-muted-foreground">{k}</dt>
+      <dd className="min-w-0 break-words">{v}</dd>
+    </div>
+  );
   return (
     <>
-      <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
-        <b>{entries(p.count)}</b> on {plural(p.dates.length, "date")} ({p.dates.length ? rangeText(p.dates[0], p.dates[p.dates.length - 1]) : "–"}) · degrees:{" "}
-        {p.degrees.map((d) => (d === "ALL" ? "All degrees" : d)).join(", ") || "–"} · sections: not applicable (calendar entries apply per degree) · types:{" "}
-        {Object.entries(p.types)
-          .map(([k, n]) => `${kindLabel(k)} ${n}`)
-          .join(", ")}
-      </div>
+      <dl className="rounded-lg border border-l-4 border-border border-l-red-600 bg-surface-subtle px-3 py-2">
+        {row(
+          "Entries",
+          <>
+            <b>{entriesAndDays(p)}</b> on {plural(p.dates.length, "date")}
+          </>,
+        )}
+        {row("Dates", p.dates.length ? rangeText(p.dates[0], p.dates[p.dates.length - 1]) : "–")}
+        {row("Degrees", p.degrees.map((d) => (d === "ALL" ? "All degrees" : d)).join(", ") || "–")}
+        {row("Sections", "Not applicable (calendar entries apply per degree)")}
+        {row(
+          "Types",
+          Object.entries(p.types)
+            .map(([k, n]) => `${kindLabel(k)} ${n}`)
+            .join(", ") || "–",
+        )}
+      </dl>
       {p.kept.manual > 0 || p.kept.legacy > 0 ? (
         <p className="rounded-lg border border-border bg-surface-subtle px-3 py-2">
           Kept: {p.kept.manual} manual, {p.kept.legacy} legacy {p.kept.manual + p.kept.legacy === 1 ? "entry matches" : "entries match"} these filters but{" "}
@@ -89,7 +110,7 @@ function PreviewBody({ p }: { p: DeletionPreview }) {
                 <td className="px-2 py-1 whitespace-nowrap">{scopeLabel(e.applies_to)}</td>
                 <td className="px-2 py-1">
                   {SOURCE_LABEL[e.source]}
-                  {e.batch ? <span className="block break-all text-muted-foreground">{e.batch.file_name}</span> : null}
+                  {e.batch ? <span className="block text-muted-foreground wrap-anywhere">{e.batch.file_name}</span> : null}
                 </td>
               </tr>
             ))}
@@ -110,7 +131,7 @@ export function DeleteEntriesDialog({
   keys,
   onClose,
   onDone,
-  doneText = (n) => `Deleted ${plural(n, "calendar entry", "calendar entries")}. They can be restored from the Deletion log.`,
+  doneText = (n) => `Deleted the selected calendar entries (${plural(n, "day")}). They can be restored from the Deletion log.`,
 }: {
   keys: EntryKey[] | null;
   onClose: () => void;
@@ -166,7 +187,7 @@ export function DeleteEntriesDialog({
               Cancel
             </Button>
             <Button className={DANGER} disabled={!sure || p.count === 0 || del.isPending} onClick={() => del.mutate()}>
-              {del.isPending ? "Deleting…" : `Delete ${entries(p.count)}`}
+              {del.isPending ? "Deleting…" : `Delete ${entriesAndDays(p)}`}
             </Button>
           </div>
         </>
@@ -200,7 +221,7 @@ export function ResetImportedDialog({ initialBatch, batches, onClose, onDone }: 
     mutationFn: () => attendanceApi.deleteEntries(sel, preview.data!.token, phrase),
     onSuccess: (r) => {
       void refresh();
-      onDone(`Reset: removed ${plural(r.deleted, "imported calendar entry", "imported calendar entries")}. They can be restored from the Deletion log.`);
+      onDone(`Reset: removed imported calendar entries (${plural(r.deleted, "day")}). They can be restored from the Deletion log.`);
       close();
     },
   });
@@ -242,7 +263,7 @@ export function ResetImportedDialog({ initialBatch, batches, onClose, onDone }: 
             {batches.map((b) => (
               <label key={b.id} className="flex items-center gap-2 text-xs">
                 <input type="checkbox" checked={ids.includes(b.id)} onChange={() => (setIds(toggle(ids, b.id)), changed())} />
-                <span className="break-all">
+                <span className="wrap-anywhere">
                   #{b.id} · {b.file_name} · {fmtTime(b.uploaded_at)} · {entries(b.current_entries)} now
                 </span>
               </label>
@@ -296,7 +317,14 @@ export function ResetImportedDialog({ initialBatch, batches, onClose, onDone }: 
             <span>
               Type <b className="font-mono">{want}</b> to confirm.
             </span>
-            <input className={cn(fieldClass, "w-48 font-mono uppercase")} value={phrase} onChange={(e) => setPhrase(e.target.value)} aria-label={`Type ${want} to confirm`} placeholder={want} />
+            <input
+              className={cn(fieldClass, "w-48 font-mono uppercase")}
+              value={phrase}
+              onChange={(e) => setPhrase(e.target.value)}
+              aria-label={`Type ${want} to confirm`}
+              autoComplete="off"
+              spellCheck={false}
+            />
           </label>
           {reset.error ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -311,7 +339,7 @@ export function ResetImportedDialog({ initialBatch, batches, onClose, onDone }: 
               Cancel
             </Button>
             <Button className={DANGER} disabled={phrase.trim().toUpperCase() !== want || reset.isPending} onClick={() => reset.mutate()}>
-              {reset.isPending ? "Removing…" : `Remove ${plural(p.count, "imported entry", "imported entries")}`}
+              {reset.isPending ? "Removing…" : `Remove ${plural(p.entries.length, "imported entry", "imported entries")} (${plural(p.count, "day")})`}
             </Button>
           </div>
         </>
@@ -408,7 +436,7 @@ export function EntryDetailsDialog({
             <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
               <label className="flex flex-col gap-1 text-xs font-semibold">
                 Day type
-                <select className={fieldClass} value={dayType} onChange={(ev) => setDayType(ev.target.value as DayType)}>
+                <select className={fieldClass} value={dayType} onChange={(ev) => setDayType(ev.target.value as DayType)} autoFocus>
                   <option value="holiday">Holiday (not counted)</option>
                   <option value="exam">Exam (not counted)</option>
                   <option value="exam_prep">Exam preparation (not counted)</option>
@@ -427,7 +455,7 @@ export function EntryDetailsDialog({
                 <input className={fieldClass} value={label} maxLength={100} onChange={(ev) => setLabel(ev.target.value)} />
               </label>
               <p className="text-xs text-muted-foreground">
-                Saving changes all {plural(e.days, "date")} of this entry for {scopeLabel(e.applies_to)}. It then counts as a <b>manual entry</b>, so a reset of imported
+                Saving changes {e.days === 1 ? "this date" : `all ${plural(e.days, "date")}`} of this entry for {scopeLabel(e.applies_to)}. It then counts as a <b>manual entry</b>, so a reset of imported
                 entries will not remove it. To change the dates or the degree, delete it and add it again in Month view.
               </p>
               {save.error ? <Banner msg={{ ok: false, text: errText(save.error) }} /> : null}
@@ -515,15 +543,23 @@ function DeletionRow({ d, isOwner, onMsg }: { d: CalendarDeletion; isOwner: bool
                   <td className="px-2 py-1">{scopeLabel(e.applies_to)}</td>
                   <td className="px-2 py-1">
                     {SOURCE_LABEL[e.source]}
-                    {e.file_name ? <span className="block break-all text-muted-foreground">{e.file_name}</span> : null}
+                    {e.file_name ? <span className="block text-muted-foreground wrap-anywhere">{e.file_name}</span> : null}
                   </td>
                   <td className="px-2 py-1">{e.restored ? "Restored" : "Deleted"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {list.isPending ? <p className="px-2 py-2 text-xs text-muted-foreground">Loading…</p> : null}
-          {list.error ? <p className="px-2 py-2 text-xs text-red-700 dark:text-red-400">{list.error.message}</p> : null}
+          {list.isPending ? (
+            <div className="p-2">
+              <RowsSkeleton />
+            </div>
+          ) : null}
+          {list.error ? (
+            <div className="p-2">
+              <InlineError message={list.error.message} onRetry={() => void list.refetch()} />
+            </div>
+          ) : null}
         </div>
       ) : null}
     </li>
@@ -548,14 +584,16 @@ export function DeletionLogCard({ isOwner }: { isOwner: boolean }) {
         </p>
       </div>
       <Banner msg={msg} />
-      {log.error ? <Banner msg={{ ok: false, text: log.error.message }} /> : null}
-      <ul className="divide-y divide-border rounded-lg border border-border text-[13px]">
-        {items.map((d) => (
-          <DeletionRow key={d.id} d={d} isOwner={isOwner} onMsg={setMsg} />
-        ))}
-        {log.isSuccess && items.length === 0 ? <li className="px-3 py-4 text-muted-foreground">No calendar entries have been deleted.</li> : null}
-        {log.isPending ? <li className="px-3 py-4 text-muted-foreground">Loading…</li> : null}
-      </ul>
+      {log.error ? <InlineError message={log.error.message} onRetry={() => void log.refetch()} /> : null}
+      {log.isPending ? <RowsSkeleton /> : null}
+      {log.isSuccess && items.length === 0 ? <EmptyState title="No calendar entries have been deleted." /> : null}
+      {items.length > 0 ? (
+        <ul className="divide-y divide-border rounded-lg border border-border text-[13px]">
+          {items.map((d) => (
+            <DeletionRow key={d.id} d={d} isOwner={isOwner} onMsg={setMsg} />
+          ))}
+        </ul>
+      ) : null}
     </section>
   );
 }

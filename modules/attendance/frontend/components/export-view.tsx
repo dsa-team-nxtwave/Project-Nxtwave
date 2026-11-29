@@ -9,19 +9,20 @@ Date : 19 Nov 2026
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Check, Copy, FileSpreadsheet, TriangleAlert } from "lucide-react";
+import { Check, Copy, FileSpreadsheet, Loader2, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
-import { toast } from "sonner";
 import { EmptyState } from "@/common/components/empty-state";
 import { PageHeader } from "@/common/components/page-header";
 import { SectionCard } from "@/common/components/section-card";
-import { Button } from "@/common/ui/button";
+import { Button, buttonVariants } from "@/common/ui/button";
 import { Skeleton } from "@/common/ui/skeleton";
 import { addDays, formatDate } from "@/common/lib/dates";
 import { cn } from "@/common/lib/utils";
 import { attendanceApi } from "@nxtone/attendance-ui/api";
 import type { AttendanceExport, ExportDegree } from "@nxtone/attendance-ui/types";
 import { Notice, control } from "./import-ui";
+import { LoadError, STALE_CLASS } from "./states";
 
 /*
  * Backup export for the team's master sheet (ported from the attendance dashboard): the saved
@@ -33,11 +34,14 @@ import { Notice, control } from "./import-ui";
 function valueTone(v: string) {
   switch (v) {
     case "Present":
-    case "Internship Period":
       return "text-emerald-700 dark:text-emerald-300";
     case "Absent":
-    case "Term 5 Registration Pending":
       return "text-red-700 dark:text-red-300";
+    // The category colours used across DSA attendance (CATEGORY_INFO): violet internship, orange registration pending.
+    case "Internship Period":
+      return "text-violet-700 dark:text-violet-300";
+    case "Term 5 Registration Pending":
+      return "text-orange-700 dark:text-orange-300";
     default:
       return "text-muted-foreground";
   }
@@ -53,12 +57,21 @@ export function ExportView({ embedded = false }: { embedded?: boolean } = {}) {
   const [to, setTo] = useState("");
   const [range, setRange] = useState(false);
   const [busy, setBusy] = useState(false);
+  // The failed download's dates travel with its message, so the error is only shown while those dates are picked.
+  const [downloadFail, setDownloadFail] = useState<{ message: string; dates: string } | null>(null);
 
-  const q = useQuery({ queryKey: ["attendance", "export", from, range ? to : from], queryFn: () => attendanceApi.exportAttendance(from, range ? to : from) });
+  // Keep the previous day on screen (dimmed) while a new one loads, instead of blanking the page.
+  const q = useQuery({
+    queryKey: ["attendance", "export", from, range ? to : from],
+    queryFn: () => attendanceApi.exportAttendance(from, range ? to : from),
+    placeholderData: (p) => p,
+  });
   const data = q.data;
+  const stale = q.isPlaceholderData;
   const today = data?.today ?? "";
   const shownFrom = from || data?.from || "";
   const shownTo = (range ? to : from) || data?.to || shownFrom;
+  const downloadError = downloadFail && downloadFail.dates === `${shownFrom}|${shownTo}` ? downloadFail.message : "";
 
   const pickDay = (day: string) => {
     setRange(false);
@@ -68,6 +81,7 @@ export function ExportView({ embedded = false }: { embedded?: boolean } = {}) {
 
   async function download() {
     setBusy(true);
+    setDownloadFail(null);
     try {
       const { blob, name } = await attendanceApi.exportExcel(shownFrom, shownTo);
       const url = URL.createObjectURL(blob);
@@ -77,7 +91,7 @@ export function ExportView({ embedded = false }: { embedded?: boolean } = {}) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Export failed.");
+      setDownloadFail({ message: e instanceof Error ? e.message : "Export failed.", dates: `${shownFrom}|${shownTo}` });
     } finally {
       setBusy(false);
     }
@@ -87,7 +101,8 @@ export function ExportView({ embedded = false }: { embedded?: boolean } = {}) {
   const unmarked = data?.degrees.reduce((n, d) => n + d.unmarked, 0) ?? 0;
 
   const downloadButton = (
-    <Button className="h-10 px-4" onClick={download} disabled={!data || busy}>
+    // Disabled while the previous day is still on screen, so it never looks like it exports that.
+    <Button className={cn("h-10 px-4", embedded && "w-full sm:w-auto")} onClick={download} disabled={!data || busy || stale}>
       <FileSpreadsheet className="size-4" /> {busy ? "Preparing…" : "Download Excel"}
     </Button>
   );
@@ -96,10 +111,7 @@ export function ExportView({ embedded = false }: { embedded?: boolean } = {}) {
   return (
     <div className="flex flex-col gap-5">
       {embedded ? (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">{blurb}</p>
-          {downloadButton}
-        </div>
+        <p className="text-sm text-muted-foreground">{blurb}</p>
       ) : (
         <PageHeader title="DSA attendance export" actions={downloadButton} />
       )}
@@ -143,32 +155,61 @@ export function ExportView({ embedded = false }: { embedded?: boolean } = {}) {
               Several days
             </Chip>
           </div>
+          <div role="status" className="flex items-center pb-1">
+            {stale ? (
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin" aria-hidden /> Loading…
+              </span>
+            ) : null}
+          </div>
+          {embedded ? <div className="w-full sm:ml-auto sm:w-auto">{downloadButton}</div> : null}
         </div>
-        {data ? (
-          <p className="text-sm text-muted-foreground">
-            {span}: one column per date ({data.headers.join(", ")}). Excel has one tab per degree.
-          </p>
-        ) : null}
-        {unmarked > 0 ? (
-          <p className="flex items-center gap-1.5 text-sm text-warning">
-            <TriangleAlert className="size-4" /> {unmarked.toLocaleString("en-IN")} class {unmarked === 1 ? "day is" : "days are"} not marked yet; those cells will be blank.
+        <div aria-busy={stale} className={cn("flex flex-col gap-3 transition-opacity empty:hidden", stale && STALE_CLASS)}>
+          {data ? (
+            <p className="text-sm text-muted-foreground">
+              {span}: one column per date ({data.headers.join(", ")}). Excel has one tab per degree.
+            </p>
+          ) : null}
+          {unmarked > 0 ? (
+            <p className="flex items-center gap-1.5 text-sm text-warning">
+              <TriangleAlert className="size-4" /> {unmarked.toLocaleString("en-IN")} class {unmarked === 1 ? "day is" : "days are"} not marked yet; those cells will be blank.
+            </p>
+          ) : null}
+        </div>
+        {downloadError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {downloadError}
           </p>
         ) : null}
       </section>
 
       {q.isLoading ? (
-        <Skeleton className="h-80 rounded-xl" />
+        // First load only; later date changes keep the previous blocks on screen, dimmed.
+        <div aria-busy="true" className="flex flex-col gap-5">
+          <Skeleton className="h-64 rounded-xl" />
+          <Skeleton className="h-64 rounded-xl" />
+        </div>
       ) : q.isError ? (
-        <EmptyState title="Couldn't load the export" description={q.error.message} />
+        <LoadError title="Couldn't load the export" error={q.error} onRetry={() => void q.refetch()} />
       ) : data ? (
-        <>
+        <div aria-busy={stale} className={cn("flex flex-col gap-5 transition-opacity", stale && STALE_CLASS)}>
           {data.degrees
             .filter((d) => d.rows.length > 0)
             .map((d) => (
-              <DegreeBlock key={d.degree} deg={d} data={data} />
+              <DegreeBlock key={d.degree} deg={d} data={data} stale={stale} />
             ))}
-          {data.degrees.every((d) => d.rows.length === 0) ? <EmptyState title="No students yet" description="Import students first, from Attendance imports." /> : null}
-        </>
+          {data.degrees.every((d) => d.rows.length === 0) ? (
+            <EmptyState
+              title="No students yet"
+              description="Import students first, from the Import students tab."
+              action={
+                <Link href="/admin/attendance-data?tab=students" className={buttonVariants({ variant: "outline" })}>
+                  Import students
+                </Link>
+              }
+            />
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
@@ -190,18 +231,24 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   );
 }
 
-function DegreeBlock({ deg, data }: { deg: ExportDegree; data: AttendanceExport }) {
+/** `stale`: the previous date is shown while a new one loads, so Copy is off (it would copy the old column). */
+function DegreeBlock({ deg, data, stale }: { deg: ExportDegree; data: AttendanceExport; stale: boolean }) {
   const [copied, setCopied] = useState(false);
+  // Kept with the dates it was raised for, so it goes away once other dates are shown.
+  const [copyFail, setCopyFail] = useState("");
+  const dates = `${data.from}|${data.to}`;
+  const copyError = copyFail !== "" && copyFail === dates;
   const first = deg.rows[0];
   const last = deg.rows[deg.rows.length - 1];
 
   async function copy() {
+    setCopyFail("");
     try {
       await navigator.clipboard.writeText(valuesTSV(deg));
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast.error("The browser blocked copying. Use Download Excel instead.");
+      setCopyFail(dates);
     }
   }
 
@@ -214,13 +261,18 @@ function DegreeBlock({ deg, data }: { deg: ExportDegree; data: AttendanceExport 
         </>
       }
       action={
-        <Button variant="outline" className="h-10" onClick={copy}>
-          {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
-          {copied ? "Copied" : `Copy ${data.headers.length > 1 ? "columns" : "column"}`}
+        <Button variant="outline" className="h-10" onClick={copy} disabled={stale}>
+          {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+          <span aria-live="polite">{copied ? "Copied" : `Copy ${data.headers.length > 1 ? "columns" : "column"}`}</span>
         </Button>
       }
       bodyClassName="flex flex-col gap-3"
     >
+      {copyError ? (
+        <p role="alert" className="text-sm text-destructive">
+          The browser blocked copying. Use Download Excel instead.
+        </p>
+      ) : null}
       <p className="text-sm text-muted-foreground">
         In your {deg.degree} tab, click row 2 of the <span className="font-semibold text-foreground">{data.headers[0]}</span> column and paste.
       </p>
@@ -265,7 +317,12 @@ function DegreeBlock({ deg, data }: { deg: ExportDegree; data: AttendanceExport 
                 <td className="px-3 py-1.5">{r.section}</td>
                 {r.values.map((v, j) => (
                   <td key={data.dates[j]} className={cn("px-3 py-1.5 whitespace-nowrap", valueTone(v))}>
-                    {v || "–"}
+                    {v || (
+                      <>
+                        <span aria-hidden="true">–</span>
+                        <span className="sr-only">Not marked</span>
+                      </>
+                    )}
                   </td>
                 ))}
               </tr>

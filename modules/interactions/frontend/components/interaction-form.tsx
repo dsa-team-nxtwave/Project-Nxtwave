@@ -848,23 +848,26 @@ export function InteractionForm({
               <FieldError id="err-remarks" message={errors.remarks} />
             </label>
             <label className={label}>
-              Performed well
-              <textarea rows={2} maxLength={4000} value={f.performedWell} onChange={(e) => set("performedWell", e.target.value)} className={area} />
+              <span>Performed well<Req /></span>
+              <textarea rows={2} maxLength={4000} value={f.performedWell} onChange={(e) => set("performedWell", e.target.value)} aria-invalid={!!errors.performedWell} aria-describedby="err-well" className={area} />
+              <FieldError id="err-well" message={errors.performedWell} />
             </label>
             <label className={label}>
-              Improvement areas
-              <textarea rows={2} maxLength={4000} value={f.improvementAreas} onChange={(e) => set("improvementAreas", e.target.value)} className={area} />
+              <span>Improvement areas<Req /></span>
+              <textarea rows={2} maxLength={4000} value={f.improvementAreas} onChange={(e) => set("improvementAreas", e.target.value)} aria-invalid={!!errors.improvementAreas} aria-describedby="err-improve" className={area} />
+              <FieldError id="err-improve" message={errors.improvementAreas} />
             </label>
             <label className={cn(label, "sm:col-span-2")}>
-              Action items
-              <textarea rows={2} maxLength={4000} value={f.actionItems} onChange={(e) => set("actionItems", e.target.value)} className={area} />
+              <span>Action items<Req /></span>
+              <textarea rows={2} maxLength={4000} value={f.actionItems} onChange={(e) => set("actionItems", e.target.value)} aria-invalid={!!errors.actionItems} aria-describedby="err-actions" className={area} />
+              <FieldError id="err-actions" message={errors.actionItems} />
             </label>
           </div>
 
           <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-4">
             <legend className="px-1.5 text-[13px] font-semibold">Transcript</legend>
             <label className={label}>
-              Transcript link
+              <span>Transcript link<Req /></span>
               <input
                 type="url"
                 maxLength={2000}
@@ -879,7 +882,7 @@ export function InteractionForm({
             </label>
             <label className={label}>
               <span className="flex flex-wrap justify-between gap-2">
-                <span>Paste transcript</span>
+                <span>Paste transcript<Req /></span>
                 <span className="font-normal text-muted-foreground">{words ? `${words.toLocaleString("en-IN")} words` : "Nothing pasted yet"}</span>
               </span>
               <textarea
@@ -887,9 +890,12 @@ export function InteractionForm({
                 value={f.transcriptText}
                 onChange={(e) => set("transcriptText", e.target.value)}
                 maxLength={200000}
+                aria-invalid={!!errors.transcriptText}
+                aria-describedby="err-ttext"
                 placeholder="Paste the full transcript."
                 className={cn(area, "font-mono text-xs leading-relaxed")}
               />
+              <FieldError id="err-ttext" message={errors.transcriptText} />
             </label>
           </fieldset>
 

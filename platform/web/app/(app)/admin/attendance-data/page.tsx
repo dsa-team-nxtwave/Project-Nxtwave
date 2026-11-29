@@ -23,7 +23,16 @@ async function Content() {
 
 export default function AttendanceDataPage() {
   return (
-    <Suspense fallback={<Skeleton className="h-[520px] rounded-xl" />}>
+    <Suspense
+      fallback={
+        // The page's own shape (header, tabs, first card), so nothing jumps when it loads.
+        <div aria-busy="true" className="flex flex-col gap-5">
+          <Skeleton className="h-16 w-full max-w-80" />
+          <Skeleton className="h-10 w-full max-w-[420px] rounded-lg" />
+          <Skeleton className="h-48 rounded-xl" />
+        </div>
+      }
+    >
       <Content />
     </Suspense>
   );

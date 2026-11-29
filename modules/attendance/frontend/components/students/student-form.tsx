@@ -9,13 +9,14 @@ Date : 28 Nov 2026
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { cloneElement, useEffect, useRef, useState } from "react";
 import { Button } from "@/common/ui/button";
 import { ApiError } from "@/common/lib/api-client";
 import { cn } from "@/common/lib/utils";
 import { attendanceApi } from "@nxtone/attendance-ui/api";
-import { DANGER_BUTTON, inputClass, refreshAttendance, selectClass, studentHref } from "@nxtone/attendance-ui/components/students/ui";
+import { DANGER_BUTTON, INVALID_FIELD, inputClass, refreshAttendance, selectClass, studentHref } from "@nxtone/attendance-ui/components/students/ui";
 import type { ProfileStudent, StudentForm } from "@nxtone/attendance-ui/types";
 
 /** The attendance degrees table holds BITS and CDU; the service rejects anything else. */
@@ -45,11 +46,16 @@ function fieldErrors(err: unknown): Record<string, string> {
     : {};
 }
 
-function Panel({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+/** A form panel. Its heading takes focus when it opens, so screen readers announce it and Tab moves into its fields. */
+function Panel({ title, description, children }: { title: string; description: React.ReactNode; children: React.ReactNode }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
   return (
     <section aria-label={title} className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4">
       <div>
-        <h2 className="text-[15px] font-bold">{title}</h2>
+        <h2 ref={heading} tabIndex={-1} className="text-[15px] font-bold outline-none">
+          {title}
+        </h2>
         <p className="text-[13px] text-muted-foreground">{description}</p>
       </div>
       {children}
@@ -78,22 +84,51 @@ export function StudentFormCard({ student, onDone }: { student?: ProfileStudent;
   });
   const errs = fieldErrors(save.error);
   const hasFieldErrors = Object.keys(errs).length > 0;
+  const formRef = useRef<HTMLFormElement>(null);
+  // A failed save with field errors: move focus to the first field marked invalid.
+  useEffect(() => {
+    if (hasFieldErrors) formRef.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
+  }, [save.error, hasFieldErrors]);
 
-  const field = (k: keyof StudentForm, label: string, input: React.ReactElement, hint?: string) => (
-    <label className="flex flex-col gap-1 text-xs font-semibold">
-      {label}
-      {input}
-      {errs[k] ? <span className="font-normal text-red-700 dark:text-red-400">{errs[k]}</span> : hint ? <span className="font-normal text-muted-foreground">{hint}</span> : null}
-    </label>
-  );
+  const field = (k: keyof StudentForm, label: string, input: React.ReactElement<{ "aria-describedby"?: string }>, hint?: string) => {
+    const msgId = `stu-${k}-msg`;
+    return (
+      <label className="flex flex-col gap-1 text-xs font-semibold">
+        {label}
+        {cloneElement(input, { "aria-describedby": errs[k] || hint ? msgId : undefined })}
+        {errs[k] ? (
+          <span id={msgId} className="font-normal text-red-700 dark:text-red-400">
+            {errs[k]}
+          </span>
+        ) : hint ? (
+          <span id={msgId} className="font-normal text-muted-foreground">
+            {hint}
+          </span>
+        ) : null}
+      </label>
+    );
+  };
   const invalid = (k: keyof StudentForm) => (errs[k] ? true : undefined);
 
   return (
     <Panel
       title={student ? `Edit ${student.name}` : "Add a student"}
-      description={student ? `NIAT ID ${student.niat_id} can't be changed, because the attendance marks belong to it.` : "For one student. To add many, use Imports → Students."}
+      description={
+        student ? (
+          `NIAT ID ${student.niat_id} can't be changed, because the attendance marks belong to it.`
+        ) : (
+          <>
+            For one student. To add many, use{" "}
+            <Link href="/admin/attendance-data?tab=students" className="font-semibold text-primary hover:underline">
+              DSA attendance data › Students
+            </Link>
+            .
+          </>
+        )
+      }
     >
       <form
+        ref={formRef}
         className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
         onSubmit={(e) => {
           e.preventDefault();
@@ -101,21 +136,21 @@ export function StudentFormCard({ student, onDone }: { student?: ProfileStudent;
         }}
       >
         {!editing
-          ? field("niat_id", "NIAT ID *", <input className={cn(inputClass, "font-mono uppercase")} value={f.niat_id} onChange={set("niat_id")} placeholder="N24H01A0598" aria-invalid={invalid("niat_id")} required />)
+          ? field("niat_id", "NIAT ID *", <input className={cn(inputClass, "font-mono uppercase")} value={f.niat_id} onChange={set("niat_id")} placeholder="e.g. N24H01A0598" aria-invalid={invalid("niat_id")} required />)
           : null}
         {field("name", "Full name *", <input className={inputClass} value={f.name} onChange={set("name")} maxLength={100} aria-invalid={invalid("name")} required />)}
         {field(
           "degree",
           "Degree *",
-          <select className={cn(selectClass, "w-full")} value={f.degree} onChange={set("degree")} aria-invalid={invalid("degree")}>
+          <select className={cn(selectClass, "w-full", INVALID_FIELD)} value={f.degree} onChange={set("degree")} aria-invalid={invalid("degree")}>
             {DEGREES.map((d) => (
               <option key={d}>{d}</option>
             ))}
           </select>,
         )}
-        {field("section", "Section *", <input className={cn(inputClass, "uppercase")} value={f.section} onChange={set("section")} placeholder="S001" maxLength={20} aria-invalid={invalid("section")} required />)}
-        {field("level", "Level", <input className={inputClass} value={f.level} onChange={set("level")} placeholder="Level 2" maxLength={100} aria-invalid={invalid("level")} />)}
-        {field("hall_no", "Hall", <input className={inputClass} value={f.hall_no} onChange={set("hall_no")} placeholder="Hall 2" maxLength={100} aria-invalid={invalid("hall_no")} />, "H-2 is saved as Hall 2.")}
+        {field("section", "Section *", <input className={cn(inputClass, "uppercase")} value={f.section} onChange={set("section")} placeholder="e.g. S001" maxLength={20} aria-invalid={invalid("section")} required />)}
+        {field("level", "Level", <input className={inputClass} value={f.level} onChange={set("level")} placeholder="e.g. Level 2" maxLength={100} aria-invalid={invalid("level")} />)}
+        {field("hall_no", "Hall", <input className={inputClass} value={f.hall_no} onChange={set("hall_no")} placeholder="e.g. Hall 2" maxLength={100} aria-invalid={invalid("hall_no")} />, "H-2 is saved as Hall 2.")}
         {field("poc", "POC (instructor)", <input className={inputClass} value={f.poc} onChange={set("poc")} maxLength={100} aria-invalid={invalid("poc")} />, "A new name adds a new POC.")}
         {field("coach", "Success coach", <input className={inputClass} value={f.coach} onChange={set("coach")} maxLength={100} aria-invalid={invalid("coach")} />)}
         {field("joined_on", "Joined on", <input type="date" className={inputClass} value={f.joined_on} onChange={set("joined_on")} aria-invalid={invalid("joined_on")} />, "Blank: counts from the term start.")}
@@ -124,7 +159,7 @@ export function StudentFormCard({ student, onDone }: { student?: ProfileStudent;
             {field(
               "status",
               "Status",
-              <select className={cn(selectClass, "w-full")} value={f.status} onChange={set("status")} aria-invalid={invalid("status")}>
+              <select className={cn(selectClass, "w-full", INVALID_FIELD)} value={f.status} onChange={set("status")} aria-invalid={invalid("status")}>
                 <option value="active">Active</option>
                 <option value="dropped">Dropped</option>
               </select>,
@@ -205,7 +240,8 @@ export function RemoveStudentCard({ student, today, isOwner, onDone }: { student
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
                 aria-label="Type the NIAT ID to confirm"
-                placeholder={student.niat_id}
+                autoComplete="off"
+                spellCheck={false}
               />
               <Button className={DANGER_BUTTON} disabled={confirm.trim().toUpperCase() !== student.niat_id || del.isPending} onClick={() => del.mutate()}>
                 {del.isPending ? "Deleting…" : "Delete student and marks"}

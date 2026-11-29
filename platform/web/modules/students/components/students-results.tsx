@@ -14,7 +14,7 @@ import { StudentsTable } from "@/modules/students/components/students-table";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
 import { studentScope, type StudentScope } from "@/common/auth/student-access";
-import { listStudents, parseStudentQuery, type FlagFilter } from "@/modules/students/data";
+import { listStudents, PAGE_SIZE, parseStudentQuery, type FlagFilter } from "@/modules/students/data";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
 import { cn } from "@/common/lib/utils";
 
@@ -27,6 +27,21 @@ const CHIPS: { key: FlagFilter | "all"; label: string }[] = [
   { key: "contests", label: "Missed contests" },
   { key: "level", label: "Stuck on level" },
 ];
+
+const PAGE_LINK = "flex min-h-9 items-center rounded-lg border border-input bg-card px-3 font-medium text-foreground hover:bg-muted";
+
+/** Every filter off (the sort order stays), for the empty state's Clear filters. */
+const CLEARED = { q: null, college: null, section: null, hall: null, instructor: null, level: null, standing: null, flag: null, page: null };
+
+/** Page numbers to show: the first, the last and two either side of the current one, with null for a gap. */
+function pageList(page: number, count: number): (number | null)[] {
+  const out: (number | null)[] = [];
+  for (let n = 1; n <= count; n++) {
+    if (n === 1 || n === count || Math.abs(n - page) <= 2) out.push(n);
+    else if (out.at(-1) !== null) out.push(null);
+  }
+  return out;
+}
 
 /**
  * The student list with its filters, quick filters and paging.
@@ -42,6 +57,7 @@ export async function StudentsResults({ searchParams, mine = false }: { searchPa
   const result = await listStudents(query);
   if (scope?.instructor) result.options.instructors = [scope.instructor];
   const activeChip = query.flag ?? "all";
+  const first = (result.page - 1) * PAGE_SIZE + 1;
 
   if (mine && result.flagCounts.all === 0) {
     return (
@@ -86,32 +102,57 @@ export async function StudentsResults({ searchParams, mine = false }: { searchPa
           <StudentsTable rows={result.rows} query={query} params={params} viewer={user} basePath={basePath} hideInstructor={mine} />
         ) : (
           <div className="p-5">
-            <EmptyState title="No students match these filters" description="Clear a filter or search for a different name or NIAT ID." />
+            <EmptyState
+              title="No students match these filters"
+              description="Clear a filter or search for a different name or NIAT ID."
+              action={
+                <Link href={withParams(basePath, params, CLEARED)} scroll={false} className={PAGE_LINK}>
+                  Clear filters
+                </Link>
+              }
+            />
           </div>
         )}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3 text-[13px] text-muted-foreground">
-          <span>
-            {result.total} student{result.total === 1 ? "" : "s"}
-            {result.pageCount > 1 ? ` · page ${result.page} of ${result.pageCount}` : ""}
+          <span aria-live="polite">
+            {result.rows.length && result.pageCount > 1 ? (
+              <>
+                Showing <span className="font-semibold text-foreground tabular">{first}–{first + result.rows.length - 1}</span> of{" "}
+              </>
+            ) : null}
+            <span className="font-semibold text-foreground tabular">{result.total}</span> student{result.total === 1 ? "" : "s"}
           </span>
-          <div className="flex gap-2">
-            {result.page > 1 ? (
-              <Link
-                href={withParams(basePath, params, { page: result.page - 1 })}
-                className="flex min-h-9 items-center rounded-lg border border-input bg-card px-3 font-medium text-foreground hover:bg-muted"
-              >
-                Previous
-              </Link>
-            ) : null}
-            {result.page < result.pageCount ? (
-              <Link
-                href={withParams(basePath, params, { page: result.page + 1 })}
-                className="flex min-h-9 items-center rounded-lg border border-input bg-card px-3 font-medium text-foreground hover:bg-muted"
-              >
-                Next
-              </Link>
-            ) : null}
-          </div>
+          {result.pageCount > 1 ? (
+            <nav aria-label="Pages" className="flex flex-wrap items-center gap-1.5">
+              {result.page > 1 ? (
+                <Link href={withParams(basePath, params, { page: result.page - 1 })} className={PAGE_LINK}>
+                  Previous
+                </Link>
+              ) : null}
+              {pageList(result.page, result.pageCount).map((n, i) =>
+                n === null ? (
+                  <span key={`gap-${i}`} aria-hidden="true" className="px-1">
+                    …
+                  </span>
+                ) : (
+                  <Link
+                    key={n}
+                    href={withParams(basePath, params, { page: n })}
+                    aria-label={`Page ${n}`}
+                    aria-current={n === result.page ? "page" : undefined}
+                    className={cn(PAGE_LINK, "min-w-9 justify-center px-2 tabular", n === result.page && "border-foreground bg-foreground text-background hover:bg-foreground")}
+                  >
+                    {n}
+                  </Link>
+                ),
+              )}
+              {result.page < result.pageCount ? (
+                <Link href={withParams(basePath, params, { page: result.page + 1 })} className={PAGE_LINK}>
+                  Next
+                </Link>
+              ) : null}
+            </nav>
+          ) : null}
         </div>
       </section>
     </>

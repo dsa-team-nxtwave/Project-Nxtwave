@@ -9,21 +9,48 @@ Date : 19 Nov 2026
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AlertCircle, CalendarPlus, Check, CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { Dropdown } from "@/common/components/dropdown";
 import { SectionCard } from "@/common/components/section-card";
 import { Button } from "@/common/ui/button";
 import { formatDate } from "@/common/lib/dates";
+import { cn } from "@/common/lib/utils";
 import { attendanceApi } from "@nxtone/attendance-ui/api";
 import type { AttendanceImportResult, AttendanceImportRow, MissingDate } from "@nxtone/attendance-ui/types";
-import { Badge, CATEGORY, Count, FilePicker, Notice, RowNotes, SampleLink, control, formatDay, tableWrap, td, th, theadRow, type Tone } from "./import-ui";
+import {
+  Badge,
+  CATEGORY,
+  Code,
+  Count,
+  FilePicker,
+  FormatRules,
+  Notice,
+  RecheckStatus,
+  RowFilter,
+  RowNotes,
+  SampleLink,
+  control,
+  formatDay,
+  previewTableWrap,
+  rechecking,
+  stickyHead,
+  td,
+  th,
+  theadRow,
+  useRowFilter,
+  type RowGroup,
+  type Tone,
+} from "./import-ui";
+import { STICKY_ACTION_BAR } from "./states";
 
 const STATUS: Record<AttendanceImportRow["status"], { label: string; tone: Tone }> = {
   update: { label: "Will update", tone: "blue" },
   unchanged: { label: "No change", tone: "neutral" },
   error: { label: "Error", tone: "red" },
 };
+const rowGroup = (r: AttendanceImportRow): RowGroup => (r.status === "error" ? "error" : r.status === "update" ? "change" : "same");
 
 /** Errors that block Confirm unless the admin chooses to skip them. */
 export const attendanceHasErrors = (p: AttendanceImportResult) => p.summary.error_rows > 0 || p.header_errors.length > 0 || p.bad_columns.length > 0;
@@ -84,16 +111,55 @@ export function ImportAttendance() {
   return (
     <SectionCard
       title="Import attendance"
-      description={
-        <>
-          Saves marks only, for students who already exist (to add or update students too, use Import students). Takes the same sheet: NIAT ID, Student Name, Degree, Section, Hall No., Level,
-          then one column per date (19-Aug-2026, 19-Aug-26, 19/08/2026 or 2026-08-19); only NIAT ID and the date columns are required. Values: Present, Absent, P, A, 1 or 0, plus Internship
-          Period (saved as Present) and Term 5 Registration Pending (saved as Absent). Blank cells change nothing. Any other value (like #REF!) is listed in the preview and not saved unless
-          you map it. <SampleLink kind="attendance" />
-        </>
-      }
+      description="Saves marks only, for students who already exist. To add or update students too, use Import students."
+      action={<SampleLink kind="attendance" />}
       bodyClassName="flex flex-col gap-3"
     >
+      <FormatRules
+        rows={[
+          {
+            term: "Columns",
+            detail: (
+              <>
+                Takes the same sheet: <Code>NIAT ID</Code>, <Code>Student Name</Code>, <Code>Degree</Code>, <Code>Section</Code>, <Code>Hall No.</Code>, <Code>Level</Code>, then one column per
+                date; only NIAT ID and the date columns are required.
+              </>
+            ),
+          },
+          {
+            term: "Date headers",
+            detail: (
+              <>
+                <Code>19-Aug-2026</Code>, <Code>19-Aug-26</Code>, <Code>19/08/2026</Code> or <Code>2026-08-19</Code>
+              </>
+            ),
+          },
+          {
+            term: "Values",
+            detail: (
+              <span className="flex flex-col gap-1">
+                <span>
+                  <Code>Present</Code>, <Code>Absent</Code>, <Code>P</Code>, <Code>A</Code>, <Code>1</Code> or <Code>0</Code>, plus:
+                </span>
+                <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                  <Badge tone={CATEGORY.INTERNSHIP.tone}>{CATEGORY.INTERNSHIP.label}</Badge> (saved as Present)
+                </span>
+                <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                  <Badge tone={CATEGORY.REGISTRATION_PENDING.tone}>{CATEGORY.REGISTRATION_PENDING.label}</Badge> (saved as Absent)
+                </span>
+              </span>
+            ),
+          },
+          {
+            term: "Rules",
+            detail: (
+              <>
+                Blank cells change nothing. Any other value (like <Code>#REF!</Code>) is listed in the preview and not saved unless you map it.
+              </>
+            ),
+          },
+        ]}
+      />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <FilePicker
           inputRef={inputRef}
@@ -110,8 +176,13 @@ export function ImportAttendance() {
           }}
         />
         <div className="flex gap-2">
-          <Button variant="outline" className="h-10 px-4" disabled={!file || check.isPending} onClick={() => file && check.mutate({ file, columnDates, valueMap })}>
-            {check.isPending ? "Checking…" : "Preview"}
+          <Button
+            variant={file && !preview ? "default" : "outline"}
+            className="h-10 px-4"
+            disabled={!file || check.isPending}
+            onClick={() => file && check.mutate({ file, columnDates, valueMap })}
+          >
+            {check.isPending ? "Checking…" : "Check file"}
           </Button>
           {file || preview ? (
             <Button variant="ghost" className="h-10" onClick={reset}>
@@ -121,18 +192,41 @@ export function ImportAttendance() {
         </div>
       </div>
 
-      {done ? <Notice tone="green">{done}</Notice> : null}
-      {error ? <Notice tone="red">{error.message}</Notice> : null}
+      {/* Always mounted, so the success message is announced when it appears. */}
+      <div role="status" aria-live="polite" className="empty:-mt-3">
+        {done ? (
+          <Notice tone="green" icon={CheckCircle2}>
+            {done}
+          </Notice>
+        ) : null}
+      </div>
+      {error ? (
+        <Notice tone="red" role="alert" icon={AlertCircle}>
+          {error.message}
+        </Notice>
+      ) : null}
 
       {preview && s ? (
         <>
-          <AttendancePreview source="attendance" preview={preview} columnDates={columnDates} onColumnDates={recheck} valueMap={valueMap} onValueMap={remap} />
+          <RecheckStatus pending={check.isPending} />
+          <div aria-busy={check.isPending} className={rechecking(check.isPending)}>
+            <AttendancePreview
+              source="attendance"
+              preview={preview}
+              columnDates={columnDates}
+              onColumnDates={recheck}
+              valueMap={valueMap}
+              onValueMap={remap}
+              pending={check.isPending}
+            />
+          </div>
           <ConfirmRow
             hasErrors={hasErrors}
+            canUnlock={!nothing}
             skipErrors={skipErrors}
             onSkipErrors={setSkipErrors}
             partial={partial}
-            disabled={nothing || (hasErrors && !skipErrors) || save.isPending}
+            disabled={nothing || (hasErrors && !skipErrors) || save.isPending || check.isPending}
             onCancel={reset}
             onConfirm={() => save.mutate()}
             label={save.isPending ? "Importing…" : nothing ? "Nothing to import" : partial ? "Continue with valid data" : "Confirm import"}
@@ -146,6 +240,7 @@ export function ImportAttendance() {
 /** The bottom row of a preview: skip-errors choice and the confirm button. */
 export function ConfirmRow({
   hasErrors,
+  canUnlock = true,
   skipErrors,
   onSkipErrors,
   partial,
@@ -156,6 +251,8 @@ export function ConfirmRow({
   skipText = "Skip the rows and columns with errors and import the rest",
 }: {
   hasErrors: boolean;
+  /** False when ticking the skip box still leaves nothing to import, so the "Confirm unlocks" hint would be wrong. */
+  canUnlock?: boolean;
   skipErrors: boolean;
   onSkipErrors: (v: boolean) => void;
   partial: boolean;
@@ -166,22 +263,26 @@ export function ConfirmRow({
   skipText?: string;
 }) {
   return (
-    <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
+    // Sticks to the bottom of the screen while the preview scrolls, so Confirm is always in reach.
+    <div className={cn(STICKY_ACTION_BAR, "sm:flex-row sm:items-center sm:justify-between")}>
       {hasErrors ? (
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4 accent-primary" checked={skipErrors} onChange={(e) => onSkipErrors(e.target.checked)} />
-          {skipText}
-        </label>
+        <div className="flex flex-col gap-0.5">
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={skipErrors} onChange={(e) => onSkipErrors(e.target.checked)} />
+            {skipText}
+          </label>
+          {!skipErrors && canUnlock ? <span className="pl-6 text-xs text-muted-foreground">Confirm unlocks once you tick this, or fix the sheet and check it again.</span> : null}
+        </div>
       ) : (
         <span className="text-sm text-muted-foreground">
           {partial ? "Unsupported values above will not be saved. Map them, or continue with the valid data." : "No errors found. Nothing is saved until you confirm."}
         </span>
       )}
-      <div className="flex gap-2">
-        <Button variant="outline" className="h-10" onClick={onCancel}>
+      <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:shrink-0 sm:flex-row">
+        <Button variant="outline" className="h-10 w-full sm:w-auto" onClick={onCancel}>
           Cancel
         </Button>
-        <Button className="h-10 px-4" disabled={disabled} onClick={onConfirm}>
+        <Button className="h-auto min-h-10 w-full px-4 py-2 text-balance whitespace-normal sm:w-auto sm:max-w-md" disabled={disabled} onClick={onConfirm}>
           {label}
         </Button>
       </div>
@@ -202,6 +303,7 @@ export function AttendancePreview({
   valueMap,
   onValueMap,
   source,
+  pending = false,
 }: {
   /** The import tab, recorded with calendar entries saved from this preview. */
   source: "attendance" | "students";
@@ -210,10 +312,15 @@ export function AttendancePreview({
   onColumnDates: (next: Record<number, string>) => void;
   valueMap: ValueMap;
   onValueMap: (next: ValueMap) => void;
+  /** A re-check is running: the re-check buttons say so. */
+  pending?: boolean;
 }) {
   const queryClient = useQueryClient();
   const s = preview.summary;
   const given = Object.entries(columnDates);
+  const rows = useRowFilter(preview.rows, rowGroup);
+  // ISO dates sort as text; the full list below keeps the sheet's column order.
+  const sorted = [...preview.dates].sort();
 
   return (
     <>
@@ -222,23 +329,43 @@ export function AttendancePreview({
           <span className="text-muted-foreground">File:</span> <b>{preview.file_name}</b>
         </div>
         <div>
-          <span className="text-muted-foreground">Dates ({preview.dates.length}):</span> {preview.dates.length ? preview.dates.map(formatDate).join(", ") : "none"}
+          <span className="text-muted-foreground">Dates:</span>{" "}
+          {sorted.length ? (
+            <>
+              <b className="tabular">{sorted.length}</b> · {formatDate(sorted[0])}
+              {sorted.length > 1 ? ` – ${formatDate(sorted[sorted.length - 1])}` : null}
+            </>
+          ) : (
+            "none"
+          )}
         </div>
+        {preview.dates.length > 1 ? (
+          <details className="mt-1">
+            <summary className="w-fit cursor-pointer rounded text-xs font-semibold text-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/50">Show all dates</summary>
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {preview.dates.map((d, i) => (
+                <Badge tone="neutral" key={`${d}-${i}`}>
+                  {formatDate(d)}
+                </Badge>
+              ))}
+            </div>
+          </details>
+        ) : null}
       </div>
 
       <div className="flex flex-wrap gap-2">
         <Count label="Rows" n={s.rows} tone="neutral" />
         <Count label="Students affected" n={s.students_affected} tone="blue" />
-        <Count label="Records to update" n={s.records_to_update} tone="blue" />
+        <Count label="Marks to save" n={s.records_to_update} tone="blue" />
         <Count label="Already the same" n={s.unchanged_records} tone="neutral" />
         <Count label="Blank cells (no change)" n={s.blank_cells} tone="neutral" />
-        <Count label="Skipped cells" n={s.skipped_cells} tone="amber" />
+        {s.skipped_cells > 0 ? <Count label="Skipped cells" n={s.skipped_cells} tone="amber" /> : null}
         <Count label="Error rows" n={s.error_rows} tone="red" />
-        <Count label="Periods to save" n={s.periods_to_save} tone="violet" />
+        {s.periods_to_save > 0 ? <Count label="Periods to save" n={s.periods_to_save} tone="violet" /> : null}
       </div>
 
       <CategoriesFound preview={preview} />
-      <UnsupportedValues key={preview.unsupported.map((u) => u.value).join()} preview={preview} valueMap={valueMap} onValueMap={onValueMap} />
+      <UnsupportedValues key={preview.unsupported.map((u) => u.value).join()} preview={preview} valueMap={valueMap} onValueMap={onValueMap} pending={pending} />
       {preview.ignored_columns.length > 0 ? (
         <Notice tone="neutral" className="text-foreground">
           <b>Columns not read ({preview.ignored_columns.length}):</b> {preview.ignored_columns.map((c) => `“${c}”`).join(", ")}. They are neither a date nor a student column, so nothing in them is saved.
@@ -246,7 +373,7 @@ export function AttendancePreview({
       ) : null}
 
       {preview.bad_columns.map((c) => (
-        <BadColumnPicker key={`${c.column}-${c.suggested}`} col={c} onUse={(d) => onColumnDates({ ...columnDates, [c.column]: d })} />
+        <BadColumnPicker key={`${c.column}-${c.suggested}`} col={c} pending={pending} onUse={(d) => onColumnDates({ ...columnDates, [c.column]: d })} />
       ))}
       {given.length > 0 ? (
         <ul className="flex flex-col gap-1 rounded-lg px-3.5 py-2.5 text-sm ring-1 ring-border ring-inset">
@@ -294,20 +421,21 @@ export function AttendancePreview({
         />
       ) : null}
 
-      <div className={tableWrap}>
+      <RowFilter label="Show students" value={rows.value} counts={rows.counts} onChange={rows.onChange} />
+      <div className={previewTableWrap}>
         <table className="w-full min-w-[640px] text-sm">
-          <thead>
+          <thead className={stickyHead}>
             <tr className={theadRow}>
               <th className={th}>Row</th>
               <th className={th}>NIAT ID</th>
               <th className={th}>Name</th>
               <th className={th}>Result</th>
-              <th className={`${th} text-right`}>Records</th>
+              <th className={`${th} text-right`}>Marks</th>
               <th className={th}>Details</th>
             </tr>
           </thead>
           <tbody>
-            {preview.rows.map((r) => (
+            {rows.shown.map((r) => (
               <tr key={r.row} className={`border-t border-border align-top ${r.status === "error" ? "bg-red-50/40 dark:bg-red-950/20" : ""}`}>
                 <td className={`${td} text-muted-foreground tabular`}>{r.row}</td>
                 <td className={`${td} font-mono text-xs`}>{r.niat_id || "—"}</td>
@@ -388,7 +516,17 @@ function CategoriesFound({ preview }: { preview: AttendanceImportResult }) {
 }
 
 /** Values that are not saved (like #REF!), with the reason. The admin may map each to Present or Absent and re-check. */
-function UnsupportedValues({ preview, valueMap, onValueMap }: { preview: AttendanceImportResult; valueMap: ValueMap; onValueMap: (next: ValueMap) => void }) {
+function UnsupportedValues({
+  preview,
+  valueMap,
+  onValueMap,
+  pending,
+}: {
+  preview: AttendanceImportResult;
+  valueMap: ValueMap;
+  onValueMap: (next: ValueMap) => void;
+  pending: boolean;
+}) {
   const [draft, setDraft] = useState<Record<string, "" | "P" | "A">>({});
   const chosen = Object.entries(draft).filter(([, v]) => v !== "") as [string, "P" | "A"][];
   const total = preview.unsupported.reduce((n, u) => n + u.cells, 0);
@@ -429,13 +567,13 @@ function UnsupportedValues({ preview, valueMap, onValueMap }: { preview: Attenda
               type="button"
               size="sm"
               variant="outline"
-              disabled={chosen.length === 0}
+              disabled={chosen.length === 0 || pending}
               onClick={() => {
                 onValueMap({ ...valueMap, ...Object.fromEntries(chosen) });
                 setDraft({});
               }}
             >
-              Apply mapping and re-check
+              {pending ? "Re-checking…" : "Apply mapping and re-check"}
             </Button>
           </div>
         </>
@@ -464,7 +602,7 @@ function UnsupportedValues({ preview, valueMap, onValueMap }: { preview: Attenda
 }
 
 /** An unreadable date header: its marks are read only after the admin confirms a date. */
-function BadColumnPicker({ col, onUse }: { col: AttendanceImportResult["bad_columns"][number]; onUse: (date: string) => void }) {
+function BadColumnPicker({ col, onUse, pending }: { col: AttendanceImportResult["bad_columns"][number]; onUse: (date: string) => void; pending: boolean }) {
   const [date, setDate] = useState(col.suggested);
   return (
     <Notice tone="red" className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -473,8 +611,8 @@ function BadColumnPicker({ col, onUse }: { col: AttendanceImportResult["bad_colu
         {col.suggested ? <> Suggested date: {formatDay(col.suggested)}, the last class day before the next column.</> : null} Check the date and click Use this date.
       </span>
       <input type="date" aria-label={`Date for column ${col.column + 1}`} className={control} value={date} onChange={(e) => setDate(e.target.value)} />
-      <Button type="button" className="h-10" disabled={!date} onClick={() => onUse(date)}>
-        Use this date
+      <Button type="button" className="h-10" disabled={!date || pending} onClick={() => onUse(date)}>
+        {pending ? "Re-checking…" : "Use this date"}
       </Button>
     </Notice>
   );
@@ -519,11 +657,15 @@ function MissingDateSuggestions({ missing, upload, onSaved }: { missing: Missing
   });
 
   return (
-    <Notice tone="amber" className="text-foreground">
-      <div className="font-semibold">Dates with no column in this sheet ({missing.length})</div>
+    // Neutral, not a warning: nothing is wrong with the sheet. This saves to the calendar on its own.
+    <div className="rounded-lg bg-card p-3.5 text-sm ring-1 ring-border ring-inset">
+      <div className="flex items-center gap-2 font-semibold">
+        <CalendarPlus className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        Optional: add these days to the calendar ({missing.length})
+      </div>
       <p className="mt-1 text-xs text-muted-foreground">
         These weekdays fall between the first and last date columns but have no column (Sundays are left out). They are only suggestions: a missing column does not prove the day was a
-        holiday, and nothing is saved unless you choose dates below. Attendance marks are never changed here.
+        holiday. Nothing is saved unless you pick dates and click Save, which saves to the calendar right away, separately from Confirm import. Attendance marks are never changed here.
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="outline" onClick={() => setSelected(new Set(missing.map((m) => m.date)))}>
@@ -536,7 +678,7 @@ function MissingDateSuggestions({ missing, upload, onSaved }: { missing: Missing
       <ul className="mt-2 grid gap-1 sm:grid-cols-2">
         {missing.map((m) => (
           <li key={m.date}>
-            <label className="flex items-start gap-2 rounded-md px-1.5 py-1 hover:bg-card">
+            <label className="flex items-start gap-2 rounded-md px-1.5 py-1 hover:bg-muted">
               <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={selected.has(m.date)} onChange={() => toggle(m.date)} />
               <span>
                 <span className="font-semibold">{formatDay(m.date)}</span>
@@ -587,7 +729,7 @@ function MissingDateSuggestions({ missing, upload, onSaved }: { missing: Missing
           Label
           <input className={control} value={label} maxLength={100} onChange={(e) => setLabel(e.target.value)} />
         </label>
-        <Button type="button" className="h-10" disabled={selected.size === 0 || !scope || save.isPending} onClick={() => save.mutate()}>
+        <Button type="button" variant="outline" className="h-10" disabled={selected.size === 0 || !scope || save.isPending} onClick={() => save.mutate()}>
           {save.isPending ? "Saving…" : `Save ${selected.size} date${selected.size === 1 ? "" : "s"}`}
         </Button>
       </div>
@@ -596,7 +738,12 @@ function MissingDateSuggestions({ missing, upload, onSaved }: { missing: Missing
           {replacing} selected date(s) already have a {scopeLabel(scope)} entry; it will be replaced.
         </p>
       ) : null}
-      {msg ? <p className={`mt-2 text-sm ${msg.ok ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300"}`}>{msg.text}</p> : null}
-    </Notice>
+      {msg ? (
+        <p role="status" className={cn("mt-2 flex items-start gap-1.5 text-sm", msg.ok ? "text-emerald-700 dark:text-emerald-300" : "text-red-700 dark:text-red-300")}>
+          {msg.ok ? <Check className="mt-0.5 size-4 shrink-0" aria-hidden /> : <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />}
+          {msg.text}
+        </p>
+      ) : null}
+    </div>
   );
 }

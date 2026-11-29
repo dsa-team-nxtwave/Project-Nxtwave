@@ -8,8 +8,7 @@ Date : 19 Nov 2026
 
 "use client";
 
-import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/common/components/page-header";
 import { cn } from "@/common/lib/utils";
 import { ExportView } from "./export-view";
@@ -28,18 +27,36 @@ const isTab = (v: string | null): v is Tab => TABS.some((t) => t.id === v);
 
 /**
  * Attendance data in the Admin panel: the three imports plus the export, one page.
- * All panels stay mounted, so switching tabs keeps an open preview.
+ * The tab lives in `?tab=` (so refresh, shared links and the old redirects land on it). All panels
+ * stay mounted, so switching tabs keeps an open preview.
  */
 export function ImportsView() {
   const params = useSearchParams();
-  const initial = params.get("tab");
-  const [tab, setTab] = useState<Tab>(isTab(initial) ? initial : "students");
+  const pathname = usePathname();
+  const asked = params.get("tab");
+  const tab: Tab = isTab(asked) ? asked : "students";
+  // Native replaceState (Next keeps useSearchParams in sync): the tab switches at once, with no server
+  // round trip and no scroll, as it did when the tab was local state. router.replace would re-render the page.
+  const go = (t: Tab) => window.history.replaceState(null, "", t === "students" ? pathname : `${pathname}?tab=${t}`);
+
+  // Arrow keys, Home and End move between tabs (WAI-ARIA tabs pattern); only the current tab is in the Tab order.
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const i = TABS.findIndex((t) => t.id === tab);
+    const last = TABS.length - 1;
+    const keys: Record<string, number> = { ArrowRight: i === last ? 0 : i + 1, ArrowLeft: i === 0 ? last : i - 1, Home: 0, End: last };
+    const next = keys[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    go(TABS[next].id);
+    document.getElementById(`import-tab-${TABS[next].id}`)?.focus();
+  };
+
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         title="DSA attendance data"
       />
-      <div className="inline-flex max-w-full flex-wrap self-start rounded-lg bg-muted p-0.5" role="tablist" aria-label="Import or export">
+      <div className="inline-flex max-w-full flex-wrap self-start rounded-lg bg-muted p-0.5" role="tablist" aria-label="Import or export" onKeyDown={onKeyDown}>
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -48,8 +65,12 @@ export function ImportsView() {
             id={`import-tab-${t.id}`}
             aria-selected={tab === t.id}
             aria-controls={`import-panel-${t.id}`}
-            onClick={() => setTab(t.id)}
-            className={cn("h-9 rounded-md px-3.5 text-[13px] font-semibold transition-colors", tab === t.id ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+            tabIndex={tab === t.id ? 0 : -1}
+            onClick={() => go(t.id)}
+            className={cn(
+              "h-9 rounded-md px-3.5 text-[13px] font-semibold transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+              tab === t.id ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
           >
             {t.label}
           </button>

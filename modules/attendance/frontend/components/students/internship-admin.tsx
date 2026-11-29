@@ -9,7 +9,7 @@ Date : 28 Nov 2026
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/common/ui/button";
 import { cn } from "@/common/lib/utils";
 import { attendanceApi } from "@nxtone/attendance-ui/api";
@@ -18,6 +18,9 @@ import { DANGER_BUTTON, fmtDate, fmtDay, inputClass, NOTICE, refreshAttendance }
 import type { InternshipResult, Period, Profile } from "@nxtone/attendance-ui/types";
 
 type Form = { periodId: number | null; start: string; end: string };
+
+/** Phone tap targets for the card's small buttons (36px); desktop keeps size sm. */
+const TAP = "max-sm:h-9 max-sm:px-3";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -42,6 +45,15 @@ export function InternshipAdminCard({ p }: { p: Profile }) {
     },
   });
 
+  // Internships › Manage links here with #att-intern-h. The card only exists once the student has loaded, after
+  // the browser's own jump to the anchor, so scroll to it (and focus the heading) when it first appears.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (window.location.hash !== "#att-intern-h" || !heading.current) return;
+    heading.current.scrollIntoView({ block: "start" });
+    heading.current.focus({ preventScroll: true });
+  }, []);
+
   const editable = (x: Period) => x.kind === "INTERNSHIP" && x.state !== "cancelled";
   const open = (f: Form) => {
     setMsg("");
@@ -53,7 +65,7 @@ export function InternshipAdminCard({ p }: { p: Profile }) {
     <section aria-labelledby="att-intern-h" className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 id="att-intern-h" className="text-[15px] font-bold">
+          <h2 id="att-intern-h" ref={heading} tabIndex={-1} className="scroll-mt-4 text-[15px] font-bold outline-none">
             Internship and registration
           </h2>
           <p className="text-[13px] text-muted-foreground">
@@ -61,12 +73,16 @@ export function InternshipAdminCard({ p }: { p: Profile }) {
           </p>
         </div>
         {s.status === "active" && !form ? (
-          <Button size="sm" onClick={() => open({ periodId: null, start: p.today, end: p.today })}>
+          <Button size="sm" variant="outline" className={TAP} onClick={() => open({ periodId: null, start: p.today, end: p.today })}>
             Assign internship
           </Button>
         ) : null}
       </div>
-      {msg ? <p className={NOTICE.success}>{msg}</p> : null}
+      {msg ? (
+        <p role="status" className={NOTICE.success}>
+          {msg}
+        </p>
+      ) : null}
       {form ? (
         <InternshipForm
           key={`${form.periodId}-${form.start}-${form.end}`}
@@ -85,37 +101,40 @@ export function InternshipAdminCard({ p }: { p: Profile }) {
       ) : (
         <PeriodList
           periods={p.periods}
-          actions={(x) =>
-            editable(x) ? (
+          actions={(x) => {
+            if (!editable(x)) return null;
+            // Screen readers also hear which internship each button acts on (the visible label stays the start of the name).
+            const dates = `${fmtDate(x.start)} – ${fmtDate(x.end)}`;
+            return (
               <div className="flex flex-wrap gap-1.5">
                 {confirmCancel === x.id ? (
                   <>
                     <span className="self-center text-xs text-red-800 dark:text-red-300">Remove its Present marks and cancel?</span>
-                    <Button size="sm" className={DANGER_BUTTON} disabled={cancel.isPending} onClick={() => cancel.mutate(x.id)}>
+                    <Button size="sm" className={cn(DANGER_BUTTON, TAP)} disabled={cancel.isPending} onClick={() => cancel.mutate(x.id)}>
                       {cancel.isPending ? "Cancelling…" : "Yes, cancel"}
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => setConfirmCancel(null)}>
+                    <Button size="sm" variant="outline" className={TAP} onClick={() => setConfirmCancel(null)}>
                       Keep
                     </Button>
                   </>
                 ) : (
                   <>
-                    <Button size="sm" variant="outline" onClick={() => open({ periodId: x.id, start: x.start, end: x.end })}>
-                      Edit / extend
+                    <Button size="sm" variant="outline" className={TAP} onClick={() => open({ periodId: x.id, start: x.start, end: x.end })}>
+                      Edit / extend<span className="sr-only"> internship {dates}</span>
                     </Button>
                     {x.state === "active" ? (
-                      <Button size="sm" variant="outline" onClick={() => open({ periodId: x.id, start: x.start, end: p.today })}>
-                        End today
+                      <Button size="sm" variant="outline" className={TAP} onClick={() => open({ periodId: x.id, start: x.start, end: p.today })}>
+                        End today<span className="sr-only"> (internship {dates})</span>
                       </Button>
                     ) : null}
-                    <Button size="sm" variant="outline" className="text-red-700 dark:text-red-400" onClick={() => setConfirmCancel(x.id)}>
-                      Cancel
+                    <Button size="sm" variant="outline" className={cn("text-red-700 dark:text-red-400", TAP)} onClick={() => setConfirmCancel(x.id)}>
+                      Cancel internship<span className="sr-only"> {dates}</span>
                     </Button>
                   </>
                 )}
               </div>
-            ) : null
-          }
+            );
+          }}
         />
       )}
       {cancel.error ? <p role="alert" className="text-[13px] text-red-700 dark:text-red-400">{cancel.error.message}</p> : null}
@@ -201,7 +220,7 @@ function InternshipForm({ niatId, initial, onClose, onSaved }: { niatId: string;
           {conflicts.length > 0 ? (
             <div className={NOTICE.warning}>
               <p className="font-semibold">
-                {conflicts.length} of these day{conflicts.length === 1 ? " already has" : "s already have"} a mark:
+                {conflicts.length} of these days {conflicts.length === 1 ? "already has" : "already have"} a mark:
               </p>
               <ul className="mt-1 grid gap-0.5 text-xs sm:grid-cols-2">
                 {conflicts.map((c) => (

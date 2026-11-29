@@ -6,7 +6,8 @@ Date : 16 Nov 2026
 
 */
 
-import { TriangleAlert } from "lucide-react";
+import { ChevronDown, TriangleAlert } from "lucide-react";
+import type { FlagKey } from "@/common/domain/risk";
 import Link from "next/link";
 import { StatusPill } from "@/common/components/chips";
 import { initials } from "@/common/auth/roles";
@@ -75,6 +76,15 @@ export function ProfileHeader({ d }: { d: StudentDetail }) {
   );
 }
 
+/** The page section each warning sign is about. */
+const FLAG_SECTION: Record<FlagKey, string> = {
+  attendance: "attendance",
+  level: "progress",
+  interaction: "interactions",
+  tests: "tests",
+  contests: "contests",
+};
+
 export function FlagsBanner({ d }: { d: StudentDetail }) {
   if (!d.flags.length) {
     return (
@@ -91,8 +101,14 @@ export function FlagsBanner({ d }: { d: StudentDetail }) {
       </span>
       <ul className="flex flex-[1_1_400px] flex-wrap gap-1.5">
         {d.flags.map((flag) => (
-          <li key={flag.key} className="rounded-full bg-card px-2.5 py-0.5 text-xs font-semibold">
-            {flag.detail}
+          <li key={flag.key}>
+            {/* Each flag opens the section it is about. */}
+            <a
+              href={`#${FLAG_SECTION[flag.key]}`}
+              className="inline-flex rounded-full bg-card px-2.5 py-0.5 text-xs font-semibold underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              {flag.detail}
+            </a>
           </li>
         ))}
       </ul>
@@ -104,20 +120,29 @@ export function Snapshot({ d }: { d: StudentDetail }) {
   const s = d.snapshot;
   const tiles = [
     {
+      id: "attendance",
       label: "DSA attendance",
       value: s.attendance30d === null ? "—" : `${s.attendance30d}%`,
       sub: s.attendance30d === null ? "Nothing marked in 30 days" : `Last 30 days · term ${s.attendanceTerm ?? "—"}%`,
       warn: s.attendance30d !== null && s.attendance30d < 75,
     },
-    { label: "DSA level", value: `Level ${s.level}`, sub: `Step ${s.step} · ${s.weeksAtLevel} weeks at this level`, warn: false },
-    { label: "Interactions", value: String(s.interactions), sub: s.lastInteraction ? `Last ${s.lastInteraction}${s.avgRating !== null ? ` · avg ${s.avgRating} / 5` : ""}` : "None yet", warn: false },
+    { id: "progress", label: "DSA level", value: `Level ${s.level}`, sub: `Step ${s.step} · ${s.weeksAtLevel} weeks at this level`, warn: false },
     {
+      id: "interactions",
+      label: "Interactions",
+      value: String(s.interactions),
+      sub: s.lastInteraction ? `Last ${s.lastInteraction}${s.avgRating !== null ? ` · avg ${s.avgRating} / 5` : ""}` : "None yet",
+      warn: false,
+    },
+    {
+      id: "tests",
       label: "Weekly tests",
       value: s.latestTest === null ? "—" : `${s.latestTest} / ${d.tests.max}`,
       sub: s.latestTest === null ? "No results recorded yet" : `Latest · avg ${s.testAvg} over ${d.tests.list.length} tests`,
       warn: s.latestTest !== null && s.latestTest < d.tests.passMark,
     },
     {
+      id: "contests",
       label: "LeetCode",
       value: s.rating ? s.rating.toLocaleString("en-IN") : "—",
       sub: d.contests.handle ? `${s.rating ? "Rating · " : ""}${s.contestsAttended} of ${d.contests.of} contests` : "No handle on file",
@@ -126,38 +151,36 @@ export function Snapshot({ d }: { d: StudentDetail }) {
   ];
   return (
     <section aria-label="Snapshot" className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3.5">
+      {/* Each tile opens its section further down the page. */}
       {tiles.map((t) => (
-        <div key={t.label} className="flex flex-col gap-0.5 rounded-xl border border-border bg-card px-4 py-3.5">
-          <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{t.label}</span>
-          <span className={cn("font-heading text-[26px] font-semibold tabular", t.warn && "text-warning")}>{t.value}</span>
+        <a
+          key={t.label}
+          href={`#${t.id}`}
+          className="group flex flex-col gap-0.5 rounded-xl border border-border bg-card px-4 py-3.5 transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <span className="flex items-center justify-between gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            {t.label}
+            <ChevronDown aria-hidden="true" className="size-3.5 opacity-50 transition-opacity group-hover:opacity-100" />
+          </span>
+          <span className={cn("flex items-center gap-1.5 font-heading text-[26px] font-semibold tabular", t.warn && "text-warning")}>
+            {t.value}
+            {/* Not only the colour: an icon (and its text for screen readers) marks a tile that needs attention. */}
+            {t.warn ? (
+              <>
+                <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+                <span className="sr-only">, needs attention</span>
+              </>
+            ) : null}
+          </span>
           <span className="text-xs text-muted-foreground">{t.sub}</span>
-        </div>
+        </a>
       ))}
     </section>
   );
 }
 
-const SECTIONS = [
-  ["attendance", "DSA attendance"],
-  ["progress", "DSA progress"],
-  ["interactions", "Interactions"],
-  ["tests", "Weekly tests"],
-  ["contests", "Contests"],
-  ["records", "Records & history"],
-  ["timeline", "Activity timeline"],
-] as const;
-
-export function JumpBar() {
-  return (
-    <nav aria-label="Sections on this page" className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-card p-2">
-      {SECTIONS.map(([id, label]) => (
-        <a key={id} href={`#${id}`} className="flex min-h-10 items-center rounded-lg bg-background px-3.5 text-[13px] font-semibold hover:bg-muted">
-          {label}
-        </a>
-      ))}
-    </nav>
-  );
-}
+/** The section links, pinned while the page scrolls (a client component). */
+export { JumpBar } from "@/modules/students/components/profile/jump-bar";
 
 export function SectionHeading({ id, title, extra, link }: { id: string; title: string; extra?: React.ReactNode; link?: { href: string; label: string } }) {
   return (

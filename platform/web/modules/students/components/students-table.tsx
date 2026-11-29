@@ -11,7 +11,7 @@ import Link from "next/link";
 import { IntentLink } from "@/common/components/intent-link";
 import type { SortKey, StudentQuery } from "@/modules/students/data";
 import type { RosterStudent } from "@/common/sample-data/roster";
-import { FLAG_LABEL, flagsWithDetail } from "@/common/domain/risk";
+import { FLAG_LABEL, flagsWithDetail, type FlagWithDetail } from "@/common/domain/risk";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
 import { cn } from "@/common/lib/utils";
 import type { SessionUser } from "@/common/auth/roles";
@@ -50,6 +50,30 @@ function SortHeader({
         <Icon aria-hidden="true" className={cn("size-3.5", !active && "opacity-50")} />
       </Link>
     </th>
+  );
+}
+
+const SHOWN_FLAGS = 2;
+const FLAG_PILL = "rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-destructive";
+
+/** A student's warning signs as small pills: the first two, then "+N more" naming the rest (on hover and for screen readers). */
+function FlagPills({ flags }: { flags: FlagWithDetail[] }) {
+  const shown = flags.length > SHOWN_FLAGS + 1 ? flags.slice(0, SHOWN_FLAGS) : flags;
+  const rest = flags.slice(shown.length);
+  return (
+    <ul className="flex max-w-64 flex-wrap items-center gap-1">
+      {shown.map((f) => (
+        <li key={f.key} title={f.detail} className={FLAG_PILL}>
+          {FLAG_LABEL[f.key]}
+        </li>
+      ))}
+      {rest.length ? (
+        <li title={rest.map((f) => `${FLAG_LABEL[f.key]}: ${f.detail}`).join("\n")} className={cn(FLAG_PILL, "bg-muted text-sidebar-foreground")}>
+          <span aria-hidden="true">+{rest.length} more</span>
+          <span className="sr-only">Also: {rest.map((f) => FLAG_LABEL[f.key]).join(", ")}</span>
+        </li>
+      ) : null}
+    </ul>
   );
 }
 
@@ -115,11 +139,11 @@ export function StudentsTable({
                   </IntentLink>
                   <div className="text-xs text-muted-foreground tabular">{s.niatId}</div>
                 </td>
-                <td className="border-b border-muted px-3 py-2.5 text-sidebar-foreground">
+                <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap text-sidebar-foreground">
                   {s.college} · {s.section}
                 </td>
-                <td className="border-b border-muted px-3 py-2.5 text-sidebar-foreground">{s.hall}</td>
-                {showInstructor ? <td className="border-b border-muted px-3 py-2.5 text-sidebar-foreground">{s.instructor}</td> : null}
+                <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap text-sidebar-foreground">{s.hall}</td>
+                {showInstructor ? <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap text-sidebar-foreground">{s.instructor}</td> : null}
                 <td className="border-b border-muted px-3 py-2.5">
                   <div className="flex items-center gap-2">
                     <span className="h-1.5 w-14 overflow-hidden rounded-full bg-muted" aria-hidden="true">
@@ -140,19 +164,9 @@ export function StudentsTable({
                 <td className="border-b border-muted px-3 py-2.5 text-sidebar-foreground">
                   {s.lastInteractionDays === null ? "Never" : s.lastInteractionDays === 0 ? "Today" : s.lastInteractionDays === 1 ? "Yesterday" : `${s.lastInteractionDays} days ago`}
                 </td>
-                {/* Each flag as red text; hovering one shows this student's own numbers behind it. */}
+                {/* Up to two flags as red pills, then "+N more"; hovering one shows this student's own numbers behind it. */}
                 <td className="border-b border-muted px-3 py-2.5">
-                  {s.flags.length ? (
-                    <ul className="flex flex-col items-start gap-1">
-                      {flagsWithDetail(s.flags, s.risk).map((f) => (
-                        <li key={f.key} title={f.detail} className="text-xs font-semibold whitespace-nowrap text-destructive">
-                          {FLAG_LABEL[f.key]}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">On track</span>
-                  )}
+                  {s.flags.length ? <FlagPills flags={flagsWithDetail(s.flags, s.risk)} /> : <span className="text-xs text-muted-foreground">On track</span>}
                 </td>
                 <td className="border-b border-muted py-2 pr-5 pl-3">
                   <StudentRowActions niatId={s.niatId} name={s.name} logHref={logHrefFor(viewer, s)} />

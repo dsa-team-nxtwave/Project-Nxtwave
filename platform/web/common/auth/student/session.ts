@@ -16,7 +16,7 @@ import { isAdminRole, type Role } from "@/common/auth/roles";
 import { getRealSessionUser } from "@/common/auth/session";
 import type { Db } from "@/common/auth/core/db";
 import { DUMMY_HASH, hashPassword, isFirstPassword, needsRehash, verifyPassword } from "@/common/auth/core/password";
-import { FAILURE_WINDOW_MINUTES, MAX_FAILURES } from "@/common/auth/core/login";
+import { signInLocked } from "@/common/auth/core/login";
 import { hashToken } from "@/common/auth/core/sessions";
 import { getDb } from "@/common/db/pool";
 
@@ -111,16 +111,11 @@ export async function deleteStudentSession(db: Db, token: string | undefined | n
   if (token) await db.query("DELETE FROM core.student_sessions WHERE token_hash = $1", [hashToken(token)]);
 }
 
-/** NIAT ID + password, with the staff lockout rule (5 failures in 15 minutes per ID and per IP). */
+/** NIAT ID + password, with the staff lockout rule (5 failures in 15 minutes per ID; a much higher limit per IP). */
 export async function studentPasswordLogin(db: Db, niatId: string, password: string, ip: string | null): Promise<{ ok: true } | { ok: false; reason: "invalid" | "locked" }> {
   const idKey = `student:${niatId}`;
   const keys = ip ? [idKey, `ip:${ip}`] : [idKey];
-  const { rows: fails } = await db.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM core.login_failures WHERE key = ANY($1) AND at > now() - make_interval(mins => $2)
-     GROUP BY key ORDER BY n DESC LIMIT 1`,
-    [keys, FAILURE_WINDOW_MINUTES],
-  );
-  if ((fails[0]?.n ?? 0) >= MAX_FAILURES) return { ok: false, reason: "locked" };
+  if (await signInLocked(db, idKey, ip)) return { ok: false, reason: "locked" };
 
   // Any active student on the roster can sign in; their account is made on the first sign-in.
   const { rows } = await db.query<{ name: string; has_account: boolean; active: boolean | null; password_hash: string | null }>(
