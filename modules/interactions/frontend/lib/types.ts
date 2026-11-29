@@ -77,12 +77,13 @@ export const interactionInput = z
       .max(30),
     tweakedQuestions: z.string().max(4000),
     remarks: z.string().trim().min(1, "Add remarks").max(4000),
-    performedWell: z.string().max(4000),
-    improvementAreas: z.string().max(4000),
-    actionItems: z.string().max(4000),
-    meetRecording: httpsUrl,
+    performedWell: z.string().trim().min(1, "Add what they performed well in").max(4000),
+    improvementAreas: z.string().trim().min(1, "Add improvement areas").max(4000),
+    actionItems: z.string().trim().min(1, "Add action items").max(4000),
+    // The transcript link (stored as the meeting recording link, which was the same thing).
+    meetRecording: httpsUrl.refine((v) => v !== "", "Add the transcript link"),
     transcriptUrl: httpsUrl,
-    transcriptText: z.string().max(200_000),
+    transcriptText: z.string().trim().min(1, "Paste the transcript").max(200_000),
   })
   .superRefine((v, ctx) => {
     if (v.questions.length === 0 && !v.tweakedQuestions.trim()) {
