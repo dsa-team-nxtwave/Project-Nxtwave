@@ -11,33 +11,42 @@ import type { Db } from "@/common/auth/core/db";
 import { DUMMY_HASH, hashPassword, isFirstPassword, needsRehash, verifyPassword } from "@/common/auth/core/password";
 import { findActiveStaffByEmail } from "@/common/auth/core/sessions";
 
-/** Lock a key (email or IP) after this many failures inside the window. */
+/** Lock an account (email or NIAT ID) after this many failures inside the window. */
 export const MAX_FAILURES = 5;
+/**
+ * Lock an internet address after this many failures inside the window. Much higher than per account:
+ * a whole campus signs in from one shared address, so a few typos must not lock everyone out, while
+ * guessing passwords from one machine is still stopped.
+ */
+export const MAX_IP_FAILURES = 200;
 export const FAILURE_WINDOW_MINUTES = 15;
 
 export type LoginResult =
   | { ok: true; user: SessionUser }
   | { ok: false; reason: "invalid" | "locked" };
 
-async function recentFailures(db: Db, keys: string[]) {
-  const { rows } = await db.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM core.login_failures
+/** Whether sign-in is locked for this account key or this internet address (recent failures over their limits). */
+export async function signInLocked(db: Db, accountKey: string, ip: string | null): Promise<boolean> {
+  const ipKey = ip ? `ip:${ip}` : null;
+  const { rows } = await db.query<{ key: string; n: number }>(
+    `SELECT key, count(*)::int AS n FROM core.login_failures
      WHERE key = ANY($1) AND at > now() - make_interval(mins => $2)
-     GROUP BY key ORDER BY n DESC LIMIT 1`,
-    [keys, FAILURE_WINDOW_MINUTES],
+     GROUP BY key`,
+    [ipKey ? [accountKey, ipKey] : [accountKey], FAILURE_WINDOW_MINUTES],
   );
-  return rows[0]?.n ?? 0;
+  const count = (key: string | null) => rows.find((r) => r.key === key)?.n ?? 0;
+  return count(accountKey) >= MAX_FAILURES || (ipKey !== null && count(ipKey) >= MAX_IP_FAILURES);
 }
 
 /**
- * Email + password sign-in with a per-email and per-IP lockout
- * (same rule NxtRank uses: 5 failures in 15 minutes).
+ * Email + password sign-in with a per-email lockout (5 failures in 15 minutes, as NxtRank) and a
+ * much higher per-IP one (MAX_IP_FAILURES), so people sharing an address don't lock each other out.
  */
 export async function passwordLogin(db: Db, email: string, password: string, ip: string | null): Promise<LoginResult> {
   const emailKey = `email:${email.trim().toLowerCase()}`;
   const keys = ip ? [emailKey, `ip:${ip}`] : [emailKey];
 
-  if ((await recentFailures(db, keys)) >= MAX_FAILURES) return { ok: false, reason: "locked" };
+  if (await signInLocked(db, emailKey, ip)) return { ok: false, reason: "locked" };
 
   const found = await findActiveStaffByEmail(db, email);
   const ownPassword = await verifyPassword(password, found?.passwordHash ?? DUMMY_HASH);
