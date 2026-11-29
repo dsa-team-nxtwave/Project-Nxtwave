@@ -9,6 +9,7 @@ Date : 28 Nov 2026
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/common/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/common/ui/popover";
@@ -38,9 +39,23 @@ import type { MonthDay, Period, PeriodKind, Placement, Profile, ProfileStudent, 
  * (extra header fields, remark editing, the internship card). Every number comes from the service.
  */
 
-function Card({ title, description, action, children, className }: { title: string; description?: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
+function Card({
+  id,
+  title,
+  description,
+  action,
+  children,
+  className,
+}: {
+  id?: string;
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
-    <section aria-label={title} className={cn("flex flex-col gap-3 rounded-xl border border-border bg-card p-4", className)}>
+    <section id={id} aria-label={title} className={cn("flex scroll-mt-4 flex-col gap-3 rounded-xl border border-border bg-card p-4", className)}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="text-[15px] font-bold">{title}</h2>
@@ -72,30 +87,60 @@ export function StudentProfile({
   const ym = month || p.months.at(-1)?.month || p.today.slice(0, 7);
   const history = useQuery({ queryKey: ["attendance", "student-month", p.student.niat_id, ym], queryFn: () => fetchMonth(ym) });
   const s = p.student;
+  const at = p.months.findIndex((m) => m.month === ym);
+  const prev = at > 0 ? p.months[at - 1].month : "";
+  const next = at >= 0 && at < p.months.length - 1 ? p.months[at + 1].month : "";
+  // Picking a month in Monthly summary: below the large layout the calendar sits under the table,
+  // so bring it into view instead of changing it off-screen.
+  const pickMonth = (m: string) => {
+    setMonth(m);
+    if (window.matchMedia("(min-width: 1024px)").matches) return;
+    const cal = document.getElementById("att-month-cal");
+    if (cal && cal.getBoundingClientRect().top > window.innerHeight * 0.5) {
+      cal.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }
+  };
 
   return (
     <div className="flex flex-col gap-4">
       <section aria-label="Student" className="flex flex-col gap-6 rounded-xl border border-border bg-card p-5 md:flex-row md:items-center md:justify-between">
-        <div className="flex flex-col gap-1">
+        <div className="flex min-w-0 flex-col gap-1 md:flex-1">
           <h2 className="text-xl font-semibold">{s.name}</h2>
           <p className="font-mono text-[13px] text-muted-foreground">{s.niat_id}</p>
-          <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-[13px] sm:grid-cols-4">
+          <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-[13px] sm:grid-cols-3 lg:grid-cols-5">
             <Field label="Degree" value={s.degree} />
             <Field label="Section" value={s.section} />
             <Field label="Hall" value={s.hall_no || "–"} />
             <Field label="POC" value={s.poc || "Not assigned"} />
             <Field label="Success coach" value={s.coach || "Not assigned"} />
-            {extraFields.map((f) => (
-              <Field key={f.label} label={f.label} value={f.value} />
-            ))}
           </dl>
+          {/* Fields the student never sees, kept apart from the ones they do. */}
+          {extraFields.length ? (
+            <div className="mt-3 border-t border-border pt-2.5">
+              <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">Admin only</p>
+              <dl className="mt-1 grid grid-cols-2 gap-x-6 gap-y-1.5 text-[13px] sm:grid-cols-3 lg:grid-cols-5">
+                {extraFields.map((f) => (
+                  <Field key={f.label} label={f.label} value={f.value} />
+                ))}
+              </dl>
+            </div>
+          ) : null}
           <p className="mt-2 text-xs text-muted-foreground">
             {p.term ? <TermRange term={p.term} /> : "No current term"} · data up to {fmtDay(p.term && p.term.end < p.today ? p.term.end : p.today)}
           </p>
         </div>
         <div className="flex flex-col items-start gap-1 md:items-end">
           <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Attendance</span>
-          <span className="text-5xl font-semibold text-primary tabular">{pctText(p.summary.pct)}</span>
+          {/* Coloured by the placement target: red below it, green at or above it. TargetLine says the same in words. */}
+          <span
+            className={cn(
+              "text-5xl font-semibold tabular",
+              p.placement.pct === null ? "text-muted-foreground" : p.placement.below ? "text-red-700 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400",
+            )}
+          >
+            {pctText(p.summary.pct)}
+          </span>
+          <TargetBar pct={p.summary.pct} placement={p.placement} />
           <TargetLine placement={p.placement} />
         </div>
       </section>
@@ -127,9 +172,18 @@ export function StudentProfile({
               </thead>
               <tbody>
                 {p.months.map((m) => (
-                  <tr key={m.month} onClick={() => setMonth(m.month)} className={cn("cursor-pointer border-t border-border", m.month === ym ? "bg-accent font-semibold" : "hover:bg-muted")}>
+                  <tr key={m.month} onClick={() => pickMonth(m.month)} className={cn("cursor-pointer border-t border-border", m.month === ym ? "bg-accent font-semibold" : "hover:bg-muted")}>
                     <td className="py-2">
-                      <button type="button" className="text-left hover:underline" aria-pressed={m.month === ym} onClick={() => setMonth(m.month)}>
+                      <button
+                        type="button"
+                        className="text-left hover:underline"
+                        aria-pressed={m.month === ym}
+                        onClick={(e) => {
+                          // The row's own click handles it; stop it running twice.
+                          e.stopPropagation();
+                          pickMonth(m.month);
+                        }}
+                      >
                         {fmtMonth(m.month)}
                       </button>
                     </td>
@@ -154,18 +208,27 @@ export function StudentProfile({
         </Card>
 
         <Card
+          id="att-month-cal"
           title="Attendance calendar"
           description={fmtMonth(ym)}
           className="lg:col-span-3"
           action={
             p.months.length > 0 ? (
-              <select value={ym} onChange={(e) => setMonth(e.target.value)} className={selectClass} aria-label="Month">
-                {p.months.map((m) => (
-                  <option key={m.month} value={m.month}>
-                    {fmtMonth(m.month)}
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center gap-1">
+                <Button type="button" variant="outline" size="icon" className="size-9" aria-label={prev ? `Previous month, ${fmtMonth(prev)}` : "Previous month"} disabled={!prev} onClick={() => setMonth(prev)}>
+                  <ChevronLeft />
+                </Button>
+                <select value={ym} onChange={(e) => setMonth(e.target.value)} className={selectClass} aria-label="Month">
+                  {p.months.map((m) => (
+                    <option key={m.month} value={m.month}>
+                      {fmtMonth(m.month)}
+                    </option>
+                  ))}
+                </select>
+                <Button type="button" variant="outline" size="icon" className="size-9" aria-label={next ? `Next month, ${fmtMonth(next)}` : "Next month"} disabled={!next} onClick={() => setMonth(next)}>
+                  <ChevronRight />
+                </Button>
+              </div>
             ) : null
           }
         >
@@ -442,6 +505,8 @@ export function PeriodList({ periods, actions }: { periods: Period[]; actions?: 
 /** The term against the 95% placement threshold, then each month with its remark. */
 function PlacementCautions({ p, onSaveRemark }: { p: Profile; onSaveRemark?: (ym: string, remark: string) => Promise<unknown> }) {
   const pl = p.placement;
+  const monthsBelow = pl.months.filter((m) => m.below).length;
+  const monthsText = `${monthsBelow} ${monthsBelow === 1 ? "month is" : "months are"} below ${pl.threshold}%`;
   return (
     <Card title="Placement cautions" description={`Placements need at least ${pl.threshold}% attendance, for the term and in every month.`}>
       {pl.pct === null ? (
@@ -449,11 +514,17 @@ function PlacementCautions({ p, onSaveRemark }: { p: Profile; onSaveRemark?: (ym
       ) : pl.below ? (
         <p className={NOTICE.error}>
           <b>Caution:</b> attendance is below {pl.threshold}%. Placement eligibility will be affected if attendance stays below {pl.threshold}%.
+          {monthsBelow ? ` ${monthsText}.` : ""}
+        </p>
+      ) : monthsBelow ? (
+        // The term is fine, but the rule covers every month too: say which part isn't.
+        <p className={NOTICE.warning}>
+          The term meets the {pl.threshold}% placement requirement, but {monthsText}.
         </p>
       ) : (
         <p className={NOTICE.success}>Attendance meets the {pl.threshold}% placement requirement.</p>
       )}
-      <ul className="divide-y divide-border rounded-lg border border-border">
+      <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border">
         {pl.months.map((m) => (
           <MonthCaution key={m.month} m={m} threshold={pl.threshold} remark={p.remarks[m.month] ?? ""} onSave={onSaveRemark} />
         ))}
@@ -477,7 +548,7 @@ function MonthCaution({ m, threshold, remark, onSave }: { m: Placement["months"]
   });
   const unchanged = text.trim() === remark;
   return (
-    <li className="flex flex-col gap-1.5 px-3 py-2 text-[13px]">
+    <li className={cn("flex flex-col gap-1.5 border-l-[3px] px-3 py-2 text-[13px]", m.below ? "border-l-red-500" : "border-l-transparent")}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="w-32 font-semibold">{fmtMonth(m.month)}</span>
         {/* Neutral here: the text after it carries the placement signal (the 60/75 band colours belong to Monthly summary). */}
@@ -574,6 +645,17 @@ function TargetLine({ placement: pl }: { placement: Placement }) {
     <span className="text-xs text-muted-foreground">
       <span className="font-semibold text-foreground tabular">{gap}%</span> more needed to reach {pl.threshold}%
     </span>
+  );
+}
+
+/** A bar under the big %: how full the term is against 100%, with a tick at the placement target. */
+function TargetBar({ pct, placement: pl }: { pct: number | null; placement: Placement }) {
+  if (pct === null || pl.pct === null) return null;
+  return (
+    <div aria-hidden="true" className="relative my-1 h-2 w-48 rounded-full bg-muted">
+      <div className={cn("h-full rounded-full", pl.below ? "bg-red-500" : "bg-emerald-500")} style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+      <span className="absolute -top-1 h-4 w-0.5 rounded-full bg-foreground/70" style={{ left: `calc(${Math.min(100, pl.threshold)}% - 1px)` }} />
+    </div>
   );
 }
 
