@@ -151,7 +151,9 @@ export async function createInteraction(raw: unknown, user: SessionUser): Promis
     }
     return { ok: false, error: "Some fields need attention.", fieldErrors };
   }
-  const input: InteractionInput = parsed.data;
+  // A new interaction is always logged on today's date (IST): the form shows it read-only, and a stale
+  // draft, pasted sheet row or crafted request can't set another day. Corrections go through Edit.
+  const input: InteractionInput = { ...parsed.data, date: todayIst() };
   if (authMode() === "database") return dbCreateInteraction(input, user);
   const student = ROSTER.find((s) => s.niatId === input.niatId);
   if (!student) return { ok: false, error: "That student isn't in the roster." };

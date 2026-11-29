@@ -16,6 +16,7 @@ import { todayIst } from "@/common/lib/dates";
 import type { SearchParamsRecord } from "@/common/lib/url";
 import { questionBank as loadQuestionBank } from "@nxtone/interactions-ui/curriculum/data";
 import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
+import { listBlocks } from "@nxtone/interactions-ui/curriculum/blocks";
 import { InteractionForm, type FormStudent } from "@nxtone/interactions-ui/components/interaction-form";
 import { StudentLookup } from "@nxtone/interactions-ui/components/student-lookup";
 import { listInteractions } from "@nxtone/interactions-ui/data";
@@ -90,7 +91,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     );
   }
 
-  const [questionBank, structure] = await Promise.all([loadQuestionBank(), getStructure()]);
+  const [questionBank, structure, blocks] = await Promise.all([loadQuestionBank(), getStructure(), listBlocks()]);
   const isMine = canLogFor(user, student);
   const instructors = isMine ? [...new Set((await getRoster()).map((s) => s.instructor).filter((name) => name !== "Unassigned"))].sort() : [user.name];
   // The latest weekly test and every interaction, for the snapshot above the form (any student).
@@ -126,6 +127,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
           initialStudent={student.niatId}
           today={today}
           questionBank={questionBank}
+          blocks={blocks}
           structure={structure}
           fixedTakenBy={isMine ? undefined : user.name}
           // Starts as the person logging when they're an instructor, otherwise the student's instructor; changeable.

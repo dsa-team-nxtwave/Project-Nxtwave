@@ -12,7 +12,8 @@ import { DEMO_QUESTION_BANK } from "@nxtone/interactions-ui/lib/demo-question-ba
  * Sample roadmap question bank until the Curriculum admin (UI-7, logs.questions) exists.
  * Keyed by "Level N|Topic" or "Level N|Topic|Subtopic"; step codes follow the curriculum.
  */
-export type BankQuestion = { title: string; step: string; source: string; url?: string };
+/** `blockId`: the interaction-sheet block (its rules) the question is in, when it's in one. */
+export type BankQuestion = { title: string; step: string; source: string; url?: string; blockId?: string };
 
 export const SAMPLE_BANK: Record<string, BankQuestion[]> = {
   "Level 1|Arrays|Prefix & Suffix sum": [

@@ -20,6 +20,7 @@ import { QuestionTitle } from "@nxtone/interactions-ui/curriculum/components/que
 import { liveTopics, reachedSteps, subtopicNames, topicNames, type Structure } from "@nxtone/interactions-ui/curriculum/lib/structure";
 import { clearInteractionDraft, interactionDraftKey, loadInteractionDraft, saveInteractionDraft } from "@nxtone/interactions-ui/lib/draft";
 import { blockKeyboardSubmit } from "@nxtone/interactions-ui/lib/forms";
+import type { Block } from "@nxtone/interactions-ui/curriculum/blocks";
 import { questionsFor, type BankQuestion, type CoveredItem } from "@nxtone/interactions-ui/lib/question-bank";
 import { parseSheetRow } from "@nxtone/interactions-ui/lib/sheet-row-parser";
 import { interactionInput, STATUSES, STATUS_LABEL, type InteractionStatus } from "@nxtone/interactions-ui/lib/types";
@@ -131,6 +132,68 @@ function Chip({ on, onClick, children, tone = "dark" }: { on: boolean; onClick: 
 }
 
 const stepKey = (item: string, code: string) => `${item}|${code}`;
+
+/**
+ * A block's rules from the interaction sheet (Question Bank), above its questions in an open step:
+ * how many to ask, hints, revisit, time, and what we expect. Click the heading to hide or show them.
+ */
+function StepRules({ block: b }: { block: Block }) {
+  const [shown, setShown] = useState(true);
+  const facts = (
+    [
+      ["How many to ask", b.ask],
+      ["Hints", b.hints],
+      ["If the student can't answer", b.revisit],
+      ["Time", b.minutes],
+    ] as const
+  ).filter(([, v]) => v.trim());
+  if (!facts.length && !b.expectation.trim() && !b.poolNote.trim()) return null;
+  return (
+    <div className="mx-3.5 my-2 rounded-lg border border-border bg-surface-subtle">
+      <button
+        type="button"
+        aria-expanded={shown}
+        onClick={() => setShown(!shown)}
+        className="flex min-h-9 w-full items-center gap-2 px-3 text-left text-xs font-semibold text-muted-foreground hover:text-foreground"
+      >
+        <ChevronDown aria-hidden="true" className={cn("size-3.5 shrink-0 transition-transform", !shown && "-rotate-90")} />
+        Rules{b.ratingStep ? ` · ${b.ratingStep}` : ""}
+      </button>
+      {shown ? (
+        <div className="flex flex-col gap-2 px-3 pb-3">
+          {b.poolNote ? <p className="text-[13px] whitespace-pre-line text-sidebar-foreground">{b.poolNote}</p> : null}
+          {facts.length ? (
+            <dl className="grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-2">
+              {facts.map(([name, value]) => (
+                <div key={name} className="bg-card px-3 py-2">
+                  <dt className="text-[11px] font-semibold text-muted-foreground">{name}</dt>
+                  <dd className="mt-0.5 text-[13px] font-semibold whitespace-pre-line">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+          {b.expectation ? (
+            <div className="rounded-md border-l-4 border-l-primary bg-primary/5 px-3 py-2">
+              <div className="text-[11px] font-semibold text-muted-foreground">What we expect & when to stop</div>
+              <p className="mt-0.5 text-[13px] leading-relaxed whitespace-pre-line">{b.expectation}</p>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Splits a step's questions into runs by block (sheet order), so each run shows under its rules. */
+function byBlock<Q extends { blockId?: string }>(questions: Q[]): { blockId: string | undefined; questions: Q[] }[] {
+  const runs: { blockId: string | undefined; questions: Q[] }[] = [];
+  for (const q of questions) {
+    const run = runs.find((r) => r.blockId === q.blockId);
+    if (run) run.questions.push(q);
+    else runs.push({ blockId: q.blockId, questions: [q] });
+  }
+  return runs;
+}
 /** A question name or link outside the roadmap (the service takes up to 300 characters). */
 const OFF_ROADMAP_MAX = 300;
 
@@ -153,11 +216,14 @@ function StepGroups({
   heading = title,
   questions,
   steps,
+  blocks,
   picked,
   open,
   onToggleOpen,
   onTogglePick,
 }: {
+  /** Interaction-sheet blocks by id: their rules show above their questions. */
+  blocks: Map<string, Block>;
   /** The subtopic or topic name; keys the open step rows. */
   title: string;
   /** Shown above the rows; defaults to the title. */
@@ -242,8 +308,12 @@ function StepGroups({
                 </span>
               </button>
               {isOpen ? (
-                <ul className="flex flex-col py-1.5">
-                  {g.questions.map((q) => {
+                <div className="flex flex-col py-1.5">
+                {byBlock(g.questions).map((run) => (
+                <div key={run.blockId ?? "loose"}>
+                {run.blockId && blocks.get(run.blockId) ? <StepRules block={blocks.get(run.blockId)!} /> : null}
+                <ul className="flex flex-col">
+                  {run.questions.map((q) => {
                     const on = picked.includes(q.title);
                     return (
                       <li key={q.title}>
@@ -264,6 +334,9 @@ function StepGroups({
                     );
                   })}
                 </ul>
+                </div>
+                ))}
+                </div>
               ) : null}
             </li>
           );
@@ -281,10 +354,13 @@ export function InteractionForm({
   initialStudent,
   today,
   questionBank,
+  blocks = [],
   structure,
   fixedTakenBy,
   defaultTakenBy,
 }: {
+  /** Interaction-sheet blocks (Question Bank): each step shows its rules above its questions. */
+  blocks?: Block[];
   /**
    * Logging for another instructor's student (the Log interaction page): "Taken by" is always the
    * person logging, the student is the one they looked up, and the context from other modules
@@ -330,7 +406,7 @@ export function InteractionForm({
     if (!draftKey || loadedKey.current === draftKey) return;
     loadedKey.current = draftKey;
     const draft = loadInteractionDraft<Fields>(draftKey);
-    setF(draft ? { ...blankFields(student, today, takenByStart), ...draft.fields, ...(fixedTakenBy ? { takenBy: fixedTakenBy } : {}) } : blankFields(student, today, takenByStart));
+    setF(draft ? { ...blankFields(student, today, takenByStart), ...draft.fields, date: today, ...(fixedTakenBy ? { takenBy: fixedTakenBy } : {}) } : blankFields(student, today, takenByStart));
     setDraftNotice(draft ? new Date(draft.savedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : null);
     setErrors({});
   }, [draftKey, student, today, takenByStart, fixedTakenBy]);
@@ -359,6 +435,7 @@ export function InteractionForm({
   const missingSubs = topicsWithSubs.filter((t) => !subsOf(t).some((s) => f.subtopics.includes(s)));
   const stepOptions = reachedSteps(structure, f.level);
   const bank = questionsFor(level, covered, questionBank);
+  const blockById = new Map(blocks.map((b) => [b.id, b]));
   // Step reached isn't asked any more (2026-11-19): it is the highest step among the questions ticked for each
   // subtopic (or topic without subtopics). Items with nothing ticked get no step. Level 0 has no steps.
   const stepRankOf = (code: string) => stepOptions.findIndex((s) => s.code === code);
@@ -399,7 +476,7 @@ export function InteractionForm({
     const v = result.values;
     setF((prev) => ({
       ...prev,
-      date: v.date ?? prev.date,
+      date: today,
       takenBy: !fixedTakenBy && v.takenByName && instructors.includes(v.takenByName) ? v.takenByName : prev.takenBy,
       // One topic per interaction: a sheet row naming several keeps the first (warned below).
       topics: v.topics?.length ? [v.topics[0]] : prev.topics,
@@ -430,7 +507,7 @@ export function InteractionForm({
     }
     const payload = {
       niatId,
-      date: f.date,
+      date: today,
       takenBy: f.takenBy,
       level: f.level,
       topics: f.topics,
@@ -516,11 +593,14 @@ export function InteractionForm({
           <FieldError id="err-student" message={errors.niatId} />
         </label>
         )}
-        <label className={cn(label, "flex-[1_1_150px]")}>
+        {/* Always today: plain text, not a field (the server saves today's date too). */}
+        <div className={cn(label, "flex-[1_1_150px]")}>
           <span>Date<Req /></span>
-          <input type="date" required value={f.date} max={today} onChange={(e) => set("date", e.target.value)} aria-invalid={!!errors.date} aria-describedby="err-date" className={input} />
+          <span title="Interactions are logged on today's date" className="flex h-11 items-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold">
+            {new Date(`${today}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })} (today)
+          </span>
           <FieldError id="err-date" message={errors.date} />
-        </label>
+        </div>
         {fixedTakenBy ? (
           <div className={cn(label, "flex-[1_1_170px]")}>
             <span>Taken by<Req /></span>
@@ -673,6 +753,7 @@ export function InteractionForm({
                     heading={whereOf(c)}
                     questions={bank.filter((q) => q.where === whereOf(c))}
                     steps={stepOptions}
+                    blocks={blockById}
                     picked={f.picked}
                     open={openSteps}
                     onToggleOpen={(keys, on) => setOpenSteps((prev) => toggleKeys(prev, keys, on))}
