@@ -12,7 +12,9 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/common/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/common/ui/popover";
+import { Skeleton } from "@/common/ui/skeleton";
 import { cn } from "@/common/lib/utils";
+import { InlineError } from "@nxtone/attendance-ui/components/states";
 import { DateRangeCard } from "@nxtone/attendance-ui/components/students/date-range";
 import {
   CATEGORY_INFO,
@@ -23,8 +25,9 @@ import {
   NOTICE,
   PctBadge,
   pctText,
-  PERIOD_STATE_LABEL,
   PeriodDates,
+  PeriodKindBadge,
+  PeriodStatePill,
   selectClass,
   TermRange,
 } from "@nxtone/attendance-ui/components/students/ui";
@@ -97,19 +100,18 @@ export function StudentProfile({
         </div>
       </section>
 
-      <PlacementCautions p={p} onSaveRemark={onSaveRemark} />
-
-      {periodsCard ?? <PeriodsCard periods={p.periods} />}
-
+      {/* The three tiles break down the % just above them. */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Tile label="Working days so far" value={p.summary.marked_days} note="present + absent" />
         <Tile label="Days present" value={p.summary.days_attended} tone="text-emerald-700 dark:text-emerald-400" />
         <Tile label="Days absent" value={p.summary.days_absent} tone="text-red-700 dark:text-red-400" />
       </div>
 
-      <DateRangeCard niatId={s.niat_id} today={p.today} term={p.term} fetchRange={fetchRange} />
+      <PlacementCautions p={p} onSaveRemark={onSaveRemark} />
 
-      <div className="grid gap-4 lg:grid-cols-5">
+      {periodsCard ?? <PeriodsCard periods={p.periods} />}
+
+      <div className="grid gap-4 lg:grid-cols-5 lg:items-start">
         <Card title="Monthly summary" description="Select a month to see its calendar." className="lg:col-span-2">
           <div className="overflow-x-auto">
             <table className="w-full text-[13px]">
@@ -171,12 +173,14 @@ export function StudentProfile({
           <CategoryLegend days={history.data?.days ?? []} />
           <p className="text-xs text-muted-foreground">Hover over or tap a date to see what was on that day.</p>
           {history.error ? (
-            <p className={NOTICE.error}>Couldn&apos;t load this month: {history.error.message}</p>
+            <InlineError message={`Couldn't load this month: ${history.error.message}`} onRetry={() => void history.refetch()} />
           ) : (
             <MonthCalendar days={history.data?.days ?? []} today={history.data?.today ?? p.today} degree={s.degree} periods={p.periods} />
           )}
         </Card>
       </div>
+
+      <DateRangeCard niatId={s.niat_id} today={p.today} term={p.term} fetchRange={fetchRange} placementThreshold={p.placement.threshold} />
     </div>
   );
 }
@@ -208,14 +212,33 @@ function nonCountedText(d: MonthDay) {
   if (d.excluded === "before_join") return "Before joining";
   if (d.excluded === "after_drop") return "After dropping";
   if (d.excluded === "outside_term") return "Outside semester";
+  // A future class day just shows its date; the aria-label calls it "upcoming".
+  if (d.excluded === "future") return "";
   return "Not counted";
 }
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+/** The month grid's shape while a month loads, so the card keeps its height. */
+function MonthCalendarSkeleton() {
+  return (
+    <div aria-busy="true" className="grid grid-cols-7 gap-1 text-center text-xs">
+      <span className="sr-only">Loading this month…</span>
+      {WEEKDAYS.map((w) => (
+        <div key={w} aria-hidden="true" className="pb-1 font-semibold text-muted-foreground">
+          {w}
+        </div>
+      ))}
+      {Array.from({ length: 35 }, (_, i) => (
+        <Skeleton key={i} className="min-h-14 rounded-md" />
+      ))}
+    </div>
+  );
+}
+
 /** One month as a Monday-first grid. Hovering or tapping a date shows its details. */
 function MonthCalendar({ days, today, degree, periods }: { days: MonthDay[]; today: string; degree: string; periods: Period[] }) {
-  if (days.length === 0) return <p className="text-[13px] text-muted-foreground">Loading…</p>;
+  if (days.length === 0) return <MonthCalendarSkeleton />;
   const lead = (days[0].weekday + 6) % 7;
   return (
     <div className="grid grid-cols-7 gap-1 text-center text-xs">
@@ -232,8 +255,11 @@ function MonthCalendar({ days, today, degree, periods }: { days: MonthDay[]; tod
         const mark = d.counted && !future ? d.status : null;
         const note = d.counted ? "" : nonCountedText(d);
         const cat = d.category ? CATEGORY_INFO[d.category] : null;
+        // A past class day that counts but has no mark yet: "–" in the cell, "Not marked" (as on Mark hall) for screen readers.
+        const unmarked = d.counted && !future && !d.status;
         // A category colours the day when its mark counts (or will, for a planned internship day).
         const catTone = cat && (mark || (future && d.counted));
+        const state = mark ? (mark === "P" ? "Present" : "Absent") : unmarked ? "Not marked" : note || (future ? "upcoming" : "");
         return (
           <Popover key={d.date}>
             <PopoverTrigger
@@ -243,11 +269,13 @@ function MonthCalendar({ days, today, degree, periods }: { days: MonthDay[]; tod
               render={
                 <button
                   type="button"
-                  aria-label={`${fmtDay(d.date)}${cat ? `, ${cat.label}` : ""}${mark ? `, ${mark === "P" ? "Present" : "Absent"}` : note ? `, ${note}` : ""}. Show details`}
+                  aria-label={`${fmtDay(d.date)}${cat ? `, ${cat.label}` : ""}${state ? `, ${state}` : ""}. Show details`}
                   className={cn(
                     "flex min-h-14 w-full cursor-pointer flex-col items-center justify-start gap-0.5 rounded-md p-1 ring-1 ring-inset hover:ring-primary/50 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none data-[popup-open]:ring-2 data-[popup-open]:ring-primary",
                     catTone ? cat.cls : mark ? MARK_CHIP[mark] : d.counted ? "bg-card ring-border" : "bg-muted/60 text-muted-foreground ring-transparent",
-                    future && "opacity-50",
+                    // Future days: a dashed outline instead of fading the text; planned category days are only slightly lighter.
+                    future && "border border-dashed border-input ring-transparent",
+                    future && catTone && "opacity-80",
                     d.date === today && "outline-2 outline-primary",
                   )}
                 />
@@ -255,7 +283,17 @@ function MonthCalendar({ days, today, degree, periods }: { days: MonthDay[]; tod
             >
               <span className="font-semibold tabular">{Number(d.date.slice(8))}</span>
               {mark ? <span className="text-sm font-bold">{mark}</span> : null}
-              {cat ? <span className="line-clamp-2 text-[10px] leading-tight font-semibold">{cat.short}</span> : null}
+              {unmarked ? (
+                <span className="text-sm text-muted-foreground" aria-hidden="true">
+                  –
+                </span>
+              ) : null}
+              {cat ? (
+                <span className="line-clamp-2 text-[10px] leading-tight font-semibold break-words">
+                  <span className="sm:hidden">{cat.abbr}</span>
+                  <span className="hidden sm:inline">{cat.short}</span>
+                </span>
+              ) : null}
               {note && !cat ? <span className="line-clamp-2 text-[10px] leading-tight">{note}</span> : null}
             </PopoverTrigger>
             <PopoverContent side="top" className="flex max-h-[min(70vh,30rem)] w-[min(20rem,calc(100vw-1rem))] flex-col gap-3 overflow-y-auto">
@@ -387,8 +425,8 @@ export function PeriodList({ periods, actions }: { periods: Period[]; actions?: 
         <li key={p.id} className={cn("flex flex-col gap-1 rounded-lg border border-border p-2.5 sm:flex-row sm:items-center sm:justify-between", p.state === "cancelled" && "opacity-60")}>
           <div className="flex flex-col gap-0.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className={cn("inline-flex rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset", CATEGORY_INFO[p.kind].cls)}>{CATEGORY_INFO[p.kind].short}</span>
-              <span className="text-xs font-semibold">{PERIOD_STATE_LABEL[p.state]}</span>
+              <PeriodKindBadge kind={p.kind} />
+              <PeriodStatePill state={p.state} />
             </div>
             <span className="text-xs text-muted-foreground">
               <PeriodDates p={p} />
@@ -428,12 +466,22 @@ function PlacementCautions({ p, onSaveRemark }: { p: Profile; onSaveRemark?: (ym
 function MonthCaution({ m, threshold, remark, onSave }: { m: Placement["months"][number]; threshold: number; remark: string; onSave?: (ym: string, remark: string) => Promise<unknown> }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(remark);
-  const save = useMutation({ mutationFn: () => onSave!(m.month, text.trim()), onSuccess: () => setEditing(false) });
+  // "Remark saved" / "Remark removed" after a save, until the next edit.
+  const [done, setDone] = useState("");
+  const save = useMutation({
+    mutationFn: () => onSave!(m.month, text.trim()),
+    onSuccess: () => {
+      setDone(text.trim() ? "Remark saved" : "Remark removed");
+      setEditing(false);
+    },
+  });
+  const unchanged = text.trim() === remark;
   return (
     <li className="flex flex-col gap-1.5 px-3 py-2 text-[13px]">
       <div className="flex flex-wrap items-center gap-2">
         <span className="w-32 font-semibold">{fmtMonth(m.month)}</span>
-        <PctBadge pct={m.pct} band={m.pct === null ? "none" : m.below ? "below_60" : "75_plus"} />
+        {/* Neutral here: the text after it carries the placement signal (the 60/75 band colours belong to Monthly summary). */}
+        {m.pct === null ? <span className="w-14 text-right text-muted-foreground">–</span> : <span className="w-14 text-right font-semibold tabular">{m.pct.toFixed(1)}%</span>}
         {m.pct === null ? (
           <span className="text-xs text-muted-foreground">No marks</span>
         ) : m.below ? (
@@ -441,14 +489,20 @@ function MonthCaution({ m, threshold, remark, onSave }: { m: Placement["months"]
         ) : (
           <span className="text-xs text-emerald-700 dark:text-emerald-400">OK</span>
         )}
+        {onSave ? (
+          <span role="status" className="text-xs text-muted-foreground">
+            {done}
+          </span>
+        ) : null}
         {onSave && !editing ? (
           <Button
             type="button"
             size="sm"
             variant="outline"
-            className="ml-auto"
+            className="ml-auto max-sm:h-9 max-sm:px-3"
             onClick={() => {
               setText(remark);
+              setDone("");
               setEditing(true);
             }}
           >
@@ -474,13 +528,19 @@ function MonthCaution({ m, threshold, remark, onSave }: { m: Placement["months"]
             value={text}
             maxLength={500}
             onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setEditing(false);
+              }
+            }}
             placeholder={`Remark for ${fmtMonth(m.month)}, e.g. medical leave approved`}
             aria-label={`Remark for ${fmtMonth(m.month)}`}
             autoFocus
           />
           <div className="flex gap-2">
-            <Button type="submit" disabled={save.isPending}>
-              {save.isPending ? "Saving…" : text.trim() ? "Save" : "Remove"}
+            <Button type="submit" disabled={save.isPending || unchanged}>
+              {save.isPending ? "Saving…" : remark && !text.trim() ? "Remove remark" : "Save remark"}
             </Button>
             <Button type="button" variant="outline" onClick={() => setEditing(false)}>
               Cancel

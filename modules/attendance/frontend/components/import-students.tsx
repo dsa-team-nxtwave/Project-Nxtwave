@@ -9,14 +9,38 @@ Date : 19 Nov 2026
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AlertCircle, CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { SectionCard } from "@/common/components/section-card";
 import { Button } from "@/common/ui/button";
 import { attendanceApi } from "@nxtone/attendance-ui/api";
-import type { ImportResult } from "@nxtone/attendance-ui/types";
+import type { ImportResult, ImportRow } from "@nxtone/attendance-ui/types";
 import { AttendancePreview, ConfirmRow, attendanceHasErrors, periodsSaved, type ValueMap } from "./import-attendance";
-import { ACTION, Badge, Count, FilePicker, Notice, RowNotes, SampleLink, tableWrap, td, th, theadRow } from "./import-ui";
+import {
+  ACTION,
+  Badge,
+  Code,
+  Count,
+  FilePicker,
+  FormatRules,
+  Notice,
+  RecheckStatus,
+  RowFilter,
+  RowNotes,
+  SampleLink,
+  previewTableWrap,
+  rechecking,
+  stickyHead,
+  td,
+  th,
+  theadRow,
+  useRowFilter,
+  type RowGroup,
+} from "./import-ui";
+
+const rowGroup = (r: ImportRow): RowGroup => (r.action === "error" ? "error" : r.action === "unchanged" ? "same" : "change");
+const NO_ROWS: ImportRow[] = [];
 
 /**
  * Upload a students sheet, preview row-level results, then confirm to save (ported from the
@@ -70,6 +94,7 @@ export function ImportStudents() {
 
   const s = preview?.summary;
   const att = preview?.attendance;
+  const rows = useRowFilter(preview?.rows ?? NO_ROWS, rowGroup);
   const studentsToSave = s ? s.new + s.updated : 0;
   const marksToSave = att?.summary.records_to_update ?? 0;
   const periodsToSave = att?.summary.periods_to_save ?? 0;
@@ -90,15 +115,33 @@ export function ImportStudents() {
   return (
     <SectionCard
       title="Import students"
-      description={
-        <>
-          Upload the attendance sheet (.xlsx or .csv) with columns NIAT ID, Student Name, Degree, Section, Hall No., Level, then one column per date (19-Aug-2026). Date cells: Present,
-          Absent, P, A, 1 or 0; blank changes nothing. Students and their marks are previewed and saved in one step. Existing students are matched by NIAT ID; blank Hall No. or Level cells
-          keep the saved values. <SampleLink kind="students" />
-        </>
-      }
+      description="Students and their marks are previewed and saved in one step. Existing students are matched by NIAT ID."
+      action={<SampleLink kind="students" />}
       bodyClassName="flex flex-col gap-3"
     >
+      <FormatRules
+        rows={[
+          {
+            term: "Columns",
+            detail: (
+              <>
+                Upload the attendance sheet (.xlsx or .csv) with columns <Code>NIAT ID</Code>, <Code>Student Name</Code>, <Code>Degree</Code>, <Code>Section</Code>, <Code>Hall No.</Code>,{" "}
+                <Code>Level</Code>, then one column per date.
+              </>
+            ),
+          },
+          { term: "Date headers", detail: <Code>19-Aug-2026</Code> },
+          {
+            term: "Values",
+            detail: (
+              <>
+                Date cells: <Code>Present</Code>, <Code>Absent</Code>, <Code>P</Code>, <Code>A</Code>, <Code>1</Code> or <Code>0</Code>; blank changes nothing.
+              </>
+            ),
+          },
+          { term: "Rules", detail: "Blank Hall No. or Level cells keep the saved values." },
+        ]}
+      />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <FilePicker
           inputRef={inputRef}
@@ -115,7 +158,12 @@ export function ImportStudents() {
           }}
         />
         <div className="flex gap-2">
-          <Button variant="outline" className="h-10 px-4" disabled={!file || check.isPending} onClick={() => file && check.mutate({ file, columnDates, valueMap })}>
+          <Button
+            variant={file && !preview ? "default" : "outline"}
+            className="h-10 px-4"
+            disabled={!file || check.isPending}
+            onClick={() => file && check.mutate({ file, columnDates, valueMap })}
+          >
             {check.isPending ? "Checking…" : "Check file"}
           </Button>
           {file || preview ? (
@@ -126,75 +174,99 @@ export function ImportStudents() {
         </div>
       </div>
 
-      {done ? <Notice tone="green">{done}</Notice> : null}
-      {error ? <Notice tone="red">{error.message}</Notice> : null}
+      {/* Always mounted, so the success message is announced when it appears. */}
+      <div role="status" aria-live="polite" className="empty:-mt-3">
+        {done ? (
+          <Notice tone="green" icon={CheckCircle2}>
+            {done}
+          </Notice>
+        ) : null}
+      </div>
+      {error ? (
+        <Notice tone="red" role="alert" icon={AlertCircle}>
+          {error.message}
+        </Notice>
+      ) : null}
 
       {preview && s ? (
         <>
-          <div className="flex flex-wrap gap-2">
-            <Count label="Rows" n={s.total} tone="neutral" />
-            <Count label="New" n={s.new} tone="green" />
-            <Count label="Update" n={s.updated} tone="blue" />
-            <Count label="Unchanged" n={s.unchanged} tone="neutral" />
-            <Count label="Errors" n={s.errors} tone="red" />
-            {s.warnings > 0 ? <Count label="Warnings" n={s.warnings} tone="amber" /> : null}
-            {orderOnly > 0 ? <Count label="Row order" n={orderOnly} tone="sky" /> : null}
-          </div>
-
-          <div className={tableWrap}>
-            <table className="w-full min-w-[640px] text-sm">
-              <thead>
-                <tr className={theadRow}>
-                  <th className={th}>Row</th>
-                  <th className={th}>NIAT ID</th>
-                  <th className={th}>Name</th>
-                  <th className={th}>Degree / Section</th>
-                  <th className={th}>Result</th>
-                  <th className={th}>Details</th>
-                </tr>
-              </thead>
-              <tbody>
-                {preview.rows.map((r) => (
-                  <tr key={r.row} className={`border-t border-border align-top ${r.action === "error" ? "bg-red-50/40 dark:bg-red-950/20" : ""}`}>
-                    <td className={`${td} text-muted-foreground tabular`}>{r.row}</td>
-                    <td className={`${td} font-mono text-xs`}>{r.niat_id || "—"}</td>
-                    <td className={td}>
-                      {r.action === "update" || r.action === "unchanged" ? (
-                        <Link href={`/students/${r.niat_id}`} target="_blank" className="font-semibold hover:text-primary hover:underline">
-                          {r.name || r.niat_id}
-                        </Link>
-                      ) : (
-                        r.name || "—"
-                      )}
-                    </td>
-                    <td className={td}>
-                      {r.degree || "—"} / {r.section || "—"}
-                    </td>
-                    <td className={td}>
-                      <Badge tone={ACTION[r.action].tone}>{ACTION[r.action].label}</Badge>
-                    </td>
-                    <td className={`${td} text-xs`}>
-                      <RowNotes errors={r.errors} warnings={r.warnings} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {att ? (
-            <div className="flex flex-col gap-3 border-t border-border pt-3">
-              <h3 className="text-sm font-semibold">DSA attendance in this sheet</h3>
-              <AttendancePreview source="students" preview={att} columnDates={columnDates} onColumnDates={recheck} valueMap={valueMap} onValueMap={remap} />
+          <RecheckStatus pending={check.isPending} />
+          <div aria-busy={check.isPending} className={rechecking(check.isPending)}>
+            <div className="flex flex-wrap gap-2">
+              <Count label="Rows" n={s.total} tone="neutral" />
+              <Count label="New" n={s.new} tone="green" />
+              <Count label="Update" n={s.updated} tone="blue" />
+              <Count label="Unchanged" n={s.unchanged} tone="neutral" />
+              <Count label="Errors" n={s.errors} tone="red" />
+              {s.warnings > 0 ? <Count label="Warnings" n={s.warnings} tone="amber" /> : null}
+              {orderOnly > 0 ? <Count label="Row order" n={orderOnly} tone="sky" /> : null}
             </div>
-          ) : null}
+
+            <RowFilter label="Show rows" value={rows.value} counts={rows.counts} onChange={rows.onChange} />
+            <div className={previewTableWrap}>
+              <table className="w-full min-w-[640px] text-sm">
+                <thead className={stickyHead}>
+                  <tr className={theadRow}>
+                    <th className={th}>Row</th>
+                    <th className={th}>NIAT ID</th>
+                    <th className={th}>Name</th>
+                    <th className={th}>Degree / Section</th>
+                    <th className={th}>Result</th>
+                    <th className={th}>Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.shown.map((r) => (
+                    <tr key={r.row} className={`border-t border-border align-top ${r.action === "error" ? "bg-red-50/40 dark:bg-red-950/20" : ""}`}>
+                      <td className={`${td} text-muted-foreground tabular`}>{r.row}</td>
+                      <td className={`${td} font-mono text-xs`}>{r.niat_id || "—"}</td>
+                      <td className={td}>
+                        {r.action === "update" || r.action === "unchanged" ? (
+                          <Link href={`/students/${r.niat_id}`} target="_blank" className="font-semibold hover:text-primary hover:underline">
+                            {r.name || r.niat_id}
+                          </Link>
+                        ) : (
+                          r.name || "—"
+                        )}
+                      </td>
+                      <td className={td}>
+                        {r.degree || "—"} / {r.section || "—"}
+                      </td>
+                      <td className={td}>
+                        <Badge tone={ACTION[r.action].tone}>{ACTION[r.action].label}</Badge>
+                      </td>
+                      <td className={`${td} text-xs`}>
+                        <RowNotes errors={r.errors} warnings={r.warnings} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {att ? (
+              <div className="flex flex-col gap-3 border-t border-border pt-3">
+                <h3 className="text-sm font-semibold">DSA attendance in this sheet</h3>
+                <AttendancePreview
+                  source="students"
+                  preview={att}
+                  columnDates={columnDates}
+                  onColumnDates={recheck}
+                  valueMap={valueMap}
+                  onValueMap={remap}
+                  pending={check.isPending}
+                />
+              </div>
+            ) : null}
+          </div>
 
           <ConfirmRow
             hasErrors={hasErrors}
+            canUnlock={!!saveLabel}
             skipErrors={skipErrors}
             onSkipErrors={setSkipErrors}
             partial={partial}
-            disabled={!saveLabel || (hasErrors && !skipErrors) || save.isPending}
+            disabled={!saveLabel || (hasErrors && !skipErrors) || save.isPending || check.isPending}
             onCancel={reset}
             onConfirm={() => save.mutate()}
             label={save.isPending ? "Importing…" : !saveLabel ? "Nothing to import" : partial ? `Continue with valid data: import ${saveLabel}` : `Import ${saveLabel}`}

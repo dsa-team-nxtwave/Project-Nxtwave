@@ -295,6 +295,42 @@ html[data-theme-switch]::view-transition-new(root) {
   .student-sheet:last-child {
     break-after: auto;
   }
+  /*
+   * DSA attendance analytics report printed from dark mode: paper is white, so the report uses the
+   * light tokens (same values as :root above; keep them in sync). Scoped to this report only.
+   */
+  .dark .attendance-report {
+    --background: #F6F7F9;
+    --foreground: #15171C;
+    --card: #FFFFFF;
+    --card-foreground: #15171C;
+    --popover: #FFFFFF;
+    --popover-foreground: #15171C;
+    --primary: #2F55D4;
+    --primary-foreground: #FFFFFF;
+    --secondary: #F0F2F5;
+    --secondary-foreground: #15171C;
+    --muted: #F0F2F5;
+    --muted-foreground: #565C6B;
+    --accent: #E8EDFC;
+    --accent-foreground: #1F3BA6;
+    --accent-strong: #1F3BA6;
+    --accent-border: #AFC0F5;
+    --surface-subtle: #FAFAFB;
+    --destructive: #B42318;
+    --warning: #9A4309;
+    --warning-strong: #D9772E;
+    --warning-soft: #FCEFE4;
+    --warning-border: #F2CDB0;
+    --border: #E2E4E9;
+    --input: #D5D8DF;
+    --ring: #2F55D4;
+    --viz-present: #2A78D6;
+    --viz-absent: #EB6834;
+    --sidebar-foreground: #3D4250;
+    color-scheme: light;
+    color: var(--foreground);
+  }
 }
 @utility print-exact {
   print-color-adjust: exact;

@@ -12,15 +12,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/common/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/common/ui/popover";
+import { Skeleton } from "@/common/ui/skeleton";
 import { cn } from "@/common/lib/utils";
 import { attendanceApi } from "@nxtone/attendance-ui/api";
+import { LoadError, RowsSkeleton, STALE_CLASS } from "@nxtone/attendance-ui/components/states";
 import { DeleteEntriesDialog, DeletionLogCard } from "@nxtone/attendance-ui/components/calendar/actions";
 import { CalendarEntriesCard, ImportHistoryCard } from "@nxtone/attendance-ui/components/calendar/entries";
-import { Banner, fieldClass, KIND_INFO, kindLabel, scopeLabel, type Msg } from "@nxtone/attendance-ui/components/calendar/shared";
-import { CATEGORY_INFO, fmtDate, fmtMonth, PERIOD_STATE_LABEL } from "@nxtone/attendance-ui/components/students/ui";
+import { Banner, fieldClass, KIND_INFO, kindLabel, plural, scopeLabel, type Msg } from "@nxtone/attendance-ui/components/calendar/shared";
+import { CATEGORY_INFO, fmtDate, fmtMonth, PeriodStatePill } from "@nxtone/attendance-ui/components/students/ui";
 import type { CalendarDay, DayType, EntryKey, InternshipListItem } from "@nxtone/attendance-ui/types";
 
 /*
@@ -65,7 +67,12 @@ export function CalendarPage({ canEdit, isOwner }: { canEdit: boolean; isOwner: 
         </p>
       </div>
       {canEdit ? (
-        <div className="inline-flex max-w-full self-start overflow-x-auto rounded-lg bg-muted p-0.5" role="tablist" aria-label="Calendar section">
+        // Phones: a 2x2 grid so every section is visible; from sm up, one row as before.
+        <div
+          className="grid grid-cols-2 gap-0.5 self-stretch rounded-lg bg-muted p-0.5 sm:inline-flex sm:max-w-full sm:self-start sm:overflow-x-auto"
+          role="tablist"
+          aria-label="Calendar section"
+        >
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -91,15 +98,32 @@ export function CalendarPage({ canEdit, isOwner }: { canEdit: boolean; isOwner: 
   );
 }
 
+/** Short kind names for phone-width cells; the full name, label and notes are in the aria-label and the day's details. */
+const SHORT_KIND: Record<string, string> = { holiday: "Hol", exam: "Exam", exam_prep: "Prep", event: "Event", sunday: "Sun" };
+/** Days outside every term: a dashed, hatched cell (the text keeps its normal contrast). */
+const OUTSIDE_TERM = "border-dashed bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--color-border)_6px_7px)]";
+const ARROW_STEP: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+const rangeOf = (from: string, to: string) => (from ? (to && to !== from ? `${fmtDate(from)} to ${fmtDate(to)}` : fmtDate(from)) : "");
+
 function MonthView({ canEdit }: { canEdit: boolean }) {
   const [ym, setYm] = useState("");
   const [view, setView] = useState("ALL");
   const month = useQuery({ queryKey: ["attendance", "calendar", ym, view], queryFn: () => attendanceApi.calendar(ym, view), placeholderData: (p) => p });
   const shown = month.data?.month ?? ym;
+  // The month asked for: the heading and the arrows move at once, even while the old month is still shown.
+  const target = ym || shown;
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [picking, setPicking] = useState(false);
   const [prefill, setPrefill] = useState<{ key: number; entry?: CalendarDay["entries"][number] }>({ key: 0 });
+  // The editor's last result lives here, so it survives the editor's remount on the next day click.
+  const [msg, setMsg] = useState<Msg>(null);
+  // Which day's details are open. Mouse editors open them by hovering; their click only selects.
+  const [openDay, setOpenDay] = useState<string | null>(null);
+  const pointer = useRef("");
+  // The one day button in the Tab order (arrow keys move between days).
+  const [focusDay, setFocusDay] = useState("");
+  const [editorInView, setEditorInView] = useState(false);
 
   // First click selects one day and fills the editor from it; the second selects the range (either order).
   const pick = (d: CalendarDay) => {
@@ -117,6 +141,32 @@ function MonthView({ canEdit }: { canEdit: boolean }) {
       setPrefill((p) => ({ key: p.key + 1, entry: own }));
     }
   };
+  const onClear = () => {
+    setFrom("");
+    setTo("");
+    setPicking(false);
+  };
+
+  // Esc while picking keeps the one selected day.
+  useEffect(() => {
+    if (!picking) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPicking(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picking]);
+
+  // Below lg the editor sits under the month; the floating bar hides once the editor is on screen.
+  const showBar = canEdit && !!from;
+  useEffect(() => {
+    if (!showBar || typeof IntersectionObserver === "undefined") return;
+    const el = document.getElementById("cal-edit");
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setEditorInView(e.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [showBar, prefill.key]);
 
   const days = month.data?.days ?? [];
   const lead = days.length ? days[0].weekday : 0; // Sunday-first grid
@@ -130,20 +180,41 @@ function MonthView({ canEdit }: { canEdit: boolean }) {
   });
   const internsOn = (date: string) => (interns.data?.internships ?? []).filter((i) => i.start <= date && date <= i.end);
   const today = month.data?.today;
+  const inMonth = (x?: string) => !!x && days.some((d) => d.date === x);
+  const tabStop = inMonth(focusDay) ? focusDay : inMonth(from) ? from : inMonth(today) ? today : first;
+  const range = rangeOf(from, to);
+
+  // Arrow keys, Home and End move focus between days (focus only; Enter and Space still act on the day).
+  const onDayKey = (e: React.KeyboardEvent, i: number) => {
+    if (e.key === "Enter" || e.key === " ") pointer.current = "keyboard";
+    let j: number | undefined;
+    if (e.key in ARROW_STEP) j = i + ARROW_STEP[e.key];
+    else if (e.key === "Home") j = Math.max(0, i - days[i].weekday);
+    else if (e.key === "End") j = Math.min(days.length - 1, i + 6 - days[i].weekday);
+    if (j === undefined) return;
+    e.preventDefault();
+    if (j < 0 || j >= days.length) return;
+    setFocusDay(days[j].date);
+    document.getElementById(`cal-day-${days[j].date}`)?.focus();
+  };
 
   return (
     <>
       <div className={cn("grid gap-4", canEdit && "lg:grid-cols-3")}>
-        <section aria-label="Month" className={cn("flex flex-col gap-3 rounded-xl border border-border bg-card p-4", canEdit && "lg:col-span-2")}>
+        <section
+          aria-label="Month"
+          aria-busy={month.isPlaceholderData || month.isLoading}
+          className={cn("flex flex-col gap-3 rounded-xl border border-border bg-card p-4", canEdit && "lg:col-span-2")}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="icon" onClick={() => setYm(shiftMonth(shown, -1))} disabled={!shown} aria-label="Previous month">
+              <Button variant="outline" size="icon" onClick={() => setYm(shiftMonth(target, -1))} disabled={!target} aria-label="Previous month">
                 <ChevronLeft />
               </Button>
               <h3 className="min-w-40 text-center text-lg font-semibold" aria-live="polite">
-                {shown ? fmtMonth(shown) : "…"}
+                {target ? fmtMonth(target) : "…"}
               </h3>
-              <Button variant="outline" size="icon" onClick={() => setYm(shiftMonth(shown, 1))} disabled={!shown} aria-label="Next month">
+              <Button variant="outline" size="icon" onClick={() => setYm(shiftMonth(target, 1))} disabled={!target} aria-label="Next month">
                 <ChevronRight />
               </Button>
             </div>
@@ -162,61 +233,128 @@ function MonthView({ canEdit }: { canEdit: boolean }) {
             </div>
           </div>
           <p className="text-[13px] text-muted-foreground">
-            Showing what {view === "ALL" ? "every degree without its own entry" : `${view} students`} see.
-            {canEdit ? " Click a day, then click another day to select a range." : " Hover over or tap a date for its full details."}
+            {view === "ALL" ? "Showing the calendar for degrees without their own entry." : `Showing what ${view} students see.`}
+            {canEdit ? " Click a day, then click another day to select a range. Hover over a date for its full details." : " Hover over or tap a date for its full details."}
           </p>
-          {month.error ? <Banner msg={{ ok: false, text: month.error.message }} /> : null}
-          <div className="grid grid-cols-7 gap-1 text-xs">
+          {month.error ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <Banner msg={{ ok: false, text: month.error.message }} />
+              </div>
+              <Button variant="outline" size="sm" onClick={() => void month.refetch()}>
+                Try again
+              </Button>
+            </div>
+          ) : null}
+          {canEdit && picking && from ? (
+            <p role="status" className="rounded-md bg-accent px-2.5 py-1.5 text-[13px]">
+              Start: {fmtDate(from)}. Click the last day of the range, or press Esc to keep one day.
+            </p>
+          ) : null}
+          <div className={cn("grid grid-cols-7 gap-1 text-xs transition-opacity", month.isPlaceholderData && STALE_CLASS)}>
             {WEEKDAYS.map((w) => (
               <div key={w} className="pb-1 text-center font-semibold text-muted-foreground">
                 {w}
               </div>
             ))}
+            {!month.data && !month.error
+              ? Array.from({ length: 35 }, (_, i) => <Skeleton key={`sk-${i}`} className="min-h-14 rounded-md sm:min-h-20" />)
+              : null}
             {Array.from({ length: lead }, (_, i) => (
               <div key={`lead-${i}`} />
             ))}
-            {days.map((d) => {
+            {days.map((d, i) => {
               const selected = canEdit && from && to && d.date >= from && d.date <= to;
-              const others = d.entries.filter((e) => e.applies_to !== view);
+              const isEnd = selected && (d.date === from || d.date === to);
+              // The entry that decides the day is already the cell's title; list only the other degrees' entries.
+              const others = d.entries.filter((e) => e.applies_to !== view && e.applies_to !== d.applies_to);
               const onIntern = internsOn(d.date);
+              const isToday = d.date === today;
+              const label = [
+                `${fmtDate(d.date)}: ${d.label || kindLabel(d.kind)}`,
+                isToday && "today",
+                !d.in_term && "outside term",
+                d.in_term && !d.counted && d.kind === "event" && "not counted",
+                ...others.map((e) => `${scopeLabel(e.applies_to)}: ${kindLabel(e.day_type)}`),
+                onIntern.length > 0 && `${onIntern.length} in internship`,
+                selected && "selected",
+              ]
+                .filter(Boolean)
+                .join(", ");
               return (
-                <Popover key={d.date}>
+                <Popover
+                  key={d.date}
+                  open={openDay === d.date}
+                  onOpenChange={(o, details) => {
+                    // Mouse editors: a click selects the day only (hover still shows the details). Touch and non-editors are unchanged.
+                    const mouseClick = pointer.current === "mouse";
+                    // Each press is classified once: a later click that comes with no pointerdown isn't taken for a mouse.
+                    if (details.reason === "trigger-press") pointer.current = "";
+                    if (o && canEdit && details.reason === "trigger-press" && mouseClick) {
+                      details.cancel();
+                      return;
+                    }
+                    setOpenDay((cur) => (o ? d.date : cur === d.date ? null : cur));
+                  }}
+                >
                   <PopoverTrigger
                     openOnHover
                     delay={200}
                     closeDelay={80}
+                    id={`cal-day-${d.date}`}
+                    tabIndex={d.date === tabStop ? 0 : -1}
                     render={
                       <button
                         type="button"
+                        onPointerDown={(e) => {
+                          // A screen reader's press arrives as a pressure-less 1x1 "mouse" pointerdown with no
+                          // button held (as Base UI's isVirtualPointerEvent notes): it keeps opening the details.
+                          const n = e.nativeEvent;
+                          const virtual = (n.width === 0 && n.height === 0) || (n.width <= 1 && n.height <= 1 && n.pressure === 0 && n.buttons === 0);
+                          pointer.current = virtual ? "virtual" : e.pointerType;
+                        }}
+                        onKeyDown={(e) => onDayKey(e, i)}
+                        onFocus={() => setFocusDay(d.date)}
                         onClick={() => pick(d)}
-                        aria-label={`${fmtDate(d.date)}: ${d.label || kindLabel(d.kind)}${d.in_term ? "" : ", outside term"}${onIntern.length ? `, ${onIntern.length} in internship` : ""}. Show details`}
+                        aria-label={`${label}${canEdit ? ". Select day" : ". Show details"}`}
+                        aria-pressed={canEdit ? !!selected : undefined}
                         className={cn(
-                          "flex min-h-20 flex-col items-start gap-0.5 rounded-md border p-1.5 text-left focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
+                          "flex min-h-14 min-w-0 flex-col items-start gap-0.5 overflow-hidden rounded-md border border-l-4 p-1 text-left focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none sm:min-h-20 sm:p-1.5",
                           KIND_INFO[d.kind].cell,
-                          selected ? "border-primary ring-2 ring-primary" : "border-border hover:border-primary/50",
-                          !d.in_term && "opacity-50",
-                          d.date === today && "outline outline-1 outline-offset-1 outline-primary",
+                          // The dark fill too, or a kind's own dark tint would hide the range in dark mode.
+                          selected ? "border-primary/50 bg-primary/15 dark:bg-primary/25" : "border-border hover:border-primary/50",
+                          !d.in_term && OUTSIDE_TERM,
+                          KIND_INFO[d.kind].accent,
+                          isEnd && "ring-2 ring-primary",
                         )}
                       />
                     }
                   >
-                    <span className="font-semibold">{Number(d.date.slice(8))}</span>
-                    {d.kind !== "working" ? <span className="font-semibold">{kindLabel(d.kind)}</span> : null}
-                    {d.label ? <span className="line-clamp-2 text-[11px] leading-tight text-sidebar-foreground">{d.label}</span> : null}
+                    <span className={cn("font-semibold", isToday && "rounded-full bg-primary px-1.5 text-primary-foreground")}>{Number(d.date.slice(8))}</span>
+                    {d.kind !== "working" ? (
+                      <>
+                        <span className="font-semibold sm:hidden">{SHORT_KIND[d.kind]}</span>
+                        <span className="hidden font-semibold sm:inline">{kindLabel(d.kind)}</span>
+                      </>
+                    ) : null}
+                    {d.label ? <span className="line-clamp-2 hidden text-[11px] leading-tight text-sidebar-foreground sm:block">{d.label}</span> : null}
                     {!d.in_term ? (
-                      <span className="text-[11px] text-muted-foreground">Outside term</span>
+                      <span className="hidden text-[11px] text-muted-foreground sm:block">Outside term</span>
                     ) : !d.counted && d.kind === "event" ? (
-                      <span className="text-[11px] text-muted-foreground">Not counted</span>
+                      <span className="hidden text-[11px] text-muted-foreground sm:block">Not counted</span>
                     ) : null}
                     {others.map((e) => (
-                      <span key={e.applies_to} className="text-[10px] text-muted-foreground">
+                      <span key={e.applies_to} className="hidden text-[10px] text-muted-foreground sm:block">
                         {scopeLabel(e.applies_to)}: {kindLabel(e.day_type)}
                       </span>
                     ))}
                     {onIntern.length > 0 ? (
-                      <span className="mt-auto flex items-center gap-1 text-[10px] font-semibold text-violet-800 dark:text-violet-300">
-                        <span className={cn("inline-block size-2 rounded-full", CATEGORY_INFO.INTERNSHIP.dot)} aria-hidden="true" />
-                        {onIntern.length} in internship
+                      <span className="mt-auto flex max-w-full min-w-0 items-center gap-1 text-[10px] font-semibold text-violet-800 dark:text-violet-300">
+                        <span className={cn("inline-block size-2 shrink-0 rounded-full", CATEGORY_INFO.INTERNSHIP.dot)} aria-hidden="true" />
+                        <span className="truncate">
+                          {onIntern.length}
+                          <span className="hidden sm:inline"> in internship</span>
+                        </span>
                       </span>
                     ) : null}
                   </PopoverTrigger>
@@ -230,11 +368,13 @@ function MonthView({ canEdit }: { canEdit: boolean }) {
           <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
             {(["working", "holiday", "exam", "exam_prep", "event", "sunday"] as const).map((k) => (
               <span key={k} className="flex items-center gap-1.5">
-                <span className={cn("inline-block size-3 rounded-sm border border-border", KIND_INFO[k].cell)} /> {KIND_INFO[k].label}
+                <span className={cn("inline-block size-3.5 rounded-sm border border-l-4 border-border", KIND_INFO[k].cell, KIND_INFO[k].accent)} /> {KIND_INFO[k].label}
               </span>
             ))}
-            <span>Faded = outside any term</span>
-            <span>Hover over or tap a date for its full details</span>
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block size-3.5 rounded-sm border border-dashed border-border bg-[repeating-linear-gradient(135deg,transparent_0_3px,var(--color-border)_3px_4px)]" />{" "}
+              Outside any term
+            </span>
           </p>
         </section>
 
@@ -245,6 +385,9 @@ function MonthView({ canEdit }: { canEdit: boolean }) {
             to={to}
             setFrom={setFrom}
             setTo={setTo}
+            onClear={onClear}
+            msg={msg}
+            setMsg={setMsg}
             view={view}
             appliesOptions={month.data?.applies_to ?? ["ALL", "BITS", "CDU"]}
             prefill={prefill.entry}
@@ -252,7 +395,21 @@ function MonthView({ canEdit }: { canEdit: boolean }) {
         ) : null}
       </div>
 
-      <InternshipsCard month={shown} data={interns.data} error={interns.error} />
+      {showBar && !editorInView ? (
+        <div className="fixed inset-x-4 bottom-20 z-40 flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 shadow-lg lg:hidden">
+          <span className="min-w-0 truncate text-[13px] font-semibold">{range} selected</span>
+          <div className="flex shrink-0 gap-1">
+            <Button variant="ghost" size="sm" onClick={onClear}>
+              Clear
+            </Button>
+            <Button size="sm" onClick={() => document.getElementById("cal-edit-h")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+              Edit days
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <InternshipsCard month={shown} data={interns.data} error={interns.error} onRetry={() => void interns.refetch()} />
     </>
   );
 }
@@ -344,7 +501,17 @@ function DayDetails({ d, view, interns }: { d: CalendarDay; view: string; intern
 }
 
 /** Every internship that touches the shown month. */
-function InternshipsCard({ month, data, error }: { month: string; data?: { today: string; current: number; internships: InternshipListItem[] }; error: Error | null }) {
+function InternshipsCard({
+  month,
+  data,
+  error,
+  onRetry,
+}: {
+  month: string;
+  data?: { today: string; current: number; internships: InternshipListItem[] };
+  error: Error | null;
+  onRetry: () => void;
+}) {
   const [onlyCurrent, setOnlyCurrent] = useState(false);
   const rows = (data?.internships ?? []).filter((i) => !onlyCurrent || i.current);
   return (
@@ -362,9 +529,11 @@ function InternshipsCard({ month, data, error }: { month: string; data?: { today
         </label>
       </div>
       {error ? (
-        <p className="text-[13px] text-red-700 dark:text-red-400">Couldn&apos;t load internships: {error.message}</p>
+        <LoadError title="Couldn't load internships" error={error} onRetry={onRetry} />
+      ) : !data ? (
+        <RowsSkeleton />
       ) : rows.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">{data ? "No internships here." : "Loading…"}</p>
+        <p className="text-[13px] text-muted-foreground">No internships here.</p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full min-w-[600px] text-[13px]">
@@ -394,14 +563,7 @@ function InternshipsCard({ month, data, error }: { month: string; data?: { today
                     {fmtDate(i.start)} – {fmtDate(i.end)}
                   </td>
                   <td className="px-3 py-2">
-                    <span
-                      className={cn(
-                        "inline-flex rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset",
-                        i.current ? CATEGORY_INFO.INTERNSHIP.cls : "bg-muted text-sidebar-foreground ring-border",
-                      )}
-                    >
-                      {PERIOD_STATE_LABEL[i.state]}
-                    </span>
+                    <PeriodStatePill state={i.state} />
                   </td>
                 </tr>
               ))}
@@ -419,6 +581,9 @@ function EntryEditor({
   to,
   setFrom,
   setTo,
+  onClear,
+  msg,
+  setMsg,
   view,
   appliesOptions,
   prefill,
@@ -427,6 +592,11 @@ function EntryEditor({
   to: string;
   setFrom: (v: string) => void;
   setTo: (v: string) => void;
+  /** Clears the selected day or range (the same handler as the phone bar's Clear). */
+  onClear: () => void;
+  /** The last save or remove result, kept by MonthView so it survives this editor's remount. */
+  msg: Msg;
+  setMsg: (m: Msg) => void;
   view: string;
   appliesOptions: string[];
   prefill?: CalendarDay["entries"][number];
@@ -437,7 +607,6 @@ function EntryEditor({
   const [counts, setCounts] = useState(prefill ? prefill.counts : true);
   const [label, setLabel] = useState(prefill?.label ?? "");
   const [includeSundays, setIncludeSundays] = useState(false);
-  const [msg, setMsg] = useState<Msg>(null);
   const [removing, setRemoving] = useState<EntryKey[] | null>(null);
 
   // A calendar change moves every percentage, sheet and report: refresh everything.
@@ -466,15 +635,30 @@ function EntryEditor({
     onSuccess: (keys) => (keys.length ? setRemoving(keys) : setMsg({ ok: true, text: "Nothing to remove." })),
     onError,
   });
-  const range = from ? (to && to !== from ? `${fmtDate(from)} to ${fmtDate(to)}` : fmtDate(from)) : "";
+  const range = rangeOf(from, to);
 
   return (
-    <section aria-labelledby="cal-edit-h" className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
+    <section id="cal-edit" aria-labelledby="cal-edit-h" className="flex scroll-mt-4 flex-col gap-3 rounded-xl border border-border bg-card p-4 lg:self-start">
       <div>
-        <h3 id="cal-edit-h" className="text-[15px] font-bold">
-          Edit days
-        </h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 id="cal-edit-h" className="scroll-mt-4 text-[15px] font-bold">
+            Edit days
+          </h3>
+          {from ? (
+            <Button type="button" variant="ghost" size="sm" onClick={onClear}>
+              Clear
+            </Button>
+          ) : null}
+        </div>
         <p className="text-[13px] text-muted-foreground">{range ? `Selected: ${range}` : "Select a day or a range on the calendar, or enter dates here."}</p>
+        {prefill ? (
+          <p className="text-xs text-muted-foreground">
+            Filled in from the saved {scopeLabel(prefill.applies_to)} entry ({kindLabel(prefill.day_type)}
+            {prefill.label ? ` · ${prefill.label}` : ""}).
+          </p>
+        ) : from ? (
+          <p className="text-xs text-muted-foreground">New entry</p>
+        ) : null}
       </div>
       <form
         className="flex flex-col gap-3"
@@ -531,7 +715,7 @@ function EntryEditor({
         </label>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={save.isPending}>
-            {save.isPending ? "Saving…" : "Save"}
+            {save.isPending ? "Saving…" : `Save for ${scopeLabel(appliesTo)}`}
           </Button>
           <Button
             type="button"
@@ -542,7 +726,7 @@ function EntryEditor({
               findEntries.mutate();
             }}
           >
-            {findEntries.isPending ? "Checking…" : `Remove ${scopeLabel(appliesTo)} entries`}
+            {findEntries.isPending ? "Checking…" : `Remove entries (${scopeLabel(appliesTo)})`}
           </Button>
         </div>
         <Banner msg={msg} />
@@ -551,7 +735,7 @@ function EntryEditor({
         keys={removing}
         onClose={() => setRemoving(null)}
         onDone={(text) => setMsg({ ok: true, text })}
-        doneText={(n) => `Removed ${n} ${scopeLabel(appliesTo)} entr${n === 1 ? "y" : "ies"}; those days use the default rules again. They can be restored from the Deletion log.`}
+        doneText={(n) => `Removed ${scopeLabel(appliesTo)} entries (${plural(n, "day")}); those days use the default rules again. They can be restored from the Deletion log.`}
       />
     </section>
   );

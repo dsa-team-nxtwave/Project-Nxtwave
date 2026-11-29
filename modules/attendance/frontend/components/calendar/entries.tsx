@@ -10,11 +10,14 @@ Date : 28 Nov 2026
 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { EmptyState } from "@/common/components/empty-state";
 import { Button } from "@/common/ui/button";
+import { Skeleton } from "@/common/ui/skeleton";
 import { cn } from "@/common/lib/utils";
 import { attendanceApi } from "@nxtone/attendance-ui/api";
 import { DeleteEntriesDialog, EntryDetailsDialog, ResetImportedDialog } from "@nxtone/attendance-ui/components/calendar/actions";
 import { Banner, DANGER, DAY_TYPES, dayOf, fieldClass, fmtTime, KIND_INFO, keysOf, LEGACY, plural, rangeText, scopeLabel, SOURCE_LABEL, Who, type Msg } from "@nxtone/attendance-ui/components/calendar/shared";
+import { InlineError, RowsSkeleton } from "@nxtone/attendance-ui/components/states";
 import { fmtDate } from "@nxtone/attendance-ui/components/students/ui";
 import type { CalendarEntryRange, EntryKey, ImportBatch } from "@nxtone/attendance-ui/types";
 
@@ -31,7 +34,7 @@ const BATCH_KIND: Record<string, string> = {
 
 function Filter({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {
   return (
-    <label className={cn("flex min-w-0 flex-col gap-1 text-xs font-semibold text-muted-foreground", wide && "sm:col-span-2")}>
+    <label className={cn("flex min-w-0 flex-col gap-1 text-xs font-semibold text-muted-foreground", wide && "col-span-2")}>
       {label}
       {children}
     </label>
@@ -92,6 +95,11 @@ export function CalendarEntriesCard({ batch, onBatch, isOwner }: { batch: string
   const filtered = JSON.stringify(f) !== JSON.stringify(EMPTY) || batch !== "";
   const days = rows.reduce((n, e) => n + e.days, 0);
   const picked = all.filter((e) => selected.has(keyOf(e)));
+  const pickedDays = picked.reduce((n, e) => n + e.days, 0);
+  const clearFilters = () => {
+    setF(EMPTY);
+    onBatch("");
+  };
   const allShown = rows.length > 0 && rows.every((e) => selected.has(keyOf(e)));
   const toggleRow = (e: CalendarEntryRange) =>
     setSelected((cur) => {
@@ -117,8 +125,8 @@ export function CalendarEntriesCard({ batch, onBatch, isOwner }: { batch: string
       title="Manage calendar entries"
       description="Every saved holiday, exam, exam preparation, event and working-day entry, with where it came from. Consecutive days saved together are shown as one range. Click an entry's title for its details, to edit or delete it; tick entries to delete several at once."
     >
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-        <Filter label="Search">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
+        <Filter label="Search" wide>
           <input className={fieldClass} value={f.q} onChange={set("q")} placeholder="Title, file name or admin" />
         </Filter>
         <Filter label="Degree">
@@ -169,8 +177,8 @@ export function CalendarEntriesCard({ batch, onBatch, isOwner }: { batch: string
           <input type="date" className={fieldClass} value={f.to} onChange={set("to")} />
         </Filter>
         <Filter label="Saved on (IST)" wide>
-          <div className="grid grid-cols-[7rem_1fr_1fr] gap-1">
-            <select className={fieldClass} value={f.changed} onChange={set("changed")} aria-label="Created or last updated">
+          <div className="grid grid-cols-2 gap-1 sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)]">
+            <select className={cn(fieldClass, "col-span-2 sm:col-span-1")} value={f.changed} onChange={set("changed")} aria-label="Created or last updated">
               <option value="updated">Updated</option>
               <option value="created">Created</option>
             </select>
@@ -180,35 +188,34 @@ export function CalendarEntriesCard({ batch, onBatch, isOwner }: { batch: string
         </Filter>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
-          Showing {rows.length} of {plural(all.length, "entry", "entries")} ({plural(days, "day")}){batch ? <> · upload #{batch}</> : null}. Entries apply per degree; sections
-          are not supported. Internships are not calendar entries: see the Internships table in Month view.
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!filtered}
-          onClick={() => {
-            setF(EMPTY);
-            onBatch("");
-          }}
-        >
+        {list.data ? (
+          <p className="text-xs text-muted-foreground">
+            Showing {rows.length} of {plural(all.length, "entry", "entries")} ({plural(days, "day")}){batch ? <> · upload #{batch}</> : null}.
+          </p>
+        ) : list.isPending ? (
+          <Skeleton className="h-4 w-64" />
+        ) : (
+          <span />
+        )}
+        <Button variant="outline" size="sm" disabled={!filtered} onClick={clearFilters}>
           Clear filters
         </Button>
       </div>
 
       <Banner msg={msg} />
       <div className="flex flex-wrap items-center gap-2">
+        {/* Neutral while nothing is ticked; red once something is. "Entries" are table rows, as in the counter above. */}
         <Button
           size="sm"
-          className={DANGER}
+          variant={picked.length ? "default" : "outline"}
+          className={picked.length ? DANGER : undefined}
           disabled={picked.length === 0}
           onClick={() => {
             setMsg(null);
             setDeleting(keysOf(picked));
           }}
         >
-          Delete selected ({picked.reduce((n, e) => n + e.days, 0)})
+          {picked.length ? `Delete selected (${plural(picked.length, "entry", "entries")} · ${plural(pickedDays, "day")})` : "Delete selected"}
         </Button>
         {picked.length > 0 ? (
           <Button size="sm" variant="outline" onClick={() => setSelected(new Set())}>
@@ -229,31 +236,52 @@ export function CalendarEntriesCard({ batch, onBatch, isOwner }: { batch: string
           </Button>
         ) : null}
       </div>
-      {list.error ? <Banner msg={{ ok: false, text: list.error.message }} /> : null}
-      <div className="overflow-x-auto rounded-lg border border-border">
-        <table className="w-full min-w-[960px] text-left text-[13px]">
-          <caption className="sr-only">Calendar entries</caption>
-          <thead className="bg-surface-subtle text-xs text-muted-foreground">
-            <tr>
-              <th scope="col" className="w-8 px-3 py-2">
-                <input type="checkbox" aria-label="Select all shown entries" checked={allShown} onChange={toggleShown} disabled={rows.length === 0} />
-              </th>
-              {["Dates", "Title", "Type", "Applies to", "Source", "Created", "Last updated"].map((h) => (
-                <th key={h} scope="col" className="px-3 py-2 font-semibold">
-                  {h}
+      {list.error ? <InlineError message={list.error.message} onRetry={() => void list.refetch()} /> : null}
+      {list.isSuccess && rows.length === 0 ? (
+        all.length ? (
+          <EmptyState
+            title="No entries match these filters"
+            action={
+              <Button variant="outline" size="sm" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState title="No calendar entries saved yet." />
+        )
+      ) : list.data || list.isPending ? (
+        <div className="overflow-x-auto rounded-lg border border-border">
+          <table className="w-full min-w-[960px] text-left text-[13px]">
+            <caption className="sr-only">Calendar entries</caption>
+            <thead className="bg-surface-subtle text-xs text-muted-foreground">
+              <tr>
+                <th scope="col" className="w-8 px-3 py-2">
+                  <input type="checkbox" aria-label="Select all shown entries" checked={allShown} onChange={toggleShown} disabled={rows.length === 0} />
                 </th>
+                {["Dates", "Title", "Type", "Applies to", "Source", "Created", "Last updated"].map((h) => (
+                  <th key={h} scope="col" className="px-3 py-2 font-semibold">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((e) => (
+                <EntryRow key={keyOf(e)} e={e} checked={selected.has(keyOf(e))} onCheck={() => toggleRow(e)} onOpen={() => setDetails(e)} />
               ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((e) => (
-              <EntryRow key={keyOf(e)} e={e} checked={selected.has(keyOf(e))} onCheck={() => toggleRow(e)} onOpen={() => setDetails(e)} />
-            ))}
-          </tbody>
-        </table>
-        {list.isSuccess && rows.length === 0 ? <p className="px-3 py-4 text-[13px] text-muted-foreground">{all.length ? "No entries match these filters." : "No calendar entries saved yet."}</p> : null}
-        {list.isPending ? <p className="px-3 py-4 text-[13px] text-muted-foreground">Loading…</p> : null}
-      </div>
+            </tbody>
+          </table>
+          {list.isPending ? (
+            <div className="p-3">
+              <RowsSkeleton />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      <p className="text-xs text-muted-foreground">
+        Entries apply per degree; sections are not supported. Internships are not calendar entries: see the Internships table in Month view.
+      </p>
       <EntryDetailsDialog
         entry={details}
         batch={batches.find((b) => b.id === details?.batch?.id)}
@@ -285,7 +313,7 @@ function EntryRow({ e, checked, onCheck, onOpen }: { e: CalendarEntryRange; chec
           {span > e.days ? " (Sundays not included)" : ""}
         </div>
       </td>
-      <td className="px-3 py-2 break-words">
+      <td className="min-w-40 px-3 py-2 break-words">
         <button type="button" onClick={onOpen} className="text-left font-semibold text-primary hover:underline">
           {e.label || "No title"}
         </button>
@@ -299,7 +327,7 @@ function EntryRow({ e, checked, onCheck, onOpen }: { e: CalendarEntryRange; chec
         <div className={e.source === "legacy" ? "text-muted-foreground" : ""}>{SOURCE_LABEL[e.source]}</div>
         {e.batch ? (
           <div className="text-xs text-muted-foreground">
-            <span className="break-all">{e.batch.file_name}</span> · upload #{e.batch.id}
+            <span className="wrap-anywhere">{e.batch.file_name}</span> · upload #{e.batch.id}
           </div>
         ) : null}
       </td>
@@ -337,66 +365,74 @@ export function ImportHistoryCard({ onView, isOwner }: { onView: (id: number) =>
       }
     >
       <Banner msg={msg} />
-      {history.error ? <Banner msg={{ ok: false, text: history.error.message }} /> : null}
-      <div className="overflow-x-auto rounded-lg border border-border">
-        <table className="w-full min-w-[900px] text-left text-[13px]">
-          <caption className="sr-only">Uploads that wrote calendar entries</caption>
-          <thead className="bg-surface-subtle text-xs text-muted-foreground">
-            <tr>
-              {["File", "Uploaded", "Created", "Updated", "Date range", "Degrees", "Status", "Entries"].map((h) => (
-                <th key={h} scope="col" className="px-3 py-2 font-semibold">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {batches.map((b) => (
-              <tr key={b.id} className="border-t border-border align-top">
-                <td className="px-3 py-2">
-                  <div className="font-semibold break-all">{b.file_name}</div>
-                  <div className="text-xs text-muted-foreground">
-                    {BATCH_KIND[b.kind] ?? b.kind} · upload #{b.id}
-                  </div>
-                </td>
-                <td className="px-3 py-2">
-                  <Who at={b.uploaded_at} by={b.uploaded_by} unknown="" />
-                </td>
-                <td className="px-3 py-2 tabular">{b.summary.created}</td>
-                <td className="px-3 py-2 tabular">{b.summary.updated}</td>
-                <td className="px-3 py-2 whitespace-nowrap">{b.summary.from ? (b.summary.from === b.summary.to ? fmtDate(b.summary.from) : rangeText(b.summary.from, b.summary.to!)) : "–"}</td>
-                <td className="px-3 py-2">{b.summary.degrees.length ? b.summary.degrees.map((d) => (d === "ALL" ? "All" : d)).join(", ") : "–"}</td>
-                <td className="px-3 py-2">{batchStatus(b)}</td>
-                <td className="px-3 py-2">
-                  {b.current_entries > 0 ? (
-                    <div className="flex flex-col items-start gap-1">
-                      <Button size="sm" variant="outline" onClick={() => onView(b.id)}>
-                        View {plural(b.current_entries, "entry", "entries")}
-                      </Button>
-                      {isOwner ? (
-                        <button
-                          type="button"
-                          className="text-xs font-semibold text-red-700 hover:underline dark:text-red-400"
-                          onClick={() => {
-                            setMsg(null);
-                            setResetBatch(b.id);
-                          }}
-                        >
-                          Remove these entries…
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">{b.summary.created + b.summary.updated ? "None now: changed or removed later" : "None"}</span>
-                  )}
-                </td>
+      {history.error ? <InlineError message={history.error.message} onRetry={() => void history.refetch()} /> : null}
+      {history.isSuccess && batches.length === 0 ? (
+        <EmptyState title="No uploads have written calendar entries since this history was added." />
+      ) : history.data || history.isPending ? (
+        <div className="overflow-x-auto rounded-lg border border-border">
+          <table className="w-full min-w-[900px] text-left text-[13px]">
+            <caption className="sr-only">Uploads that wrote calendar entries</caption>
+            <thead className="bg-surface-subtle text-xs text-muted-foreground">
+              <tr>
+                {["File", "Entries", "Uploaded", "Created", "Updated", "Date range", "Degrees", "Status"].map((h) => (
+                  <th key={h} scope="col" className="px-3 py-2 font-semibold">
+                    {h}
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-        {history.isSuccess && batches.length === 0 ? <p className="px-3 py-4 text-[13px] text-muted-foreground">No uploads have written calendar entries since this history was added.</p> : null}
-        {history.isPending ? <p className="px-3 py-4 text-[13px] text-muted-foreground">Loading…</p> : null}
-      </div>
+            </thead>
+            <tbody>
+              {batches.map((b) => (
+                <tr key={b.id} className="border-t border-border align-top">
+                  <td className="px-3 py-2">
+                    <div className="font-semibold wrap-anywhere">{b.file_name}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {BATCH_KIND[b.kind] ?? b.kind} · upload #{b.id}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2">
+                    {b.current_entries > 0 ? (
+                      <div className="flex flex-col items-start gap-1">
+                        <Button size="sm" variant="outline" onClick={() => onView(b.id)}>
+                          View {plural(b.current_entries, "entry", "entries")}
+                        </Button>
+                        {isOwner ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-red-700 hover:text-red-800 dark:text-red-400"
+                            onClick={() => {
+                              setMsg(null);
+                              setResetBatch(b.id);
+                            }}
+                          >
+                            Remove these entries…
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">{b.summary.created + b.summary.updated ? "None now: changed or removed later" : "None"}</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2">
+                    <Who at={b.uploaded_at} by={b.uploaded_by} unknown="" />
+                  </td>
+                  <td className="px-3 py-2 tabular">{b.summary.created}</td>
+                  <td className="px-3 py-2 tabular">{b.summary.updated}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{b.summary.from ? (b.summary.from === b.summary.to ? fmtDate(b.summary.from) : rangeText(b.summary.from, b.summary.to!)) : "–"}</td>
+                  <td className="px-3 py-2">{b.summary.degrees.length ? b.summary.degrees.map((d) => (d === "ALL" ? "All" : d)).join(", ") : "–"}</td>
+                  <td className="px-3 py-2">{batchStatus(b)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {history.isPending ? (
+            <div className="p-3">
+              <RowsSkeleton />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <p className="text-xs text-muted-foreground">
         Calendar entries apply per degree (All, BITS, CDU); sections are not part of calendar entries. &ldquo;Entries&rdquo; counts the entries that still come from that upload: a
         later save of the same date and degree moves the entry to the newer source.

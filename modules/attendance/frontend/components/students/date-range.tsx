@@ -12,6 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { addDays } from "@/common/lib/dates";
 import { cn } from "@/common/lib/utils";
+import { InlineError, STALE_CLASS } from "@nxtone/attendance-ui/components/states";
 import { BAND_INFO, fmtDate, inputClass, NOTICE, pctText } from "@nxtone/attendance-ui/components/students/ui";
 import type { RangeResult, Term } from "@nxtone/attendance-ui/types";
 
@@ -36,21 +37,41 @@ export function rangePresets(today: string, term: Term): { label: string; from: 
   return out;
 }
 
-/** From / To inputs with quick presets. */
-export function RangePicker({ from, to, today, term, onChange }: { from: string; to: string; today: string; term: Term; onChange: (from: string, to: string) => void }) {
+/**
+ * From / To inputs with quick presets. `fieldsClassName` replaces the From / To row's layout and
+ * `dateClassName` the width of the two date inputs (the Students list uses two columns on a phone);
+ * left out, the row is the usual wrapping one with 10rem inputs.
+ */
+export function RangePicker({
+  from,
+  to,
+  today,
+  term,
+  onChange,
+  fieldsClassName = "flex flex-wrap items-end gap-2",
+  dateClassName = "w-40",
+}: {
+  from: string;
+  to: string;
+  today: string;
+  term: Term;
+  onChange: (from: string, to: string) => void;
+  fieldsClassName?: string;
+  dateClassName?: string;
+}) {
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-end gap-2">
+      <div className={fieldsClassName}>
         <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
           From
-          <input type="date" className={cn(inputClass, "w-40")} value={from} max={to || today || undefined} onChange={(e) => onChange(e.target.value, to)} />
+          <input type="date" className={cn(inputClass, dateClassName)} value={from} max={to || today || undefined} onChange={(e) => onChange(e.target.value, to)} />
         </label>
         <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
           To
-          <input type="date" className={cn(inputClass, "w-40")} value={to} min={from || undefined} onChange={(e) => onChange(from, e.target.value)} />
+          <input type="date" className={cn(inputClass, dateClassName)} value={to} min={from || undefined} onChange={(e) => onChange(from, e.target.value)} />
         </label>
         {from || to ? (
-          <button type="button" className="h-9 px-1 text-[13px] font-semibold text-primary hover:underline" onClick={() => onChange("", "")}>
+          <button type="button" className="h-9 justify-self-start px-1 text-[13px] font-semibold text-primary hover:underline" onClick={() => onChange("", "")}>
             Clear dates
           </button>
         ) : null}
@@ -87,8 +108,8 @@ function Stat({ label, value, tone }: { label: string; value: React.ReactNode; t
   );
 }
 
-/** The result for one range: working days = present + absent, and the %. */
-export function RangeResultView({ r }: { r: RangeResult }) {
+/** The result for one range: working days = present + absent, and the %. `placementThreshold` adds a line when the % is under it. */
+export function RangeResultView({ r, placementThreshold }: { r: RangeResult; placementThreshold?: number }) {
   const s = r.summary;
   if (r.outside_term) return <p className={NOTICE.muted}>These dates are outside the current term, so no day counts.</p>;
   return (
@@ -121,6 +142,9 @@ export function RangeResultView({ r }: { r: RangeResult }) {
         ) : null}
         .
       </p>
+      {s.pct !== null && placementThreshold && s.pct < placementThreshold ? (
+        <p className="text-xs text-muted-foreground">Below the {placementThreshold}% placement target.</p>
+      ) : null}
       {s.not_marked_days > 0 ? (
         <p className="text-xs text-muted-foreground">
           {s.not_marked_days} class day{s.not_marked_days === 1 ? "" : "s"} in this range {s.not_marked_days === 1 ? "has" : "have"} no mark yet, so{" "}
@@ -134,7 +158,19 @@ export function RangeResultView({ r }: { r: RangeResult }) {
 }
 
 /** One student's counts for a date range (student detail page). */
-export function DateRangeCard({ niatId, today, term, fetchRange }: { niatId: string; today: string; term: Term; fetchRange: (from: string, to: string) => Promise<RangeResult> }) {
+export function DateRangeCard({
+  niatId,
+  today,
+  term,
+  fetchRange,
+  placementThreshold,
+}: {
+  niatId: string;
+  today: string;
+  term: Term;
+  fetchRange: (from: string, to: string) => Promise<RangeResult>;
+  placementThreshold?: number;
+}) {
   const [range, setRange] = useState({ from: "", to: "" });
   const ready = range.from !== "" && range.to !== "" && range.from <= range.to;
   const result = useQuery({
@@ -155,8 +191,12 @@ export function DateRangeCard({ niatId, today, term, fetchRange }: { niatId: str
       {!ready ? (
         <p className="text-[13px] text-muted-foreground">{range.from && range.to ? "The To date must be on or after the From date." : "Choose both dates."}</p>
       ) : null}
-      {ready && result.error ? <p className="text-[13px] text-red-700 dark:text-red-400">{result.error.message}</p> : null}
-      {ready && result.data ? <RangeResultView r={result.data} /> : null}
+      {ready && result.error ? <InlineError message={result.error.message} onRetry={() => void result.refetch()} /> : null}
+      {ready && result.data ? (
+        <div aria-busy={result.isPlaceholderData} className={cn("transition-opacity", result.isPlaceholderData && STALE_CLASS)}>
+          <RangeResultView r={result.data} placementThreshold={placementThreshold} />
+        </div>
+      ) : null}
     </section>
   );
 }

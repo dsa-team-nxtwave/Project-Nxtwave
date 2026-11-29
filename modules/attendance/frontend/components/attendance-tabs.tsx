@@ -10,6 +10,7 @@ Date : 17 Nov 2026
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { cn } from "@/common/lib/utils";
 
 const TABS = [
@@ -23,8 +24,26 @@ const TABS = [
 export function AttendanceTabs({ showStudents = false }: { showStudents?: boolean }) {
   const pathname = usePathname();
   const tabs = showStudents ? [...TABS, { href: "/attendance/students", label: "Students" }] : TABS;
+  const navRef = useRef<HTMLElement>(null);
+
+  // On a phone the bar scrolls sideways: bring the current tab into view. Only the bar scrolls, never the page.
+  useEffect(() => {
+    const nav = navRef.current;
+    const current = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !current) return;
+    const navBox = nav.getBoundingClientRect();
+    const tabBox = current.getBoundingClientRect();
+    if (tabBox.left < navBox.left) nav.scrollLeft -= navBox.left - tabBox.left;
+    else if (tabBox.right > navBox.right) nav.scrollLeft += tabBox.right - navBox.right;
+  }, [pathname]);
+
   return (
-    <nav aria-label="DSA attendance sections" className="flex flex-wrap gap-1 border-b border-border">
+    <nav
+      ref={navRef}
+      aria-label="DSA attendance sections"
+      // The divider is an inset line inside the scroll box, so the current tab's underline sits on it rather than being clipped.
+      className="flex gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--color-border)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
       {tabs.map((tab) => {
         // Students stays highlighted on a student's own page.
         const active = pathname === tab.href || (tab.href === "/attendance/students" && pathname.startsWith(tab.href + "/"));
@@ -34,7 +53,7 @@ export function AttendanceTabs({ showStudents = false }: { showStudents?: boolea
             href={tab.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "-mb-px flex min-h-11 items-center border-b-2 px-3.5 text-sm font-semibold",
+              "flex min-h-11 shrink-0 items-center border-b-2 px-3.5 text-sm font-semibold whitespace-nowrap",
               active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >

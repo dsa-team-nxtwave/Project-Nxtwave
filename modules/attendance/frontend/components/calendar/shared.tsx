@@ -19,14 +19,42 @@ import type { AdminRef, CalendarEntryRange, CalendarImpact, DayType, EntryKey, E
  * attendance service (stats.ResolveDay); this only formats what it returns.
  */
 
-/** Day kinds: names, the month-view cell colour and a chip colour. */
-export const KIND_INFO: Record<DayType | "sunday", { label: string; cell: string; chip: string }> = {
-  working: { label: "Working", cell: "bg-card", chip: "bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900" },
-  holiday: { label: "Holiday", cell: "bg-slate-100 dark:bg-slate-800/70", chip: "bg-slate-100 text-slate-700 ring-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-600" },
-  exam: { label: "Exam", cell: "bg-amber-50 dark:bg-amber-950/40", chip: "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900" },
-  exam_prep: { label: "Exam preparation", cell: "bg-rose-50 dark:bg-rose-950/40", chip: "bg-rose-50 text-rose-800 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900" },
-  event: { label: "Event", cell: "bg-blue-50 dark:bg-blue-950/40", chip: "bg-blue-50 text-blue-800 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900" },
-  sunday: { label: "Sunday", cell: "bg-muted/70", chip: "bg-muted text-muted-foreground ring-border" },
+/**
+ * Day kinds: names, the month-view cell colour, a left-edge accent for the cell and legend (the
+ * tints alone are too close in dark mode) and a chip colour.
+ */
+export const KIND_INFO: Record<DayType | "sunday", { label: string; cell: string; accent: string; chip: string }> = {
+  working: {
+    label: "Working",
+    cell: "bg-card",
+    accent: "border-l-transparent",
+    chip: "bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
+  },
+  holiday: {
+    label: "Holiday",
+    cell: "bg-slate-100 dark:bg-slate-700/60",
+    accent: "border-l-slate-400",
+    chip: "bg-slate-100 text-slate-700 ring-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-600",
+  },
+  exam: {
+    label: "Exam",
+    cell: "bg-amber-50 dark:bg-amber-900/40",
+    accent: "border-l-amber-500",
+    chip: "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900",
+  },
+  exam_prep: {
+    label: "Exam preparation",
+    cell: "bg-rose-50 dark:bg-rose-900/40",
+    accent: "border-l-rose-500",
+    chip: "bg-rose-50 text-rose-800 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-900",
+  },
+  event: {
+    label: "Event",
+    cell: "bg-blue-50 dark:bg-blue-900/40",
+    accent: "border-l-blue-500",
+    chip: "bg-blue-50 text-blue-800 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900",
+  },
+  sunday: { label: "Sunday", cell: "bg-muted/70", accent: "border-l-transparent", chip: "bg-muted text-muted-foreground ring-border" },
 };
 export const kindLabel = (k: string) => (KIND_INFO[k as DayType | "sunday"] ?? KIND_INFO.working).label;
 export const DAY_TYPES: DayType[] = ["holiday", "exam", "exam_prep", "event", "working"];
@@ -52,7 +80,7 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n ==
 
 /** A form control on these pages. */
 export const fieldClass =
-  "h-9 w-full rounded-lg border border-input bg-card px-2.5 text-[13px] text-foreground placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
+  "h-9 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 text-[13px] text-foreground placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 export const DANGER = "bg-red-700 text-white hover:bg-red-800 dark:bg-red-600 dark:hover:bg-red-700";
 
 export type Msg = { ok: boolean; text: string } | null;
@@ -96,7 +124,8 @@ export function Modal({ open, onClose, title, description, children }: { open: b
           <DialogTitle className="text-lg">{title}</DialogTitle>
           {description ? <DialogDescription className="text-[13px]">{description}</DialogDescription> : null}
         </DialogHeader>
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 py-4 text-[13px]">{children}</div>
+        {/* Children keep their own height (shrink-0), so a capped table such as the deletion preview scrolls itself instead of being squashed; the body scrolls as a whole. */}
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 py-4 text-[13px] *:shrink-0">{children}</div>
       </DialogContent>
     </Dialog>
   );

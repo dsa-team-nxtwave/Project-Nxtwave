@@ -9,12 +9,12 @@ Date : 19 Nov 2026
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { FileSpreadsheet, Printer } from "lucide-react";
+import { ChevronRight, ExternalLink, FileSpreadsheet, Printer } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { StatusPill } from "@/common/components/chips";
 import { Dropdown } from "@/common/components/dropdown";
-import { EmptyState } from "@/common/components/empty-state";
 import { asOptions } from "@/common/lib/options";
 import { searchMatcher } from "@/common/lib/search";
 import { PageHeader } from "@/common/components/page-header";
@@ -25,6 +25,7 @@ import { formatDate } from "@/common/lib/dates";
 import { cn } from "@/common/lib/utils";
 import { unmarkedHallsAction } from "@nxtone/attendance-ui/actions";
 import { attendanceApi } from "@nxtone/attendance-ui/api";
+import { InlineError, LoadError, STALE_CLASS } from "@nxtone/attendance-ui/components/states";
 import type { Analytics, AnalyticsPeriod, AnalyticsQuery, AnalyticsShow, AnalyticsStudent, DayTally, GroupTally, Tally } from "@nxtone/attendance-ui/types";
 
 /*
@@ -89,6 +90,10 @@ export function AnalyticsView() {
   // Custom dates in state too, so changing From then To never loses one.
   const [dates, setDates] = useState({ from: params.get("from") ?? "", to: params.get("to") ?? "" });
   const customOk = dates.from !== "" && dates.to !== "" && dates.from <= dates.to;
+  // Custom with missing or reversed dates: the last report would be for other dates, so it is
+  // hidden and Excel / Print wait until the dates are valid.
+  const needDates = view === "custom" && !customOk;
+  const reversed = view === "custom" && dates.from !== "" && dates.to !== "" && dates.from > dates.to;
   const [drill, setDrill] = useState<Drill | null>(null);
   const [exporting, setExporting] = useState(false);
   // A failed export, shown in red in the filter card (cleared by the next export).
@@ -143,10 +148,10 @@ export function AnalyticsView() {
           title="DSA attendance analytics"
           actions={
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" className="h-10 px-3.5" onClick={exportExcel} disabled={!a || exporting}>
+              <Button variant="outline" className="h-10 px-3.5" onClick={exportExcel} disabled={!a || needDates || exporting}>
                 <FileSpreadsheet className="size-4" /> {exporting ? "Preparing…" : "Excel"}
               </Button>
-              <Button variant="outline" className="h-10 px-3.5" onClick={() => window.print()} disabled={!a}>
+              <Button variant="outline" className="h-10 px-3.5" onClick={() => window.print()} disabled={!a || needDates}>
                 <Printer className="size-4" /> Print
               </Button>
             </div>
@@ -209,6 +214,11 @@ export function AnalyticsView() {
                   setParam({ to: e.target.value || null });
                 }}
               />
+              {reversed ? (
+                <p role="alert" className="basis-full text-sm text-destructive">
+                  Start date must be on or before the end date.
+                </p>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -257,23 +267,27 @@ export function AnalyticsView() {
       </section>
 
       {res.isError ? (
-        <EmptyState title="Couldn't load analytics" description={res.error.message} />
+        <LoadError title="Couldn't load analytics" error={res.error} onRetry={() => res.refetch()} />
+      ) : needDates ? (
+        <p className="rounded-xl border border-dashed border-border bg-surface-subtle px-4 py-8 text-center text-sm text-muted-foreground">
+          {reversed ? "Fix the dates above to see the report." : "Choose the dates to see the report."}
+        </p>
       ) : !a ? (
-        view === "custom" && !customOk ? (
-          <p className="rounded-xl border border-dashed border-border bg-surface-subtle px-4 py-8 text-center text-sm text-muted-foreground">Choose the dates to see the report.</p>
-        ) : (
-          <div className="flex flex-col gap-4" aria-busy="true">
-            <Skeleton className="h-16 rounded-xl" />
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-              {Array.from({ length: 5 }, (_, i) => (
-                <Skeleton key={i} className="h-28 rounded-xl" />
-              ))}
-            </div>
-            <Skeleton className="h-64 rounded-xl" />
+        <div className="flex flex-col gap-4" aria-busy="true">
+          <Skeleton className="h-16 rounded-xl" />
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
+            {Array.from({ length: 5 }, (_, i) => (
+              <Skeleton key={i} className={cn("h-28 rounded-xl", i === 0 && "col-span-2 xl:col-span-1")} />
+            ))}
           </div>
-        )
+          <Skeleton className="h-64 rounded-xl" />
+        </div>
       ) : (
-        <div className="flex flex-col gap-5" data-testid="analytics-report">
+        <div
+          className={cn("attendance-report flex flex-col gap-5 transition-opacity", res.isPlaceholderData && STALE_CLASS)}
+          aria-busy={res.isPlaceholderData}
+          data-testid="analytics-report"
+        >
           <ReportHeader a={a} />
           <Kpis a={a} onDrill={setDrill} />
           <UnmarkedHalls a={a} degree={degree} hall={hall} section={section} />
@@ -283,7 +297,7 @@ export function AnalyticsView() {
             </p>
           ) : (
             <>
-              <div className="grid gap-5 lg:grid-cols-[3fr_2fr]">
+              <div className="grid gap-5 lg:grid-cols-[3fr_2fr] print:grid-cols-[7fr_3fr]">
                 <DegreeSection a={a} onDrill={setDrill} />
                 <InsightsCard a={a} />
               </div>
@@ -298,7 +312,7 @@ export function AnalyticsView() {
           </p>
         </div>
       )}
-      {a ? <AnalyticsDrill a={a} query={query} drill={drill} onClose={() => setDrill(null)} /> : null}
+      {a && !needDates ? <AnalyticsDrill a={a} query={query} drill={drill} onClose={() => setDrill(null)} /> : null}
     </div>
   );
 }
@@ -318,17 +332,20 @@ function UnmarkedHalls({ a, degree, hall, section }: { a: Analytics; degree: str
   });
   const r = res.data;
   const single = a.from === a.to;
-  const subtitle = !r
-    ? "Checking every hall…"
-    : r.counted === 0
-      ? "No class days in these dates"
-      : single
-        ? "Students whose day counts but who have no mark"
-        : `${r.counted} class day${r.counted === 1 ? "" : "s"} · ${r.fullyMarked} fully marked · ${r.days.length} with halls left`;
+  const subtitle = res.isError
+    ? "Couldn't check the halls"
+    : !r
+      ? "Checking every hall…"
+      : r.counted === 0
+        ? "No class days in these dates"
+        : single
+          ? "Students whose day counts but who have no mark"
+          : `${r.counted} class day${r.counted === 1 ? "" : "s"} · ${r.fullyMarked} fully marked · ${r.days.length} with halls left`;
   return (
-    <Panel title="Halls not marked" subtitle={subtitle}>
+    // Never printed half-loaded ("Checking every hall…" with a skeleton).
+    <Panel title="Halls not marked" subtitle={subtitle} className={cn(!r && !res.isError && "print:hidden")}>
       {res.isError ? (
-        <p className="text-sm text-destructive">{res.error.message}</p>
+        <InlineError message={res.error.message} onRetry={() => res.refetch()} />
       ) : !r ? (
         <Skeleton className="h-16 rounded-lg" />
       ) : r.counted === 0 ? (
@@ -367,7 +384,7 @@ function ReportHeader({ a }: { a: Analytics }) {
     <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-1 pb-4">
       <div>
         <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">DSA attendance report</p>
-        <h3 className="mt-1 font-heading text-2xl font-semibold tracking-tight text-foreground">{periodLabel(a)}</h3>
+        <h2 className="mt-1 font-heading text-2xl font-semibold tracking-tight text-foreground">{periodLabel(a)}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{scopeLabel(a.filter)}</p>
       </div>
       <p className="text-xs text-muted-foreground">Generated {istTime.format(new Date(a.generated_at))} IST</p>
@@ -436,7 +453,8 @@ function AnalyticsDrill({ a, query, drill, onClose }: { a: Analytics; query: Ana
         }
       }}
     >
-      <SheetContent className="w-full gap-0 sm:max-w-lg">
+      {/* Same data-[side=right] prefix as the shared Sheet's own width classes, so these replace them. */}
+      <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
         <SheetHeader className="border-b border-border pr-12">
           <SheetTitle>{drill?.title}</SheetTitle>
           <SheetDescription>
@@ -444,7 +462,7 @@ function AnalyticsDrill({ a, query, drill, onClose }: { a: Analytics; query: Ana
           </SheetDescription>
         </SheetHeader>
         <div className="flex flex-wrap items-center gap-2 border-b border-border p-4">
-          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or NIAT ID" aria-label="Search students" className={cn(control, "flex-1 sm:w-auto")} />
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or NIAT ID" aria-label="Search students" className={cn(control, "min-w-0 flex-1 sm:w-auto")} />
           {sorts.length > 1 ? (
             <Dropdown
               aria-label="Sort"
@@ -463,7 +481,9 @@ function AnalyticsDrill({ a, query, drill, onClose }: { a: Analytics; query: Ana
               ))}
             </div>
           ) : res.isError ? (
-            <p className="p-4 text-sm text-destructive">{res.error.message}</p>
+            <div className="p-4">
+              <InlineError message={res.error.message} onRetry={() => res.refetch()} />
+            </div>
           ) : rows.length === 0 ? (
             <p className="p-4 text-sm text-muted-foreground">{term ? `No student matches “${search.trim()}”.` : "No student in this group."}</p>
           ) : (
@@ -473,6 +493,8 @@ function AnalyticsDrill({ a, query, drill, onClose }: { a: Analytics; query: Ana
                   <div className="min-w-0 flex-1">
                     <Link href={`/students/${r.niat_id}`} target="_blank" className="truncate text-sm font-semibold hover:text-primary hover:underline">
                       {r.name}
+                      <ExternalLink aria-hidden className="ml-1 inline size-3 align-baseline text-muted-foreground" />
+                      <span className="sr-only"> (opens in a new tab)</span>
                     </Link>
                     <div className="font-mono text-xs text-muted-foreground">
                       {r.niat_id} · {r.degree} · {r.section} · {hallLabel(r.hall_no)}
@@ -483,7 +505,13 @@ function AnalyticsDrill({ a, query, drill, onClose }: { a: Analytics; query: Ana
                       </div>
                     ) : null}
                   </div>
-                  <span className="shrink-0 text-sm font-semibold tabular">{metric(r)}</span>
+                  {multi ? (
+                    <span className="shrink-0 text-sm font-semibold tabular">{metric(r)}</span>
+                  ) : (
+                    <span className="shrink-0">
+                      <StatusPill tone={r.present ? "accent" : r.absent ? "danger" : "neutral"}>{dayMark(r)}</StatusPill>
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -505,29 +533,51 @@ function Change({ a }: { a: Analytics }) {
   const c = a.insights.change;
   if (c === null) return <>{a.days === 1 ? "No earlier working day in the last 14 days" : "No marks in the previous period"} to compare</>;
   const word = c > 0 ? "up" : c < 0 ? "down" : "no change";
+  const { from, to } = a.previous;
+  // "15–21 Nov 2026" when the previous range sits in one month.
+  const range = from.slice(0, 7) === to.slice(0, 7) ? `${Number(from.slice(8, 10))}–${formatDate(to)}` : `${formatDate(from)} – ${formatDate(to)}`;
   return (
-    <>
-      {c > 0 ? "▲" : c < 0 ? "▼" : "■"} {c === 0 ? word : `${word} ${Math.abs(c).toFixed(2)} pts`} vs{" "}
-      {a.period === "lastmonth"
-        ? monthName.format(new Date(`${a.previous.from}T00:00:00Z`))
-        : a.previous.from === a.previous.to
-          ? formatDate(a.previous.from)
-          : `${formatDate(a.previous.from)} – ${formatDate(a.previous.to)}`}
-    </>
+    <span className={cn("font-semibold", c > 0 ? "text-accent-strong" : c < 0 ? "text-warning" : "text-muted-foreground")}>
+      <span aria-hidden>{c > 0 ? "▲" : c < 0 ? "▼" : "■"}</span> {c === 0 ? word : `${word} ${Math.abs(c).toFixed(2)} pts`} vs{" "}
+      {a.period === "lastmonth" ? monthName.format(new Date(`${from}T00:00:00Z`)) : from === to ? formatDate(from) : range}
+    </span>
   );
 }
 
-function Kpi({ label, value, note, hero, onClick }: { label: string; value: string; note?: React.ReactNode; hero?: boolean; onClick?: () => void }) {
+function Kpi({
+  label,
+  value,
+  note,
+  hero,
+  className,
+  onClick,
+}: {
+  label: string;
+  value: string;
+  note?: React.ReactNode;
+  hero?: boolean;
+  className?: string;
+  onClick?: () => void;
+}) {
   const body = (
     <>
-      <span className="text-[13px] font-medium text-sidebar-foreground">{label}</span>
-      <span className={cn("font-heading text-[30px] leading-tight font-semibold tracking-tight tabular", hero && "text-primary")}>{value}</span>
+      <span className={cn("text-[13px] font-medium text-sidebar-foreground", onClick && "pr-5 print:pr-0")}>{label}</span>
+      <span className={cn("font-heading text-[30px] leading-tight font-semibold tracking-tight tabular print:text-2xl", hero && "text-primary")}>{value}</span>
       {note ? <span className="text-xs text-muted-foreground">{note}</span> : null}
     </>
   );
-  const cls = cn("flex flex-col gap-1 rounded-xl border bg-card px-4 py-3.5 text-left", hero ? "border-accent-border bg-accent/40" : "border-border");
+  const cls = cn("flex flex-col gap-1 rounded-xl border bg-card px-4 py-3.5 text-left", hero ? "border-accent-border bg-accent/40" : "border-border", className);
   return onClick ? (
-    <button type="button" onClick={onClick} className={cn(cls, "transition-colors hover:border-primary/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none")}>
+    // A chevron marks the cards that open a student list; static cards have none.
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(cls, "group relative transition-colors hover:border-primary/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none")}
+    >
+      <ChevronRight
+        aria-hidden
+        className="absolute top-3.5 right-3 size-4 text-muted-foreground transition-colors group-hover:text-primary group-focus-visible:text-primary print:hidden"
+      />
       {body}
     </button>
   ) : (
@@ -542,7 +592,16 @@ function Kpis({ a, onDrill }: { a: Analytics; onDrill: OnDrill }) {
   const open = (title: string, show: AnalyticsShow, focus: Focus, count: number) => (count > 0 ? () => onDrill({ title, show, focus }) : undefined);
   const unmarked = multi ? t.unmarked_students : t.unmarked;
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+    // Hero first: full width below xl (then a 2 × 2 grid), one row of five on xl and on paper.
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-5 print:grid-cols-5">
+      <Kpi
+        label="DSA attendance"
+        value={pct(t.pct)}
+        hero
+        className="col-span-2 xl:col-span-1 print:col-span-1"
+        note={<Change a={a} />}
+        onClick={open("DSA attendance by student", "all", "pct", t.students)}
+      />
       <Kpi label="Eligible students" value={num(t.students)} note={multi ? `with a class in ${wd}` : "with class on this day"} onClick={open("Eligible students", "all", "pct", t.students)} />
       {multi ? (
         <>
@@ -555,7 +614,6 @@ function Kpis({ a, onDrill }: { a: Analytics; onDrill: OnDrill }) {
           <Kpi label="Students absent" value={num(t.absent)} onClick={open("Students absent", "absent", "absent", t.absent)} />
         </>
       )}
-      <Kpi label="DSA attendance" value={pct(t.pct)} hero note={<Change a={a} />} onClick={open("DSA attendance by student", "all", "pct", t.students)} />
       <Kpi
         label={multi ? "Students with unmarked days" : "Students unmarked"}
         value={num(unmarked)}
@@ -568,9 +626,9 @@ function Kpis({ a, onDrill }: { a: Analytics; onDrill: OnDrill }) {
 
 /* ---------- shared pieces ---------- */
 
-function Panel({ title, subtitle, legend, children }: { title: string; subtitle?: string; legend?: boolean; children: React.ReactNode }) {
+function Panel({ title, subtitle, legend, className, children }: { title: string; subtitle?: string; legend?: boolean; className?: string; children: React.ReactNode }) {
   return (
-    <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-5 break-inside-avoid">
+    <section className={cn("flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-5 break-inside-avoid", className)}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold text-foreground">{title}</h3>
@@ -587,10 +645,10 @@ function PresentAbsentLegend() {
   return (
     <div className="flex items-center gap-3 text-xs text-muted-foreground">
       <span className="flex items-center gap-1.5">
-        <span className="size-2.5 rounded-full bg-viz-present" /> Present
+        <span className="size-2.5 rounded-full bg-viz-present print-exact" /> Present
       </span>
       <span className="flex items-center gap-1.5">
-        <span className="size-2.5 rounded-full bg-viz-absent" /> Absent
+        <span className="size-2.5 rounded-full bg-viz-absent print-exact" /> Absent
       </span>
     </div>
   );
@@ -636,9 +694,9 @@ function SplitBar({ t, tip }: { t: Tally; tip: ReturnType<ReturnType<typeof useT
   const marked = t.present + t.absent;
   const p = marked ? (t.present / marked) * 100 : 0;
   return (
-    <div className="flex h-3 flex-1 gap-[2px] overflow-hidden rounded-full bg-muted" {...tip}>
-      {t.present > 0 ? <div className="h-full rounded-l-full bg-viz-present" style={{ width: `${p}%` }} /> : null}
-      {t.absent > 0 ? <div className="h-full flex-1 rounded-r-full bg-viz-absent" /> : null}
+    <div role="img" className="flex h-3 flex-1 gap-[2px] overflow-hidden rounded-full bg-muted print-exact print:ring-1 print:ring-border print:ring-inset" {...tip}>
+      {t.present > 0 ? <div className="h-full rounded-l-full bg-viz-present print-exact" style={{ width: `${p}%` }} /> : null}
+      {t.absent > 0 ? <div className="h-full flex-1 rounded-r-full bg-viz-absent print-exact" /> : null}
     </div>
   );
 }
@@ -655,7 +713,7 @@ function RowButton({ label, onClick, children }: { label: string; onClick: () =>
         onClick();
       }}
       aria-label={label}
-      className="rounded font-semibold text-foreground underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+      className="rounded font-semibold whitespace-nowrap text-foreground underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
     >
       {children}
     </button>
@@ -664,6 +722,18 @@ function RowButton({ label, onClick, children }: { label: string; onClick: () =>
 
 const hallDrill = (h: GroupTally): Drill => ({ title: `${h.degree} · ${hallLabel(h.hall ?? "")}`, show: "all", focus: "pct", degree: h.degree, hall: h.hall ?? "" });
 const th = "px-2 py-2 text-right font-medium";
+
+/** A table that scrolls sideways on phones, with a fade on the right edge as the scroll cue (scrollbars are hidden app-wide). */
+function ScrollTable({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="relative">
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm whitespace-nowrap print:text-xs print:whitespace-normal print:[&_td]:px-1 print:[&_th]:px-1">{children}</table>
+      </div>
+      <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-linear-to-l from-card to-transparent sm:hidden print:hidden" />
+    </div>
+  );
+}
 
 /* ---------- degree ---------- */
 
@@ -683,42 +753,40 @@ function DegreeSection({ a, onDrill }: { a: Analytics; onDrill: OnDrill }) {
           </div>
         ))}
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-border text-xs text-muted-foreground">
-              <th className="py-2 pr-3 text-left font-medium">Degree</th>
-              <th className={th}>Students</th>
-              <th className={th}>Present{multi ? <span className="block font-normal">student-days</span> : null}</th>
-              <th className={th}>Absent{multi ? <span className="block font-normal">student-days</span> : null}</th>
-              <th className={th}>Unmarked</th>
-              {multi ? <th className={th}>Present / day</th> : null}
-              <th className="py-2 pl-2 text-right font-medium">DSA attendance</th>
+      <ScrollTable>
+        <thead>
+          <tr className="border-b border-border text-xs text-muted-foreground">
+            <th className="py-2 pr-3 text-left font-medium">Degree</th>
+            <th className={th}>Students</th>
+            <th className={th}>Present{multi ? <span className="block font-normal">student-days</span> : null}</th>
+            <th className={th}>Absent{multi ? <span className="block font-normal">student-days</span> : null}</th>
+            <th className={th}>Unmarked</th>
+            {multi ? <th className={th}>Present / day</th> : null}
+            <th className="py-2 pl-2 text-right font-medium">DSA attendance</th>
+          </tr>
+        </thead>
+        <tbody className="tabular">
+          {rows.map(({ name, t, total }) => (
+            <tr key={name} className={cn(total ? "border-t-2 border-border font-semibold" : "border-b border-border/60", t.students ? rowHover : "")} onClick={t.students ? () => onDrill(degreeDrill(name, total)) : undefined}>
+              <td className="py-2 pr-3 text-foreground">
+                {t.students ? (
+                  <RowButton label={`Show ${total ? "all" : name} students`} onClick={() => onDrill(degreeDrill(name, total))}>
+                    {name}
+                  </RowButton>
+                ) : (
+                  name
+                )}
+              </td>
+              <td className="px-2 py-2 text-right">{num(t.students)}</td>
+              <td className="px-2 py-2 text-right">{num(t.present)}</td>
+              <td className="px-2 py-2 text-right">{num(t.absent)}</td>
+              <td className="px-2 py-2 text-right">{num(t.unmarked)}</td>
+              {multi ? <td className="px-2 py-2 text-right">{dec(t.avg_present)}</td> : null}
+              <td className="py-2 pl-2 text-right font-semibold text-foreground">{pct(t.pct)}</td>
             </tr>
-          </thead>
-          <tbody className="tabular">
-            {rows.map(({ name, t, total }) => (
-              <tr key={name} className={cn(total ? "border-t-2 border-border font-semibold" : "border-b border-border/60", t.students ? rowHover : "")} onClick={t.students ? () => onDrill(degreeDrill(name, total)) : undefined}>
-                <td className="py-2 pr-3 text-foreground">
-                  {t.students ? (
-                    <RowButton label={`Show ${total ? "all" : name} students`} onClick={() => onDrill(degreeDrill(name, total))}>
-                      {name}
-                    </RowButton>
-                  ) : (
-                    name
-                  )}
-                </td>
-                <td className="px-2 py-2 text-right">{num(t.students)}</td>
-                <td className="px-2 py-2 text-right">{num(t.present)}</td>
-                <td className="px-2 py-2 text-right">{num(t.absent)}</td>
-                <td className="px-2 py-2 text-right">{num(t.unmarked)}</td>
-                {multi ? <td className="px-2 py-2 text-right">{dec(t.avg_present)}</td> : null}
-                <td className="py-2 pl-2 text-right font-semibold text-foreground">{pct(t.pct)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          ))}
+        </tbody>
+      </ScrollTable>
       {tip.view}
     </Panel>
   );
@@ -796,8 +864,8 @@ function HallPctChart({ a, onDrill }: { a: Analytics; onDrill: OnDrill }) {
                   }}
                 >
                   <span className="truncate text-sm text-foreground">{hallLabel(h.hall ?? "")}</span>
-                  <div className="h-3 rounded-full bg-muted">
-                    <div className="h-full rounded-full bg-viz-present" style={{ width: `${h.pct ?? 0}%` }} />
+                  <div className="h-3 rounded-full bg-muted print-exact print:ring-1 print:ring-border print:ring-inset">
+                    <div className="h-full rounded-full bg-viz-present print-exact" style={{ width: `${h.pct ?? 0}%` }} />
                   </div>
                   <span className="text-right text-sm font-semibold text-foreground tabular">{pct(h.pct)}</span>
                 </div>
@@ -815,46 +883,44 @@ function HallTable({ a, onDrill }: { a: Analytics; onDrill: OnDrill }) {
   const tip = useTip();
   return (
     <Panel title="Hall-wise attendance" subtitle={multi ? "Present and absent are student-days" : undefined} legend>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-border text-xs text-muted-foreground">
-              <th className="py-2 pr-3 text-left font-medium">Degree</th>
-              <th className="px-2 py-2 text-left font-medium">Hall</th>
-              <th className={th}>Students</th>
-              <th className={th}>Present</th>
-              <th className={th}>Absent</th>
-              <th className={th}>Unmarked</th>
-              {multi ? <th className={th}>Present / day</th> : null}
-              <th className="hidden w-40 px-3 py-2 text-left font-medium sm:table-cell">Present vs absent</th>
-              <th className="py-2 pl-2 text-right font-medium">DSA attendance</th>
-            </tr>
-          </thead>
-          <tbody className="tabular">
-            {byDegree(a.halls).map(([deg, halls]) =>
-              halls.map((h, i) => (
-                <tr key={deg + (h.hall ?? "")} className={cn("border-b border-border/60", i === 0 && "border-t border-t-border", rowHover)} onClick={() => onDrill(hallDrill(h))}>
-                  <td className="py-2 pr-3 font-semibold text-foreground">{i === 0 ? deg : ""}</td>
-                  <td className="px-2 py-2 text-foreground">
-                    <RowButton label={`Show ${deg} ${hallLabel(h.hall ?? "")} students`} onClick={() => onDrill(hallDrill(h))}>
-                      {hallLabel(h.hall ?? "")}
-                    </RowButton>
-                  </td>
-                  <td className="px-2 py-2 text-right">{num(h.students)}</td>
-                  <td className="px-2 py-2 text-right">{num(h.present)}</td>
-                  <td className="px-2 py-2 text-right">{num(h.absent)}</td>
-                  <td className="px-2 py-2 text-right">{num(h.unmarked)}</td>
-                  {multi ? <td className="px-2 py-2 text-right">{dec(h.avg_present)}</td> : null}
-                  <td className="hidden px-3 py-2 sm:table-cell">
-                    <SplitBar t={h} tip={tip.bind(tallyLines(`${deg} · ${hallLabel(h.hall ?? "")}`, h, multi))} />
-                  </td>
-                  <td className="py-2 pl-2 text-right font-semibold text-foreground">{pct(h.pct)}</td>
-                </tr>
-              )),
-            )}
-          </tbody>
-        </table>
-      </div>
+      <ScrollTable>
+        <thead>
+          <tr className="border-b border-border text-xs text-muted-foreground">
+            <th className="py-2 pr-3 text-left font-medium">Degree</th>
+            <th className="px-2 py-2 text-left font-medium">Hall</th>
+            <th className={th}>Students</th>
+            <th className={th}>Present</th>
+            <th className={th}>Absent</th>
+            <th className={th}>Unmarked</th>
+            {multi ? <th className={th}>Present / day</th> : null}
+            <th className="hidden w-40 px-3 py-2 text-left font-medium sm:table-cell">Present vs absent</th>
+            <th className="py-2 pl-2 text-right font-medium">DSA attendance</th>
+          </tr>
+        </thead>
+        <tbody className="tabular">
+          {byDegree(a.halls).map(([deg, halls]) =>
+            halls.map((h, i) => (
+              <tr key={deg + (h.hall ?? "")} className={cn("border-b border-border/60", i === 0 && "border-t border-t-border", rowHover)} onClick={() => onDrill(hallDrill(h))}>
+                <td className="py-2 pr-3 font-semibold text-foreground">{i === 0 ? deg : ""}</td>
+                <td className="px-2 py-2 text-foreground">
+                  <RowButton label={`Show ${deg} ${hallLabel(h.hall ?? "")} students`} onClick={() => onDrill(hallDrill(h))}>
+                    {hallLabel(h.hall ?? "")}
+                  </RowButton>
+                </td>
+                <td className="px-2 py-2 text-right">{num(h.students)}</td>
+                <td className="px-2 py-2 text-right">{num(h.present)}</td>
+                <td className="px-2 py-2 text-right">{num(h.absent)}</td>
+                <td className="px-2 py-2 text-right">{num(h.unmarked)}</td>
+                {multi ? <td className="px-2 py-2 text-right">{dec(h.avg_present)}</td> : null}
+                <td className="hidden px-3 py-2 sm:table-cell">
+                  <SplitBar t={h} tip={tip.bind(tallyLines(`${deg} · ${hallLabel(h.hall ?? "")}`, h, multi))} />
+                </td>
+                <td className="py-2 pl-2 text-right font-semibold text-foreground">{pct(h.pct)}</td>
+              </tr>
+            )),
+          )}
+        </tbody>
+      </ScrollTable>
       {tip.view}
     </Panel>
   );
@@ -894,15 +960,21 @@ function DailyTrend({ a }: { a: Analytics }) {
               {a.daily.map((d) => {
                 const h = ((d.present + d.absent) / max) * 100;
                 return (
-                  <div key={d.date} tabIndex={0} className="relative flex h-full min-w-0 flex-1 flex-col justify-end outline-none" {...tip.bind(tallyLines(formatDate(d.date), d, false))}>
+                  <div
+                    key={d.date}
+                    role="img"
+                    tabIndex={0}
+                    className="relative flex h-full min-w-0 flex-1 flex-col justify-end rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                    {...tip.bind(tallyLines(formatDate(d.date), d, false))}
+                  >
                     {showPct ? (
                       <span className="absolute inset-x-0 text-center text-[10px] font-medium text-muted-foreground tabular" style={{ bottom: `calc(${h}% + 4px)` }}>
                         {d.pct === null ? "" : `${Math.round(d.pct)}%`}
                       </span>
                     ) : null}
                     <div className="mx-auto flex w-full max-w-12 flex-col gap-[2px]" style={{ height: `${h}%` }}>
-                      {d.absent > 0 ? <div className="rounded-t-[4px] bg-viz-absent" style={{ flex: d.absent }} /> : null}
-                      {d.present > 0 ? <div className={cn("bg-viz-present", d.absent > 0 ? "" : "rounded-t-[4px]")} style={{ flex: d.present }} /> : null}
+                      {d.absent > 0 ? <div className="rounded-t-[4px] bg-viz-absent print-exact" style={{ flex: d.absent }} /> : null}
+                      {d.present > 0 ? <div className={cn("bg-viz-present print-exact", d.absent > 0 ? "" : "rounded-t-[4px]")} style={{ flex: d.present }} /> : null}
                     </div>
                   </div>
                 );

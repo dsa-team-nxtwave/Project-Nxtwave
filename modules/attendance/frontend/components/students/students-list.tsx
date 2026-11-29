@@ -9,13 +9,16 @@ Date : 28 Nov 2026
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { UserCheck, UserPlus } from "lucide-react";
+import { Search, SearchX, UserCheck, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Dropdown } from "@/common/components/dropdown";
+import { EmptyState } from "@/common/components/empty-state";
 import { Button } from "@/common/ui/button";
 import { cn } from "@/common/lib/utils";
 import { attendanceApi } from "@nxtone/attendance-ui/api";
+import { LoadError, RowsSkeleton, STALE_CLASS } from "@nxtone/attendance-ui/components/states";
 import { RangePicker } from "@nxtone/attendance-ui/components/students/date-range";
 import { StudentFormCard } from "@nxtone/attendance-ui/components/students/student-form";
 import {
@@ -33,7 +36,6 @@ import {
   PctBadge,
   pctText,
   refreshAttendance,
-  selectClass,
   studentHref,
   TermPicker,
   TermRange,
@@ -44,6 +46,9 @@ import type { AdminStudent } from "@nxtone/attendance-ui/types";
 
 /** Select value for "students with no hall" ("" already means all halls; the service uses hall=""). */
 const NO_HALL = "__none__";
+
+/** How long the search box waits after the last keystroke before it updates the URL and the list. */
+const SEARCH_DELAY_MS = 300;
 
 /** Every student for the chosen term: the summary cards and filter choices never follow the filters. */
 function useAllStudents() {
@@ -67,27 +72,89 @@ export function StudentsList({ isOwner }: { isOwner: boolean }) {
   const presentToday = params.get("present") === "today";
   const term = params.get("term") ?? "";
   // The search box and the dates keep their own state so typing stays smooth and changing From
-  // then To at once never loses a value; the URL follows them.
+  // then To at once never loses a value; the URL follows them. The search reaches the URL and
+  // the list only after a short pause in typing (debouncedQ).
   const [q, setQ] = useState(params.get("q") ?? "");
+  const [debouncedQ, setDebouncedQ] = useState(q);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dates, setDates] = useState({ from: params.get("from") ?? "", to: params.get("to") ?? "" });
   const [adding, setAdding] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
   // Owner only: NIAT IDs ticked for bulk delete, kept across searches and filters on purpose.
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // After a bulk delete: "Deleted N students…", shown where the bar was until the next tick.
+  const [deletedMsg, setDeletedMsg] = useState("");
 
+  useEffect(
+    () => () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    },
+    [],
+  );
+
+  // The query string setParam last wrote, until the address bar shows it (or Back/Forward moves elsewhere).
+  const pendingQs = useRef<string | null>(null);
+  const shownQs = params.toString();
+  useEffect(() => {
+    if (pendingQs.current === shownQs) pendingQs.current = null;
+  }, [shownQs]);
+  useEffect(() => {
+    const reset = () => {
+      pendingQs.current = null;
+    };
+    window.addEventListener("popstate", reset);
+    return () => window.removeEventListener("popstate", reset);
+  }, []);
+
+  // Built from the address bar at call time, so a debounced search never undoes a filter picked while it waited.
+  // A filter picked while a search is still waiting takes that search along in the same write, so neither undoes
+  // the other even when the server is slow to apply the first one.
   const setParam = (changes: Record<string, string | null>) => {
-    const next = new URLSearchParams(params.toString());
+    if (searchTimer.current && !("q" in changes)) {
+      clearTimeout(searchTimer.current);
+      searchTimer.current = null;
+      setDebouncedQ(q);
+      changes = { q: q || null, ...changes };
+    }
+    // Start from the last address written here while the router hasn't shown it yet, so two quick writes both count.
+    const next = new URLSearchParams(pendingQs.current ?? window.location.search);
     for (const [k, v] of Object.entries(changes)) {
       if (v === null) next.delete(k);
       else next.set(k, v);
     }
     const qs = next.toString();
+    pendingQs.current = qs;
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
+
+  const onSearch = (v: string) => {
+    setQ(v);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      searchTimer.current = null;
+      setDebouncedQ(v);
+      setParam({ q: v || null });
+    }, SEARCH_DELAY_MS);
+  };
+
+  const clearAll = () => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    setQ("");
+    setDebouncedQ("");
+    setDates({ from: "", to: "" });
+    pendingQs.current = "";
+    router.replace(pathname, { scroll: false });
+  };
+
+  const select = (next: Set<string>) => {
+    setSelected(next);
+    if (next.size > 0) setDeletedMsg("");
   };
 
   const all = useAllStudents();
   const { from, to } = dates;
   const ranged = from !== "" && to !== "" && from <= to;
-  const filters = { q: q.trim(), degree, section, hall, presentToday, term, ...(ranged ? { from, to } : {}) };
+  const filters = { q: debouncedQ.trim(), degree, section, hall, presentToday, term, ...(ranged ? { from, to } : {}) };
   const list = useQuery({
     queryKey: ["attendance", "students", "list", filters],
     queryFn: () => attendanceApi.students(filters),
@@ -105,6 +172,7 @@ export function StudentsList({ isOwner }: { isOwner: boolean }) {
   const demoCount = everyone.filter((s) => s.demo).length;
   const t = all.data?.term ?? null;
   const today = all.data?.today ?? "";
+  const hallValue = hall === undefined ? "" : hall || NO_HALL;
 
   return (
     <div className="flex flex-col gap-4">
@@ -123,19 +191,40 @@ export function StudentsList({ isOwner }: { isOwner: boolean }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <TermPicker />
-          <Button onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
-            <UserPlus /> {adding ? "Close" : "Add student"}
+          <Button ref={addButton} variant={adding ? "outline" : "default"} onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
+            {adding ? (
+              <>
+                <X /> Close form
+              </>
+            ) : (
+              <>
+                <UserPlus /> Add student
+              </>
+            )}
           </Button>
         </div>
       </div>
 
-      {adding ? <StudentFormCard onDone={() => setAdding(false)} /> : null}
+      {adding ? (
+        <StudentFormCard
+          onDone={() => {
+            setAdding(false);
+            // Back to the button that opened the form.
+            requestAnimationFrame(() => addButton.current?.focus());
+          }}
+        />
+      ) : null}
 
+      <p className="-mb-2 text-xs text-muted-foreground">Whole term · everyone{t ? ` in ${t.name}` : ""}</p>
       <SummaryCards data={all.data?.overview} band={band} onBand={(b) => setParam({ band: band === b ? null : b })} />
 
-      {all.error ? <p className={NOTICE.error}>{all.error.message}</p> : null}
+      {all.error ? <ErrorNotice message={all.error.message} onRetry={() => void all.refetch()} /> : null}
 
-      <section aria-labelledby="att-students-h" className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
+      <section
+        aria-labelledby="att-students-h"
+        aria-busy={list.isFetching}
+        className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
+      >
         <div>
           <h3 id="att-students-h" className="text-[15px] font-bold">
             All students
@@ -143,63 +232,61 @@ export function StudentsList({ isOwner }: { isOwner: boolean }) {
           <p className="text-[13px] text-muted-foreground">Search by name or NIAT ID, filter, or pick a band above. Click a student to see everything they see.</p>
         </div>
 
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto_auto_auto]">
-          <input
-            type="search"
-            className={inputClass}
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setParam({ q: e.target.value || null });
-            }}
-            placeholder="Search by name or NIAT ID"
-            aria-label="Search students"
-          />
-          <FilterSelect label="Degree" all="All degrees" value={degree} onChange={(v) => setParam({ degree: v || null, section: null })}>
-            {degrees.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </FilterSelect>
-          <FilterSelect label="Section" all="All sections" value={section} onChange={(v) => setParam({ section: v || null })}>
-            {sections.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </FilterSelect>
-          <FilterSelect label="Hall" all="All halls" value={hall === undefined ? "" : hall || NO_HALL} onChange={(v) => setParam({ hall: v === "" ? null : v === NO_HALL ? "" : v })}>
-            {halls.map((h) => (
-              <option key={h || NO_HALL} value={h || NO_HALL}>
-                {hallLabel(h)}
-              </option>
-            ))}
-          </FilterSelect>
-          <Button variant={presentToday ? "default" : "outline"} className="h-9" aria-pressed={presentToday} onClick={() => setParam({ present: presentToday ? null : "today" })}>
+        <div className="grid grid-cols-2 items-end gap-2 lg:grid-cols-[1fr_auto_auto_auto_auto_auto]">
+          <label className="col-span-2 flex flex-col gap-1 text-xs font-medium text-muted-foreground lg:col-span-1">
+            Search name or NIAT ID
+            <span className="relative">
+              <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <input type="search" className={cn(inputClass, "h-10 pl-9 text-sm")} value={q} onChange={(e) => onSearch(e.target.value)} placeholder="e.g. Aditya or N24H01A0598" />
+            </span>
+          </label>
+          <FilterField label="Degree">
+            <Dropdown
+              aria-label="Degree"
+              className={cn("w-full lg:w-36", degree !== "" && ACTIVE_FILTER)}
+              value={degree}
+              onValueChange={(v) => setParam({ degree: v || null, section: null })}
+              options={[{ value: "", label: "All degrees" }, ...degrees.map((d) => ({ value: d, label: d }))]}
+            />
+          </FilterField>
+          <FilterField label="Section">
+            <Dropdown
+              aria-label="Section"
+              className={cn("w-full lg:w-36", section !== "" && ACTIVE_FILTER)}
+              value={section}
+              onValueChange={(v) => setParam({ section: v || null })}
+              options={[{ value: "", label: "All sections" }, ...sections.map((s) => ({ value: s, label: s }))]}
+              searchPlaceholder="Search sections…"
+            />
+          </FilterField>
+          <FilterField label="Hall" className="col-span-2 sm:col-span-1">
+            <Dropdown
+              aria-label="Hall"
+              className={cn("w-full lg:w-36", hallValue !== "" && ACTIVE_FILTER)}
+              value={hallValue}
+              onValueChange={(v) => setParam({ hall: v === "" ? null : v === NO_HALL ? "" : v })}
+              options={[{ value: "", label: "All halls" }, ...halls.map((h) => ({ value: h || NO_HALL, label: hallLabel(h) }))]}
+              searchPlaceholder="Search halls…"
+            />
+          </FilterField>
+          <Button variant={presentToday ? "default" : "outline"} className="h-10" aria-pressed={presentToday} onClick={() => setParam({ present: presentToday ? null : "today" })}>
             <UserCheck /> Present today
           </Button>
-          <Button
-            variant="outline"
-            className="h-9"
-            disabled={!filtered}
-            onClick={() => {
-              setQ("");
-              setDates({ from: "", to: "" });
-              router.replace(pathname, { scroll: false });
-            }}
-          >
+          <Button variant="outline" className="h-10" disabled={!filtered} onClick={clearAll}>
             Clear filters
           </Button>
         </div>
 
-        <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-surface-subtle p-3">
-          <span className="text-xs font-semibold text-sidebar-foreground">Attendance dates</span>
+        <fieldset className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-surface-subtle p-3">
+          {/* Floated so it sits inside the box like a heading instead of on its border. */}
+          <legend className="float-left text-xs font-semibold text-sidebar-foreground">Attendance dates</legend>
           <RangePicker
             from={from}
             to={to}
             today={today}
             term={t}
+            fieldsClassName="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap"
+            dateClassName="w-full sm:w-40"
             onChange={(f, tt) => {
               setDates({ from: f, to: tt });
               setParam({ from: f || null, to: tt || null });
@@ -207,12 +294,12 @@ export function StudentsList({ isOwner }: { isOwner: boolean }) {
           />
           <span className="text-xs text-muted-foreground">
             {ranged
-              ? `Counts from ${fmtDate(from)} to ${fmtDate(to)}: working days = present + absent. Class days with no mark are not counted.`
+              ? `Counts from ${fmtDate(from)} to ${fmtDate(to)}: working days = present + absent. Class days with no mark are not counted. The table and band filter use these dates; the cards above stay on the whole term.`
               : from || to
                 ? "Choose both dates (To on or after From)."
                 : "Leave empty for the whole term."}
           </span>
-        </div>
+        </fieldset>
 
         <p className="text-xs text-muted-foreground" aria-live="polite">
           {presentToday && list.isSuccess ? (
@@ -225,28 +312,75 @@ export function StudentsList({ isOwner }: { isOwner: boolean }) {
           ) : null}
           Showing {rows.length} of {total} students
           {band ? <> · band: {BAND_INFO[band].label}</> : null}
-          {q ? <> · search: “{q}”</> : null}
+          {debouncedQ ? <> · search: “{debouncedQ}”</> : null}
           {demoCount > 0 ? <> · includes {demoCount} demo students (N99…)</> : null}
         </p>
 
-        {list.error ? <p className={NOTICE.error}>{list.error.message}</p> : null}
-        {isOwner && selected.size > 0 ? <BulkDeleteBar ids={[...selected]} onClear={() => setSelected(new Set())} /> : null}
-        <StudentRows rows={rows} term={term} selection={isOwner ? { selected, onChange: setSelected } : undefined} />
-        {list.isPending && !list.data ? <p className="py-2 text-[13px] text-muted-foreground">Loading…</p> : null}
+        {list.error && list.data ? <ErrorNotice message={list.error.message} onRetry={() => void list.refetch()} /> : null}
+        {list.error && !list.data ? <LoadError title="Couldn't load students" error={list.error} onRetry={() => void list.refetch()} /> : null}
+        {rows.length > 0 ? (
+          // Dimmed while a new search or filter loads (the previous list stays on screen meanwhile).
+          <div className={cn("flex flex-col gap-3 transition-opacity", list.isPlaceholderData && STALE_CLASS)}>
+            <StudentRows rows={rows} term={term} selection={isOwner ? { selected, onChange: select } : undefined} />
+          </div>
+        ) : null}
+        {list.isPending && !list.data ? <RowsSkeleton rows={6} /> : null}
         {list.isSuccess && rows.length === 0 ? (
-          <p className="py-2 text-[13px] text-muted-foreground">{presentToday ? "No student matching these filters is marked Present today." : "No students match these filters."}</p>
+          <EmptyState
+            icon={SearchX}
+            title={presentToday ? "Nobody matching these filters is marked Present today" : "No students match these filters"}
+            description="Try another search or clear the filters."
+            action={
+              <Button variant="outline" size="sm" onClick={clearAll}>
+                Clear filters
+              </Button>
+            }
+          />
+        ) : null}
+        {isOwner && selected.size > 0 ? (
+          // Floats at the bottom of the window over the list, so ticking a box never moves the rows.
+          <div className="sticky bottom-3 z-20 rounded-lg bg-card shadow-lg">
+            <BulkDeleteBar
+              ids={[...selected]}
+              people={everyone}
+              shownIds={new Set(rows.map((r) => r.niat_id))}
+              onClear={() => select(new Set())}
+              onDeleted={(n) => setDeletedMsg(`Deleted ${n} student${n === 1 ? "" : "s"} and their marks.`)}
+            />
+          </div>
+        ) : null}
+        {isOwner ? (
+          <div role="status">
+            {deletedMsg && selected.size === 0 ? <p className={NOTICE.success}>{deletedMsg}</p> : null}
+          </div>
         ) : null}
       </section>
     </div>
   );
 }
 
-function FilterSelect({ label, all, value, onChange, children }: { label: string; all: string; value: string; onChange: (v: string) => void; children: React.ReactNode }) {
+/** A picked filter: tinted border and text, so a narrowed list is visible at a glance. */
+const ACTIVE_FILTER = "border-primary/60 text-primary";
+
+/** A filter control with its visible label above it. */
+function FilterField({ label, className, children }: { label: string; className?: string; children: React.ReactNode }) {
   return (
-    <select className={cn(selectClass, "w-full")} value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
-      <option value="">{all}</option>
+    <label className={cn("flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground", className)}>
+      {label}
       {children}
-    </select>
+    </label>
+  );
+}
+
+/** A load error while older data is still on screen: the red notice plus a retry. */
+function ErrorNotice({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <p role="alert" className={cn(NOTICE.error, "flex flex-wrap items-center gap-x-2")}>
+      {message}
+      <Button variant="link" size="sm" className="h-auto px-0 text-red-800 dark:text-red-300" onClick={onRetry}>
+        Try again
+      </Button>
+    </p>
   );
 }
 
@@ -275,19 +409,16 @@ function SummaryCards({ data, band, onBand }: { data?: { students: number; avera
             type="button"
             aria-pressed={on}
             onClick={() => onBand(b)}
-            className={cn(card, "transition-colors hover:border-primary/50", on && "border-primary ring-2 ring-primary/30", b === "75_plus" && "col-span-2 lg:col-span-1")}
+            className={cn(card, "border-l-4 transition-colors hover:border-primary/50", BAND_INFO[b].border, on && "border-primary ring-2 ring-primary/30", b === "75_plus" && "col-span-2 lg:col-span-1")}
           >
             <span className="flex items-center gap-2 text-[13px] font-semibold text-sidebar-foreground">
               <span className={cn("size-2.5 rounded-full", BAND_INFO[b].dot)} aria-hidden="true" />
               {BAND_INFO[b].label}
             </span>
-            <span className="flex items-baseline gap-2 text-2xl font-semibold tabular">
-              {data ? `${share}%` : "…"}
-              <span className="text-[13px] font-normal text-muted-foreground">
-                {count} student{count === 1 ? "" : "s"}
-              </span>
-            </span>
-            <span className="text-xs text-primary">{on ? "Showing these · click to undo" : "Click to list students"}</span>
+            {/* The big number is the student count; the share is the small print, so it never reads as an attendance %. */}
+            <span className="text-2xl font-semibold tabular">{data ? count : "…"}</span>
+            <span className="text-xs text-muted-foreground">{data ? `student${count === 1 ? "" : "s"} · ${share}% of those with marks` : ""}</span>
+            <span className="text-xs text-primary">{on ? "Showing these · click again to show all" : "Show these students"}</span>
           </button>
         );
       })}
@@ -302,8 +433,23 @@ function Attendance({ s }: { s: AdminStudent }) {
 
 type Selection = { selected: Set<string>; onChange: (next: Set<string>) => void };
 
-/** Owner only: deletes the ticked students and all their marks after typing "DELETE <count>" (the service checks it again). */
-function BulkDeleteBar({ ids, onClear }: { ids: string[]; onClear: () => void }) {
+/**
+ * Owner only: deletes the ticked students and all their marks after typing "DELETE <count>" (the service checks it again).
+ * `people` names the ticked IDs in the confirm list; `shownIds` tells how many ticked students the current filters hide.
+ */
+function BulkDeleteBar({
+  ids,
+  people,
+  shownIds,
+  onClear,
+  onDeleted,
+}: {
+  ids: string[];
+  people: AdminStudent[];
+  shownIds: Set<string>;
+  onClear: () => void;
+  onDeleted: (count: number) => void;
+}) {
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [confirm, setConfirm] = useState("");
@@ -314,15 +460,19 @@ function BulkDeleteBar({ ids, onClear }: { ids: string[]; onClear: () => void })
       void refreshAttendance(qc);
       setConfirming(false);
       setConfirm("");
+      onDeleted(ids.length);
       onClear();
     },
   });
+  const names = new Map(people.map((s) => [s.niat_id, s.name]));
+  const hidden = ids.filter((id) => !shownIds.has(id)).length;
 
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">
           {ids.length} student{ids.length === 1 ? "" : "s"} selected
+          {hidden > 0 ? <span className="font-normal"> · {hidden} not shown with the current filters</span> : null}
         </span>
         <Button variant="outline" size="sm" onClick={onClear} disabled={del.isPending}>
           Clear selection
@@ -339,9 +489,29 @@ function BulkDeleteBar({ ids, onClear }: { ids: string[]; onClear: () => void })
             Deletes these students and <b>all of their attendance marks</b> permanently. This cannot be undone (only a database backup brings it back). Type{" "}
             <b className="font-mono">{phrase}</b> to confirm.
           </p>
-          <p className="max-h-20 overflow-y-auto font-mono text-xs">{ids.join(", ")}</p>
+          <p className="max-h-20 overflow-y-auto text-xs">
+            {ids.map((id, i) => (
+              <span key={id}>
+                {i > 0 ? ", " : null}
+                {names.has(id) ? (
+                  <>
+                    {names.get(id)} (<span className="font-mono">{id}</span>)
+                  </>
+                ) : (
+                  <span className="font-mono">{id}</span>
+                )}
+              </span>
+            ))}
+          </p>
           <div className="flex flex-wrap items-end gap-2">
-            <input className={cn(inputClass, "w-48 font-mono uppercase")} value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label={`Type ${phrase} to confirm`} placeholder={phrase} />
+            <input
+              className={cn(inputClass, "w-48 font-mono uppercase")}
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              aria-label={`Type ${phrase} to confirm`}
+              autoComplete="off"
+              spellCheck={false}
+            />
             <Button className={DANGER_BUTTON} disabled={confirm.trim().toUpperCase() !== phrase || del.isPending} onClick={() => del.mutate()}>
               {del.isPending ? "Deleting…" : `Delete ${ids.length} and their marks`}
             </Button>
@@ -367,6 +537,12 @@ function BulkDeleteBar({ ids, onClear }: { ids: string[]; onClear: () => void })
 function StudentRows({ rows, term, selection }: { rows: AdminStudent[]; term: string; selection?: Selection }) {
   const link = "hover:text-primary hover:underline";
   const allShown = rows.length > 0 && !!selection && rows.every((s) => selection.selected.has(s.niat_id));
+  const someShown = !allShown && !!selection && rows.some((s) => selection.selected.has(s.niat_id));
+  // "Select all" shows a dash when only some of the shown students are ticked.
+  const partial = (el: HTMLInputElement | null) => {
+    if (el) el.indeterminate = someShown;
+  };
+  const isSelected = (id: string) => !!selection?.selected.has(id);
   const toggle = (id: string) => {
     if (!selection) return;
     const next = new Set(selection.selected);
@@ -391,7 +567,7 @@ function StudentRows({ rows, term, selection }: { rows: AdminStudent[]; term: st
     <>
       {selection ? (
         <label className="flex items-center gap-2 text-[13px] sm:hidden">
-          <input type="checkbox" className={box} checked={allShown} onChange={toggleAllShown} />
+          <input ref={partial} type="checkbox" className={box} checked={allShown} onChange={toggleAllShown} />
           Select all {rows.length} shown
         </label>
       ) : null}
@@ -402,7 +578,7 @@ function StudentRows({ rows, term, selection }: { rows: AdminStudent[]; term: st
             <tr>
               {selection ? (
                 <th scope="col" className="w-8 px-3 py-2.5">
-                  <input type="checkbox" className={box} checked={allShown} onChange={toggleAllShown} aria-label={`Select all ${rows.length} shown`} />
+                  <input ref={partial} type="checkbox" className={box} checked={allShown} onChange={toggleAllShown} aria-label={`Select all ${rows.length} shown`} />
                 </th>
               ) : null}
               <th scope="col" className={th}>NIAT ID</th>
@@ -418,19 +594,24 @@ function StudentRows({ rows, term, selection }: { rows: AdminStudent[]; term: st
           </thead>
           <tbody>
             {rows.map((s) => (
-              <tr key={s.niat_id} className="border-t border-border hover:bg-muted/60">
+              // The Name link stretches over the whole row; the checkbox and the ID link sit above it.
+              <tr
+                key={s.niat_id}
+                data-selected={isSelected(s.niat_id) || undefined}
+                className={cn("relative cursor-pointer border-t border-border hover:bg-muted/60", isSelected(s.niat_id) && "bg-destructive/5")}
+              >
                 {selection ? (
-                  <td className="px-3">
+                  <td className="relative z-10 px-3">
                     <input type="checkbox" className={box} checked={selection.selected.has(s.niat_id)} onChange={() => toggle(s.niat_id)} aria-label={`Select ${s.name}`} />
                   </td>
                 ) : null}
                 <td className="px-3 py-2 font-mono text-xs">
-                  <Link href={studentHref(s.niat_id, term)} className={link}>
+                  <Link href={studentHref(s.niat_id, term)} className={cn(link, "relative z-10")}>
                     {s.niat_id}
                   </Link>
                 </td>
                 <td className="px-3 font-semibold">
-                  <Link href={studentHref(s.niat_id, term)} className={link}>
+                  <Link href={studentHref(s.niat_id, term)} className={cn(link, "after:absolute after:inset-0 after:content-['']")}>
                     {s.name}
                   </Link>
                   {s.demo ? <DemoPill /> : null}
@@ -453,11 +634,18 @@ function StudentRows({ rows, term, selection }: { rows: AdminStudent[]; term: st
 
       <ul className="flex flex-col gap-2 sm:hidden">
         {rows.map((s) => (
-          <li key={s.niat_id} className="flex items-start gap-2">
+          <li key={s.niat_id} className="flex items-start gap-1">
             {selection ? (
-              <input type="checkbox" className={cn(box, "mt-3.5 shrink-0")} checked={selection.selected.has(s.niat_id)} onChange={() => toggle(s.niat_id)} aria-label={`Select ${s.name}`} />
+              // A padded label gives the small box a ~36px tap area without moving the card.
+              <label className="-ml-2.5 mt-1 shrink-0 cursor-pointer p-2.5">
+                <input type="checkbox" className={cn(box, "block")} checked={selection.selected.has(s.niat_id)} onChange={() => toggle(s.niat_id)} aria-label={`Select ${s.name}`} />
+              </label>
             ) : null}
-            <Link href={studentHref(s.niat_id, term)} className="block min-w-0 flex-1 rounded-lg border border-border p-3 hover:bg-muted/60">
+            <Link
+              href={studentHref(s.niat_id, term)}
+              data-selected={isSelected(s.niat_id) || undefined}
+              className={cn("block min-w-0 flex-1 rounded-lg border border-border p-3 hover:bg-muted/60", isSelected(s.niat_id) && "bg-destructive/5")}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="font-semibold">
@@ -465,14 +653,15 @@ function StudentRows({ rows, term, selection }: { rows: AdminStudent[]; term: st
                     {s.demo ? <DemoPill /> : null}
                     {s.status !== "active" ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">(dropped)</span> : null}
                   </div>
-                  <div className="font-mono text-xs break-words text-muted-foreground">
-                    {s.niat_id} · {s.degree} · {s.section} · {hallLabel(s.hall_no)}
+                  <div className="text-xs text-muted-foreground">
+                    <span className="font-mono whitespace-nowrap">{s.niat_id}</span> · <span className="whitespace-nowrap">{s.degree}</span> ·{" "}
+                    <span className="whitespace-nowrap">{s.section}</span> · <span className="whitespace-nowrap">{hallLabel(s.hall_no)}</span>
                   </div>
                 </div>
                 <Attendance s={s} />
               </div>
               <div className="mt-2 text-xs text-muted-foreground">
-                Present {s.summary.days_attended} · Absent {s.summary.days_absent} · of {s.summary.marked_days} days
+                Present {s.summary.days_attended} · Absent {s.summary.days_absent} · {s.summary.marked_days} working day{s.summary.marked_days === 1 ? "" : "s"}
               </div>
             </Link>
           </li>
