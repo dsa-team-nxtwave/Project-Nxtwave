@@ -47,6 +47,8 @@ export type HistoryEntry = {
   meetRecording: string;
   /** Code room saved with this interaction, if any. */
   codeRoom?: string;
+  /** Changed after it was logged: who made the last edit and when (ISO). */
+  edited?: { by: string; at: string } | null;
   /** Only when one interaction is opened (Inspect): the transcript link and pasted text, if any. */
   transcriptLink?: string;
   transcriptText?: string;
@@ -94,6 +96,7 @@ async function historyEntries(student: Student): Promise<HistoryEntry[]> {
     actionItems: it.actionItems,
     meetRecording: /^https:\/\//i.test(it.meetRecording) ? it.meetRecording : "",
     ...(rooms[it.id] ? { codeRoom: rooms[it.id] } : {}),
+    edited: it.edited ?? null,
   }));
 }
 

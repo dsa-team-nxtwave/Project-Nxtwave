@@ -16,8 +16,8 @@ import { saveInteractionLog, type InteractionLogView } from "@nxtone/interaction
 import { STATUSES, STATUS_LABEL, type InteractionStatus } from "@nxtone/interactions-ui/lib/types";
 
 /**
- * The edit form inside an interaction's Inspect pop-up, for those allowed: an admin, who took it, or
- * the student's instructor. Topics and who took it stay as logged. Saving goes through the
+ * The edit form inside an interaction's Inspect pop-up, for those allowed: a super admin, admin or
+ * senior instructor, who took it, or the student's assigned POC. Topics and who took it stay as logged. Saving goes through the
  * interactions service, which checks again (and requires questions and remarks).
  */
 
@@ -164,7 +164,8 @@ export function InteractionEditForm({ v, onDone, onCancel }: { v: InteractionLog
           {error}
         </p>
       ) : null}
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      {/* Stays at the bottom of the pop-up while the form scrolls, so Save is always in view. */}
+      <div className="sticky -bottom-4 z-10 -mx-6 -mb-4 flex flex-col-reverse gap-2 border-t border-border bg-card px-6 py-3 sm:flex-row sm:justify-end">
         <Button type="button" variant="outline" onClick={onCancel} disabled={pending}>
           Cancel
         </Button>

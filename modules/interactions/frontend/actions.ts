@@ -44,7 +44,7 @@ export async function logInteraction(payload: unknown, roomId?: string | null): 
 export type InteractionLogView = {
   interaction: Interaction;
   questionsText: string;
-  /** The viewer may edit it: an admin, who took it, or the student's instructor (the service checks again). */
+  /** The viewer may edit it: a super admin, admin or senior instructor, who took it, or the student's assigned POC (the service checks again). */
   canEdit: boolean;
   /** Steps that can be recorded per topic / subtopic covered (none at Level 0). */
   stepOptions: { item: string; steps: { code: string; label: string }[] }[];
@@ -62,7 +62,8 @@ export async function openInteractionLog(id: string): Promise<{ ok: true; view: 
     ok: true,
     view: {
       ...detail,
-      canEdit: !user.viewedBy && (isAdminRole(user.role) || it.takenBy === user.name || it.assignedInstructor === user.name),
+      // Super admins, admins and every senior instructor; otherwise who took it or the student's assigned POC.
+      canEdit: !user.viewedBy && (isAdminRole(user.role) || user.role === "senior_instructor" || it.takenBy === user.name || it.assignedInstructor === user.name),
       stepOptions: steps.length ? items.map((item) => ({ item, steps })) : [],
     },
   };

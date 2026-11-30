@@ -91,10 +91,11 @@ export async function actorFrom(authorization: string | undefined): Promise<Acto
       role: row.role,
       instructorId: row.instructor_id,
       isSenior: row.role === 'instructor' && !!row.is_senior,
+      webRole: claims.role,
     };
   }
   if (WEB_ADMIN_ROLES.has(claims.role)) {
-    return { id: `staff:${claims.sub}`, name: claims.name, email: claims.email, role: 'admin', instructorId: null, isSenior: false };
+    return { id: `staff:${claims.sub}`, name: claims.name, email: claims.email, role: 'admin', instructorId: null, isSenior: false, webRole: claims.role };
   }
   throw new AuthError(`${claims.email} has no Interactions account. Ask an admin to add you.`, 403);
 }

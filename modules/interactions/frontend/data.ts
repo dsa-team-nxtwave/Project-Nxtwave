@@ -262,6 +262,9 @@ type DbRow = {
   transcript: string | null;
   created_by: string | null;
   created_at: string;
+  /** Set only when it was changed after it was logged (see interactionSelect). */
+  edited_by: string | null;
+  edited_at: string | null;
 };
 
 function toInteraction(r: DbRow): Interaction {
@@ -291,6 +294,7 @@ function toInteraction(r: DbRow): Interaction {
     transcriptText: r.transcript ?? "",
     createdBy: r.created_by ?? r.taken_by,
     createdAt: new Date(r.created_at).toISOString(),
+    edited: r.edited_at ? { by: r.edited_by || "Someone", at: new Date(r.edited_at).toISOString() } : null,
   };
 }
 
@@ -302,9 +306,17 @@ function interactionSelect(withTranscript: boolean) {
            it.level, it.topics, it.subtopics, it.steps_reached, it.status_post_interaction AS status, it.rating::float8 AS rating,
            it.questions_asked, it.tweaked_questions, it.remarks, it.performed_well, it.improvement_areas, it.action_items,
            it.meet_recording, ${withTranscript ? "it.granola_transcript" : "NULL"} AS transcript,
-           COALESCE(u.name, it.created_by) AS created_by, it.created_at
+           COALESCE(u.name, it.created_by) AS created_by, it.created_at,
+           -- Edited: the service sets updated_by / updated_at on every edit (an admin is "staff:<id>").
+           -- A few seconds' grace so the save itself doesn't count.
+           CASE WHEN it.updated_by IS NOT NULL AND it.updated_at > it.created_at + interval '5 seconds'
+                THEN COALESCE(ue.name, se.name, it.updated_by) END AS edited_by,
+           CASE WHEN it.updated_by IS NOT NULL AND it.updated_at > it.created_at + interval '5 seconds'
+                THEN it.updated_at END AS edited_at
     FROM logs.interactions it
     LEFT JOIN logs.users u ON u.id = it.created_by
+    LEFT JOIN logs.users ue ON ue.id = it.updated_by
+    LEFT JOIN core.staff se ON 'staff:' || se.id::text = it.updated_by
     LEFT JOIN LATERAL (
       SELECT st.name FROM core.student_assignments a JOIN core.staff st ON st.id = a.staff_id
       WHERE a.niat_id = upper(it.student_id) AND a.kind = 'instructor' AND a.to_date IS NULL LIMIT 1
@@ -453,6 +465,7 @@ export async function updateInteractionLog(id: string, edit: InteractionEdit, us
       actionItems: clean(edit.actionItems),
       remarks: clean(edit.remarks),
       meetRecording: edit.meetRecording.trim(),
+      edited: { by: user.name, at: new Date().toISOString() },
     });
     return { ok: true };
   }

@@ -49,6 +49,8 @@ export type Interaction = {
   transcriptText: string;
   createdBy: string;
   createdAt: string;
+  /** Changed after it was logged (Inspect → Edit): who made the last edit and when (ISO). Absent when never edited. */
+  edited?: { by: string; at: string } | null;
 };
 
 /** Taken by someone other than the student's POC at the time (a support POC covering). */

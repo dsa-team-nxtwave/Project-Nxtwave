@@ -419,12 +419,14 @@ async function getInteraction(id: string): Promise<InteractionLog | null> {
 
 // Editing or deleting an interaction: the student's assigned instructor or whoever logged it. Admins: 403.
 function assertCanChangeInteraction(log: InteractionLog, student: Student, actor: Actor, action: 'edit' | 'delete') {
-  // Admins correct any interaction's details (the hub's Interactions page); deleting stays with the instructors.
-  if (action === 'edit' && actor.role === 'admin') return;
+  // Super admins, admins and senior instructors correct any interaction's details (the hub's Interactions
+  // page); deleting stays with the instructors.
+  const senior = actor.isSenior || actor.webRole === 'senior_instructor';
+  if (action === 'edit' && (actor.role === 'admin' || senior)) return;
   const isAssigned = actor.role === 'instructor' && !!actor.instructorId && student.instructorId === actor.instructorId;
   const isAuthor = actor.role === 'instructor' && log.createdBy === actor.id;
   if (!isAssigned && !isAuthor) {
-    throw new ForbiddenError(`Only the assigned instructor, the person who logged this interaction${action === 'edit' ? ' or an admin' : ''} can ${action} it.`);
+    throw new ForbiddenError(`Only the assigned POC, the person who logged this interaction${action === 'edit' ? ', a senior instructor or an admin' : ''} can ${action} it.`);
   }
 }
 
@@ -462,7 +464,8 @@ export async function deleteInteraction(id: string, reason: string, actor: Actor
   return { student: (await getStudent(current.studentId))! };
 }
 
-// Edit a logged interaction. Allowed for the student's assigned instructor or whoever logged it.
+// Edit a logged interaction. Allowed for the student's assigned instructor, whoever logged it, senior
+// instructors and admins (assertCanChangeInteraction).
 // Student, level/step snapshot and creation time are fixed; the rest can be corrected.
 export async function updateInteraction(
   id: string,

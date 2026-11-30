@@ -29,6 +29,7 @@ const toRow = (it: Interaction, codeRoom: string | null): RecentRow => ({
   tone: it.status === "Cleared" ? "accent" : it.status === "Need to Revisit" ? "danger" : "neutral",
   rating: it.rating,
   codeRoom,
+  edited: it.edited ?? null,
 });
 
 /** `codeRooms`: interaction id → code room saved with it (shows a "Code" link). */

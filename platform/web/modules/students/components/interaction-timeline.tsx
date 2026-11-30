@@ -4,6 +4,7 @@ import { ChevronDown, CircleHelp, Code2, FileText, ListChecks, MessageSquareText
 import Link from "next/link";
 import { useState } from "react";
 import { StatusPill } from "@/common/components/chips";
+import { EditedTag } from "@/common/components/edited-tag";
 import { EmptyState } from "@/common/components/empty-state";
 import { formatDate } from "@/common/lib/dates";
 import { cleanNote } from "@/common/lib/question-text";
@@ -155,6 +156,7 @@ export function InteractionTimeline({ student, entries, logHref }: { student: Hi
                           <span className="text-xs font-bold">Interaction {e.number}</span>
                           {latest ? <span className="rounded bg-primary/15 px-1.5 text-[11px] font-semibold text-primary">Latest</span> : null}
                           <StatusPill tone={tone(e.statusKey)}>{e.status}</StatusPill>
+                          <EditedTag edited={e.edited} />
                         </span>
                         <span className="text-[13px] font-semibold">
                           Level {e.level} · {e.covered || "—"}

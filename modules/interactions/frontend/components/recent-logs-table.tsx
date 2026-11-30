@@ -9,6 +9,7 @@ Date : 27 Nov 2026
 "use client";
 
 import { StatusPill } from "@/common/components/chips";
+import { EditedTag } from "@/common/components/edited-tag";
 import { IntentLink } from "@/common/components/intent-link";
 import { Pager, usePages } from "@/common/components/pager";
 import { searchMatcher } from "@/common/lib/search";
@@ -33,6 +34,8 @@ export type RecentRow = {
   tone: "accent" | "warning" | "danger" | "neutral";
   rating: number;
   codeRoom: string | null;
+  /** Changed after it was logged: who and when (shows "Edited"). */
+  edited: { by: string; at: string } | null;
 };
 
 const PAGE = 10;
@@ -168,7 +171,10 @@ export function RecentLogsTable({ rows, actions = {}, linkStudents = false }: { 
                   </span>
                 </td>
                 <td className="border-b border-muted px-2.5 py-2.5 whitespace-nowrap">
-                  <StatusPill tone={it.tone}>{it.status}</StatusPill>
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <StatusPill tone={it.tone}>{it.status}</StatusPill>
+                    <EditedTag edited={it.edited} />
+                  </span>
                 </td>
                 <td className="border-b border-muted px-2.5 py-2.5 font-semibold whitespace-nowrap tabular">{it.rating} / 5</td>
                 <td className="border-b border-muted py-2.5 pr-5 pl-2.5 text-right">

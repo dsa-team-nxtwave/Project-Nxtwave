@@ -121,4 +121,5 @@ export interface Actor {
   role: InstructorRole;
   instructorId: string | null; // directory id for instructors; null for admins
   isSenior?: boolean;          // senior instructor: also opens the Instructors page, adds instructors and assigns students
+  webRole?: string;            // the hub role from the identity token (owner, admin, senior_instructor, instructor, success_coach)
 }

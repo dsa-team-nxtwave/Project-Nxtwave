@@ -1,4 +1,5 @@
 import { StatusPill } from "@/common/components/chips";
+import { EditedTag } from "@/common/components/edited-tag";
 import { EmptyState } from "@/common/components/empty-state";
 import { formatDate } from "@/common/lib/dates";
 import { coveredLabel, isSupport, STATUS_LABEL, type Interaction } from "@nxtone/interactions-ui/lib/types";
@@ -50,7 +51,10 @@ export function InteractionsTable({ rows, caption, empty }: { rows: Interaction[
                     Level {it.level} · {coveredLabel(it.topics, it.subtopics)}
                   </td>
                   <td className={td}>
-                    <StatusPill tone={it.status === "Cleared" ? "accent" : it.status === "Need to Revisit" ? "danger" : "neutral"}>{STATUS_LABEL[it.status]}</StatusPill>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <StatusPill tone={it.status === "Cleared" ? "accent" : it.status === "Need to Revisit" ? "danger" : "neutral"}>{STATUS_LABEL[it.status]}</StatusPill>
+                      <EditedTag edited={it.edited} />
+                    </span>
                   </td>
                   <td className={`${td} font-semibold whitespace-nowrap tabular`}>{it.rating} / 5</td>
                   <td className={`${td} text-sidebar-foreground`}>

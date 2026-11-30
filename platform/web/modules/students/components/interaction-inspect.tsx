@@ -4,6 +4,7 @@ import { Code2, Eye, FileText, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { StatusPill } from "@/common/components/chips";
+import { EditedTag, editedWhen } from "@/common/components/edited-tag";
 import { formatDate } from "@/common/lib/dates";
 import { cleanNote } from "@/common/lib/question-text";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/common/ui/dialog";
@@ -20,7 +21,8 @@ const label = "text-xs font-semibold text-muted-foreground";
 /**
  * "Inspect" on an interactions row (Today's interactions, Log interaction, Recent interactions): that
  * one interaction's full record in a pop-up (loaded on click: for whoever may see the student, or the
- * person who took it). Admins, who took it and the student's instructor also get Edit.
+ * person who took it). Super admins, admins, senior instructors, who took it and the student's assigned
+ * POC also get Edit.
  */
 export function InteractionInspect({ niatId, interactionId, studentName }: { niatId: string; interactionId: string; studentName: string }) {
   const [open, setOpen] = useState(false);
@@ -66,10 +68,18 @@ export function InteractionInspect({ niatId, interactionId, studentName }: { nia
       >
         <DialogContent className="flex max-h-[90vh] flex-col gap-0 p-0 sm:max-w-3xl">
           <DialogHeader className="gap-1 border-b border-border px-6 pt-5 pb-4 pr-12">
-            <DialogTitle className="text-lg">{editing ? "Edit interaction" : "Interaction evaluation record"}</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2 text-lg">
+              {editing ? "Edit interaction" : "Interaction evaluation record"}
+              {!editing ? <EditedTag edited={entry?.edited} className="text-xs" /> : null}
+            </DialogTitle>
             <DialogDescription className="text-[13px]">
               Candidate: <b className="font-semibold text-foreground">{studentName}</b> <span className="tabular">({niatId})</span>
               {entry ? ` · Interaction ${entry.number} · ${formatDate(entry.date)}` : ""}
+              {entry?.edited ? (
+                <span className="mt-1 block text-xs font-semibold text-muted-foreground">
+                  Edited by {entry.edited.by} on {editedWhen(entry.edited.at)}
+                </span>
+              ) : null}
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
