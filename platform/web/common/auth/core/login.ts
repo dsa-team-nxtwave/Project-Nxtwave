@@ -39,6 +39,29 @@ export async function signInLocked(db: Db, accountKey: string, ip: string | null
 }
 
 /**
+ * After a good sign-in: forget this account's failures, and take as many of this address's recent
+ * failures off with them. Someone who mistyped and then got in no longer counts towards the shared
+ * address's limit (a class signing in for the first time mistypes a lot), while failures nobody
+ * followed with a good sign-in (guessing across accounts) still add up to the lock.
+ */
+export async function clearFailures(db: Db, accountKey: string, ip: string | null): Promise<void> {
+  if (!ip) {
+    await db.query("DELETE FROM core.login_failures WHERE key = $1", [accountKey]);
+    return;
+  }
+  await db.query(
+    `WITH mine AS (DELETE FROM core.login_failures WHERE key = $1 RETURNING at)
+     DELETE FROM core.login_failures WHERE id IN (
+       SELECT id FROM core.login_failures
+       WHERE key = $2 AND at > now() - make_interval(mins => $3)
+       ORDER BY at DESC
+       LIMIT (SELECT count(*) FROM mine WHERE at > now() - make_interval(mins => $3))
+     )`,
+    [accountKey, `ip:${ip}`, FAILURE_WINDOW_MINUTES],
+  );
+}
+
+/**
  * Email + password sign-in with a per-email lockout (5 failures in 15 minutes, as NxtRank) and a
  * much higher per-IP one (MAX_IP_FAILURES), so people sharing an address don't lock each other out.
  */
@@ -59,7 +82,7 @@ export async function passwordLogin(db: Db, email: string, password: string, ip:
     return { ok: false, reason: "invalid" };
   }
 
-  await db.query("DELETE FROM core.login_failures WHERE key = $1", [emailKey]);
+  await clearFailures(db, emailKey, ip);
   if (ownPassword && found.passwordHash && needsRehash(found.passwordHash)) {
     // Upgrade migrated Interactions / Attendance hashes to the current format.
     await db.query("UPDATE core.staff SET password_hash = $1 WHERE id = $2", [await hashPassword(password), found.user.id]);
