@@ -26,12 +26,14 @@ import {
   listSlots,
   pendingApprovalCount,
   requestsAvailable,
+  requestsSetup,
   slotHosts,
   staffChoices,
   type AdminFilter,
 } from "@nxtone/interactions-ui/requests/data";
 import { OpenRequestButton, QueueTab, RequestStatusPill } from "@nxtone/interactions-ui/requests/components/queue";
 import { SlotsPanel } from "@nxtone/interactions-ui/requests/components/slots";
+import { SetupNotice } from "@nxtone/interactions-ui/requests/components/setup-notice";
 import { at, slotLabel } from "@nxtone/interactions-ui/requests/components/format";
 import { REQUEST_STATUSES, STATUS_LABEL } from "@nxtone/interactions-ui/requests/lib/types";
 
@@ -72,6 +74,27 @@ function tabsFor(user: SessionUser, approvals: number): TabDef[] {
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
 
+/**
+ * A load that failed: admins see the database's own message (code and text) so the cause can be
+ * fixed without digging through server logs; everyone else gets a plain line. Also logged on the server.
+ */
+function LoadFailed({ user, error, what }: { user: SessionUser; error: unknown; what: string }) {
+  const e = error as { code?: string; message?: string };
+  console.error(`[interaction-requests] couldn't load ${what}:`, error);
+  return (
+    <section role="alert" className="flex flex-col gap-1.5 rounded-xl border border-destructive/40 bg-destructive/5 px-5 py-4 text-sm">
+      <h2 className="font-semibold">Couldn&apos;t load {what}</h2>
+      {isAdminRole(user.role) ? (
+        <p className="break-words">
+          Database said{e.code ? <> (code <b>{e.code}</b>)</> : null}: <code className="rounded bg-card px-1 py-0.5 text-xs">{String(e.message ?? error).slice(0, 500)}</code>
+        </p>
+      ) : (
+        <p>Please try again in a moment. If it keeps happening, tell an admin.</p>
+      )}
+    </section>
+  );
+}
+
 async function Content({ searchParams }: { searchParams: Promise<SearchParamsRecord> }) {
   await connection();
   const user = await requireAccess("/interaction-requests");
@@ -84,7 +107,27 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
       </>
     );
   }
-  const approvals = await pendingApprovalCount(user);
+  // The database isn't ready (migration not run, or no access for the app's user): say what's missing.
+  const setup = await requestsSetup();
+  if (!setup.ready) {
+    return (
+      <>
+        <PageHeader title="Interaction requests" />
+        <SetupNotice setup={setup} details={isAdminRole(user.role)} />
+      </>
+    );
+  }
+  let approvals = 0;
+  try {
+    approvals = await pendingApprovalCount(user);
+  } catch (error) {
+    return (
+      <>
+        <PageHeader title="Interaction requests" />
+        <LoadFailed user={user} error={error} what="pending approvals" />
+      </>
+    );
+  }
   const tabs = tabsFor(user, approvals);
   const tab = tabs.find((t) => t.key === one(params.tab)) ?? tabs[0];
 
@@ -111,7 +154,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
       </nav>
       <p className="-mt-2 text-[13px] text-muted-foreground">{tab.intro}</p>
       {tab.key === "slots" ? (
-        <SlotsPanel slots={await listSlots(user)} hosts={user.viewedBy ? [] : await slotHosts(user)} today={todayIst()} me={user.id} />
+        <Slots user={user} />
       ) : tab.key === "all" ? (
         <AdminTable user={user} params={params} />
       ) : (
@@ -123,6 +166,16 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
 
 const FIELD = "h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 const PICKED = "border-primary/60 text-primary";
+
+async function Slots({ user }: { user: SessionUser }) {
+  let loaded: [Awaited<ReturnType<typeof listSlots>>, { id: string; name: string }[]];
+  try {
+    loaded = await Promise.all([listSlots(user), user.viewedBy ? Promise.resolve([]) : slotHosts(user)]);
+  } catch (error) {
+    return <LoadFailed user={user} error={error} what="slots" />;
+  }
+  return <SlotsPanel slots={loaded[0]} hosts={loaded[1]} today={todayIst()} me={user.id} />;
+}
 
 async function AdminTable({ user, params }: { user: SessionUser; params: SearchParamsRecord }) {
   const f: AdminFilter = {
@@ -140,7 +193,13 @@ async function AdminTable({ user, params }: { user: SessionUser; params: SearchP
     q: one(params.q),
     page: Number(one(params.page)) || 1,
   };
-  const [result, choices] = await Promise.all([adminList(user, f), staffChoices()]);
+  let result: Awaited<ReturnType<typeof adminList>>;
+  let choices: Awaited<ReturnType<typeof staffChoices>>;
+  try {
+    [result, choices] = await Promise.all([adminList(user, f), staffChoices()]);
+  } catch (error) {
+    return <LoadFailed user={user} error={error} what="the requests" />;
+  }
   const filtered = Object.entries(f).some(([k, v]) => k !== "page" && v);
   const values: Record<string, string> = {
     q: f.q?.trim() ?? "",

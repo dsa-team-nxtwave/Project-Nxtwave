@@ -63,6 +63,39 @@ const stop = (code: ErrorCode, error: string): never => {
 const noDb = () => fail("NO_DATABASE", "Interaction requests need the database.");
 export const requestsAvailable = () => authMode() === "database";
 
+export const REQUEST_TABLES = [
+  "student_clearance",
+  "interaction_slots",
+  "interaction_requests",
+  "interaction_request_topics",
+  "interaction_request_events",
+  "interaction_feedback",
+] as const;
+export const REQUESTS_MIGRATION = "platform/db/core/migrations/20261130000001_interaction_requests.sql";
+
+/**
+ * Whether this database is ready for interaction requests: the migration's tables exist, and the
+ * role the app connects as may read and write them. The pages show what is missing instead of failing.
+ */
+export type RequestsSetup = { ready: true } | { ready: false; role: string; missingTables: string[]; noAccess: string[] };
+
+export async function requestsSetup(): Promise<RequestsSetup> {
+  const { rows } = await getDb().query<{ name: string; present: boolean; usable: boolean | null; role: string }>(
+    `SELECT t.name, to_regclass('core.' || t.name) IS NOT NULL AS present,
+            CASE WHEN to_regclass('core.' || t.name) IS NULL THEN NULL
+                 -- each one separately: with a list, has_table_privilege is true when ANY of them is held
+                 ELSE has_table_privilege(current_user, 'core.' || t.name, 'SELECT')
+                      AND has_table_privilege(current_user, 'core.' || t.name, 'INSERT')
+                      AND has_table_privilege(current_user, 'core.' || t.name, 'UPDATE') END AS usable,
+            current_user AS role
+     FROM unnest($1::text[]) AS t(name)`,
+    [[...REQUEST_TABLES]],
+  );
+  const missingTables = rows.filter((r) => !r.present).map((r) => r.name);
+  const noAccess = rows.filter((r) => r.present && !r.usable).map((r) => r.name);
+  return missingTables.length || noAccess.length ? { ready: false, role: rows[0]?.role ?? "", missingTables, noAccess } : { ready: true };
+}
+
 type Actor = { kind: "staff"; user: SessionUser } | { kind: "student"; student: StudentUser };
 
 /** One transaction that tells the change log who is acting. Errors thrown as RequestError come back as a Fail. */
