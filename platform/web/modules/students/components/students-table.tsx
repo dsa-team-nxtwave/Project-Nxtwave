@@ -143,7 +143,8 @@ export function StudentsTable({
                   {s.college} · {s.section}
                 </td>
                 <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap text-sidebar-foreground">{s.hall}</td>
-                {showInstructor ? <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap text-sidebar-foreground">{s.instructor}</td> : null}
+                {/* Narrow: a long name wraps to two lines, so the row's History and Log buttons fit without sliding. */}
+                {showInstructor ? <td className="w-28 max-w-28 border-b border-muted px-3 py-2.5 break-words text-sidebar-foreground">{s.instructor}</td> : null}
                 <td className="border-b border-muted px-3 py-2.5">
                   <div className="flex items-center gap-2">
                     <span className="h-1.5 w-14 overflow-hidden rounded-full bg-muted" aria-hidden="true">
