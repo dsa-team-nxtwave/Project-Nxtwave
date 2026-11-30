@@ -8,11 +8,13 @@ Date : 14 Nov 2026
 
 "use client";
 
+import { Eye, EyeOff } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useActionState } from "react";
+import { Suspense, useActionState, useState } from "react";
 import { Button } from "@/common/ui/button";
 import { Dropdown } from "@/common/components/dropdown";
 import { ROLE_LABEL, ROLES } from "@/common/auth/roles";
+import { cn } from "@/common/lib/utils";
 import { devSignIn, passwordSignIn, setOwnPassword, type SetPasswordState, type SignInState } from "@/modules/login/actions";
 
 const inputClass =
@@ -26,8 +28,28 @@ function NextField() {
   return next ? <input type="hidden" name="next" value={next} /> : null;
 }
 
+/** A password box with an eye button to show or hide what's typed. */
+function PasswordInput({ name, autoComplete, disabled }: { name: string; autoComplete: string; disabled?: boolean }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <span className="relative flex">
+      <input name={name} type={shown ? "text" : "password"} autoComplete={autoComplete} required disabled={disabled} className={cn(inputClass, "w-full pr-12")} />
+      <button
+        type="button"
+        onClick={() => setShown(!shown)}
+        disabled={disabled}
+        aria-label={shown ? "Hide password" : "Show password"}
+        aria-pressed={shown}
+        className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-xl text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-60"
+      >
+        {shown ? <EyeOff aria-hidden="true" className="size-5" /> : <Eye aria-hidden="true" className="size-5" />}
+      </button>
+    </span>
+  );
+}
+
 /**
- * One sign-in for everyone: NIAT ID or work email, and password. The server works out who it is
+ * One sign-in for everyone: a "Username" box (NIAT ID or work email) and password. The server works out who it is
  * (an email is staff: instructors, coaches, admins; a NIAT ID is a student).
  */
 export function PasswordForm({ enabled }: { enabled: boolean }) {
@@ -39,7 +61,8 @@ export function PasswordForm({ enabled }: { enabled: boolean }) {
           <NextField />
         </Suspense>
         <label className="flex flex-col gap-2 text-sm font-medium">
-          NIAT ID or work email
+          {/* A NIAT ID (student) or work email (staff); the server tells them apart. */}
+          Username
           <input
             name="email"
             type="text"
@@ -47,7 +70,6 @@ export function PasswordForm({ enabled }: { enabled: boolean }) {
             autoCapitalize="none"
             spellCheck={false}
             required
-            placeholder="N24H01A0031 or name@nxtwave.co.in"
             defaultValue={state.email}
             disabled={!enabled}
             className={inputClass}
@@ -55,7 +77,7 @@ export function PasswordForm({ enabled }: { enabled: boolean }) {
         </label>
         <label className="flex flex-col gap-2 text-sm font-medium">
           Password
-          <input name="password" type="password" autoComplete="current-password" required disabled={!enabled} className={inputClass} />
+          <PasswordInput name="password" autoComplete="current-password" disabled={!enabled} />
         </label>
         {state.error ? (
           <p role="alert" className="rounded-lg bg-warning-soft px-3 py-2.5 text-sm font-medium text-warning">
