@@ -10,7 +10,7 @@ Date : 16 Nov 2026
 
 import { ChevronDown, ChevronRight, ClipboardPaste, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { logInteraction } from "@nxtone/interactions-ui/actions";
 import { RoomPanel } from "@nxtone/interactions-ui/room/components/room-panel";
@@ -358,7 +358,10 @@ export function InteractionForm({
   structure,
   fixedTakenBy,
   defaultTakenBy,
+  request,
 }: {
+  /** Logging for an interaction request: saving also marks that request Taken (it then goes for approval). */
+  request?: { id: string; topic: string | null; subtopics: string[]; label: string };
   /** Interaction-sheet blocks (Question Bank): each step shows its rules above its questions. */
   blocks?: Block[];
   /**
@@ -387,7 +390,15 @@ export function InteractionForm({
   // "Taken by" is not filled in from the signed-in user (rule carried over from the Interactions app),
   // except on the Log interaction page, where it is always the person logging.
   const takenByStart = fixedTakenBy ?? (defaultTakenBy && instructors.includes(defaultTakenBy) ? defaultTakenBy : "");
-  const [f, setF] = useState<Fields>(() => blankFields(student, today, takenByStart));
+  // Empty fields for this student. From an interaction request they start on the first topic the
+  // student asked about (and its subtopics); otherwise exactly blankFields().
+  const requestTopic = request?.topic ?? null;
+  const requestSubs = request?.subtopics.join("\n") ?? "";
+  const freshFields = useCallback(() => {
+    const blank = blankFields(student, today, takenByStart);
+    return requestTopic ? { ...blank, topics: [requestTopic], subtopics: requestSubs ? requestSubs.split("\n") : [] } : blank;
+  }, [student, today, takenByStart, requestTopic, requestSubs]);
+  const [f, setF] = useState<Fields>(freshFields);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const [draftOff, setDraftOff] = useState("");
@@ -406,18 +417,18 @@ export function InteractionForm({
     if (!draftKey || loadedKey.current === draftKey) return;
     loadedKey.current = draftKey;
     const draft = loadInteractionDraft<Fields>(draftKey);
-    setF(draft ? { ...blankFields(student, today, takenByStart), ...draft.fields, date: today, ...(fixedTakenBy ? { takenBy: fixedTakenBy } : {}) } : blankFields(student, today, takenByStart));
+    setF(draft ? { ...freshFields(), ...draft.fields, date: today, ...(fixedTakenBy ? { takenBy: fixedTakenBy } : {}) } : freshFields());
     setDraftNotice(draft ? new Date(draft.savedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : null);
     setErrors({});
-  }, [draftKey, student, today, takenByStart, fixedTakenBy]);
+  }, [draftKey, today, fixedTakenBy, freshFields]);
 
   // Keep the draft up to date (after the first load for this student).
   useEffect(() => {
     if (!draftKey || loadedKey.current !== draftKey) return;
-    const untouched = JSON.stringify(f) === JSON.stringify(blankFields(student, today, takenByStart));
+    const untouched = JSON.stringify(f) === JSON.stringify(freshFields());
     const t = setTimeout(() => (untouched ? clearInteractionDraft(draftKey) : saveInteractionDraft(draftKey, f)), 400);
     return () => clearTimeout(t);
-  }, [draftKey, f, student, today, takenByStart]);
+  }, [draftKey, f, freshFields]);
 
   const level = levelName(f.level);
   const levelOptions = structure.levels.filter((l) => l.level === f.level || liveTopics(structure, l.level).length);
@@ -540,7 +551,7 @@ export function InteractionForm({
       return;
     }
     startTransition(async () => {
-      const result = await logInteraction(payload, f.roomId || null);
+      const result = await logInteraction(payload, f.roomId || null, request?.id ?? null);
       if (!result.ok) {
         setErrors(result.fieldErrors ?? {});
         toast.error(result.error);
@@ -553,6 +564,12 @@ export function InteractionForm({
         `Saved · round ${result.round} logged for ${result.studentName}` +
           (result.offRoadmap ? ` · ${result.offRoadmap} off-roadmap question${result.offRoadmap === 1 ? "" : "s"} sent for review` : ""),
       );
+      if (request) {
+        if (result.request?.ok) toast.success(`Interaction request: ${result.request.message}`);
+        else if (result.request) toast.error(`The log is saved, but the interaction request wasn't updated: ${result.request.message}`);
+        router.push("/interaction-requests?tab=ongoing");
+        return;
+      }
       router.refresh();
     });
   }
@@ -625,6 +642,11 @@ export function InteractionForm({
 
       {student ? (
         <>
+          {request ? (
+            <p className="rounded-lg border border-primary/40 bg-primary/5 px-3 py-2 text-[13px]">
+              <b>Logging an interaction request</b> · {request.label}. Saving marks the request <b>Taken</b>; it then goes to the Senior SDI for approval.
+            </p>
+          ) : null}
           {draftNotice ? (
             <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-accent px-3 py-2 text-[13px] text-accent-foreground">
               <span>Restored your unsaved draft from {draftNotice}.</span>
@@ -632,7 +654,7 @@ export function InteractionForm({
                 type="button"
                 onClick={() => {
                   if (draftKey) clearInteractionDraft(draftKey);
-                  setF(blankFields(student, today, takenByStart));
+                  setF(freshFields());
                   setDraftNotice(null);
                 }}
                 className="min-h-8 rounded-md px-2 font-semibold underline-offset-2 hover:underline"

@@ -13,7 +13,7 @@ import { readSheet } from "read-excel-file/node";
 import { authMode } from "@/common/auth/config";
 import { platformRole } from "@/common/auth/core/sessions";
 import type { Db } from "@/common/auth/core/db";
-import { hasPanel, type SessionUser } from "@/common/auth/roles";
+import { hasPanel, isAdminRole, type SessionUser } from "@/common/auth/roles";
 import { getRoster } from "@/common/data/roster";
 import { toCsv } from "@/common/lib/csv";
 import { withChange, type ChangeSource } from "@/common/db/change";
@@ -230,6 +230,8 @@ export type ImportRow = {
   student: string | null;
   instructor: { from: string; to: string | null } | null;
   coach: { from: string; to: string | null } | null;
+  /** Optional Senior SDI column (admins only): the student's instructor joins (or leaves, "none") that Senior SDI's team. */
+  senior?: { sdi: string; from: string; to: string | null } | null;
   error: string | null;
 };
 export type ImportPreview = { id: string; fileName: string; rows: ImportRow[]; changes: number; errors: number; unchanged: number };
@@ -238,6 +240,7 @@ const HEADERS = {
   niat: ["niat id", "niat_id", "niatid", "roll no", "roll number", "roll_no", "student id"],
   instructor: ["instructor", "instructor email", "instructor code", "instructor name"],
   coach: ["coach", "success coach", "coach email", "coach name"],
+  senior: ["senior sdi", "senior sdi email", "senior_sdi_email", "senior_sdi", "senior instructor", "senior instructor email"],
 };
 const norm = (v: unknown) => String(v ?? "").trim();
 
@@ -273,7 +276,7 @@ function parseCsv(text: string): string[][] {
   return rows;
 }
 
-async function readTable(fileName: string, data: Buffer): Promise<string[][]> {
+export async function readTable(fileName: string, data: Buffer): Promise<string[][]> {
   if (/\.csv$/i.test(fileName)) return parseCsv(data.toString("utf8").replace(/^﻿/, ""));
   if (/\.xlsx$/i.test(fileName)) return (await readSheet(data)).map((row) => row.map((cell) => norm(cell)));
   throw new Error("unsupported");
@@ -320,6 +323,24 @@ export async function assignmentsCsv(user: SessionUser): Promise<{ ok: true; csv
   };
 }
 
+/** For the optional Senior SDI column: every active Senior SDI, each staff member's role and team, and each student's current instructor. */
+async function teamInfo() {
+  const db = getDb();
+  const [{ rows: staff }, { rows: current }] = await Promise.all([
+    db.query<{ id: string; name: string; email: string; senior_id: string | null; active: boolean; roles: { module: string; role: string }[] }>(
+      `SELECT s.id::text, s.name, lower(s.email::text) AS email, s.senior_id::text, s.active AND s.left_on IS NULL AS active,
+              COALESCE((SELECT json_agg(json_build_object('module', r.module, 'role', r.role)) FROM core.staff_roles r WHERE r.staff_id = s.id), '[]') AS roles
+       FROM core.staff s`,
+    ),
+    db.query<{ niat_id: string; staff_id: string }>("SELECT niat_id, staff_id::text FROM core.student_assignments WHERE kind = 'instructor' AND to_date IS NULL"),
+  ]);
+  const byId = new Map(staff.map((r) => [r.id, { id: r.id, name: r.name, role: platformRole(r.roles), seniorId: r.senior_id }]));
+  const seniors: StaffOption[] = staff
+    .filter((r) => r.active && platformRole(r.roles) === "senior_instructor")
+    .map((r) => ({ id: r.id, name: r.name, email: r.email, code: null }));
+  return { staff: byId, seniors, instructorOf: new Map(current.map((r) => [r.niat_id, r.staff_id])) };
+}
+
 /** Matches a cell to a person: email, instructor code (e.g. INS012) or exact full name. */
 function resolveStaff(value: string, options: StaffOption[]): { staff: StaffOption | null; error: string | null } {
   const v = value.trim().toLowerCase();
@@ -345,12 +366,20 @@ export async function previewAssignmentImport(user: SessionUser, fileName: strin
   const niatCol = col(HEADERS.niat);
   const insCol = col(HEADERS.instructor);
   const coachCol = col(HEADERS.coach);
+  const seniorCol = col(HEADERS.senior);
   if (niatCol < 0) return { ok: false, error: 'Add a "NIAT ID" column, or use "Download blank template" above.' };
-  if (insCol < 0 && coachCol < 0) return { ok: false, error: 'Add an "Instructor" and/or a "Coach" column (email, instructor code or full name), or use "Download blank template" above.' };
+  if (insCol < 0 && coachCol < 0 && seniorCol < 0)
+    return { ok: false, error: 'Add an "Instructor" and/or a "Coach" column (email, instructor code or full name), or use "Download blank template" above.' };
+  const usesSenior = seniorCol >= 0 && table.slice(1).some((cells) => norm(cells[seniorCol]));
+  if (usesSenior && !isAdminRole(user.role)) return { ok: false, error: 'Only admins and super admins change teams: remove the "Senior SDI" column (or leave it empty).' };
   if (table.length - 1 > 3000) return { ok: false, error: "Up to 3,000 rows per file." };
 
   const roster = new Map((await getRoster()).map((s) => [s.niatId, s]));
   const options = await staffOptions();
+  const teams = usesSenior ? await teamInfo() : null;
+  // One Senior SDI per SDI in a file; the change shows on the first row that makes it.
+  const seniorFor = new Map<string, string | null>();
+  const seniorIds = new Map<string, { sdiId: string; seniorId: string | null }>();
   const seen = new Set<string>();
   const rows: ImportRow[] = table.slice(1).map((cells, i) => {
     const niatId = norm(cells[niatCol]).toUpperCase();
@@ -370,10 +399,30 @@ export async function previewAssignmentImport(user: SessionUser, fileName: strin
       if (r.error) errors.push(`Coach: ${r.error}`);
       else if ((r.staff?.name ?? "") !== s.coach) row.coach = { from: s.coach || "None", to: r.staff?.name ?? null };
     }
+    if (teams && norm(cells[seniorCol]) && !errors.length) {
+      // The SDI is the instructor this row leaves the student with: the new one, else the current one.
+      const sdiId = row.instructor ? (options.instructor.find((o) => o.name === row.instructor!.to)?.id ?? null) : (teams.instructorOf.get(niatId) ?? null);
+      const sdi = sdiId ? teams.staff.get(sdiId) : undefined;
+      const r = resolveStaff(norm(cells[seniorCol]), teams.seniors);
+      if (!sdi) errors.push("Senior SDI: this student has no instructor to put on a team.");
+      else if (sdi.role !== "instructor") errors.push(`Senior SDI: ${sdi.name} isn't an instructor (SDI), so can't join a team.`);
+      else if (r.error) errors.push(`Senior SDI: ${r.error}`);
+      else {
+        const to = r.staff?.id ?? null;
+        if (seniorFor.has(sdi.id) && seniorFor.get(sdi.id) !== to) errors.push(`Senior SDI: ${sdi.name} is given a different Senior SDI on another row.`);
+        else if (!seniorFor.has(sdi.id)) {
+          seniorFor.set(sdi.id, to);
+          if (to !== sdi.seniorId) {
+            row.senior = { sdi: sdi.name, from: sdi.seniorId ? (teams.staff.get(sdi.seniorId)?.name ?? "Unknown") : "None", to: r.staff?.name ?? null };
+            seniorIds.set(niatId, { sdiId: sdi.id, seniorId: to });
+          }
+        }
+      }
+    }
     return { ...row, error: errors.length ? errors.join(" ") : null };
   });
 
-  const changes = rows.filter((r) => !r.error && (r.instructor || r.coach)).length;
+  const changes = rows.filter((r) => !r.error && (r.instructor || r.coach || r.senior)).length;
   const errors = rows.filter((r) => r.error).length;
   const summary = { changes, errors, unchanged: rows.length - changes - errors };
   const stored = rows.map((r) => ({
@@ -381,6 +430,7 @@ export async function previewAssignmentImport(user: SessionUser, fileName: strin
     // Resolved ids, so applying uses exactly what was previewed.
     instructorId: r.instructor ? (options.instructor.find((o) => o.name === r.instructor!.to)?.id ?? null) : undefined,
     coachId: r.coach ? (options.coach.find((o) => o.name === r.coach!.to)?.id ?? null) : undefined,
+    ...(r.senior ? seniorIds.get(r.niatId) : {}),
   }));
   const { rows: saved } = await getDb().query<{ id: string }>(
     `INSERT INTO core.roster_imports (file_name, uploaded_by, status, summary, rows)
@@ -394,13 +444,14 @@ export async function applyAssignmentImport(user: SessionUser, importId: string)
   const problem = permissionError(user);
   if (problem) return { ok: false, error: problem };
   if (!/^\d+$/.test(importId)) return { ok: false, error: "Unknown import." };
-  const { rows } = await getDb().query<{ file_name: string; status: string; summary: { kind?: string }; rows: (ImportRow & { instructorId?: string | null; coachId?: string | null })[] }>(
+  const { rows } = await getDb().query<{ file_name: string; status: string; summary: { kind?: string }; rows: (ImportRow & { instructorId?: string | null; coachId?: string | null; sdiId?: string; seniorId?: string | null })[] }>(
     "SELECT file_name, status, summary, rows FROM core.roster_imports WHERE id = $1",
     [importId],
   );
   const imp = rows[0];
   if (!imp || imp.summary.kind !== "assignments") return { ok: false, error: "Unknown import." };
   if (imp.status !== "previewed") return { ok: false, error: "This file was already applied or discarded. Upload it again." };
+  if (imp.rows.some((r) => r.senior && !r.error) && !isAdminRole(user.role)) return { ok: false, error: "Only admins and super admins change teams." };
 
   const options = await staffOptions();
   const byId = (kind: Kind, id: string | null | undefined) => (id ? (options[kind].find((o) => o.id === id) ?? null) : null);
@@ -411,6 +462,19 @@ export async function applyAssignmentImport(user: SessionUser, importId: string)
       if (r.error) continue;
       if (r.instructor && (await applyOne(db, r.niatId, "instructor", byId("instructor", r.instructorId)))) n++;
       if (r.coach && (await applyOne(db, r.niatId, "coach", byId("coach", r.coachId)))) n++;
+      if (r.senior && r.sdiId) {
+        // Same rule as Staff & roles: only an instructor joins a team, and only an active senior instructor leads one.
+        const { rows: moved } = await db.query(
+          `UPDATE core.staff s SET senior_id = $2::bigint
+           WHERE s.id = $1::bigint AND s.senior_id IS DISTINCT FROM $2::bigint
+             AND EXISTS (SELECT 1 FROM core.staff_roles r WHERE r.staff_id = s.id AND r.module = 'platform' AND r.role = 'instructor')
+             AND ($2::bigint IS NULL OR EXISTS (SELECT 1 FROM core.staff x JOIN core.staff_roles r ON r.staff_id = x.id AND r.module = 'platform'
+                                                WHERE x.id = $2::bigint AND x.active AND r.role = 'senior_instructor'))
+           RETURNING s.id`,
+          [r.sdiId, r.seniorId ?? null],
+        );
+        if (moved.length) n++;
+      }
     }
     await db.query("UPDATE core.roster_imports SET status = 'committed' WHERE id = $1 AND status = 'previewed'", [importId]);
     return n;

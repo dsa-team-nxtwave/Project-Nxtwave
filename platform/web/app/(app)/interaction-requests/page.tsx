@@ -1,0 +1,289 @@
+/*
+
+Author : Rajveer Sharma
+Date : 30 Nov 2026
+@ Nxtwave
+
+*/
+
+import Link from "next/link";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { StatusPill } from "@/common/components/chips";
+import { Dropdown } from "@/common/components/dropdown";
+import { EmptyState } from "@/common/components/empty-state";
+import { PageHeader } from "@/common/components/page-header";
+import { SectionCard } from "@/common/components/section-card";
+import { SyncedLiveForm } from "@/common/components/synced-live-form";
+import { requireAccess } from "@/common/auth/guard";
+import { isAdminRole, type SessionUser } from "@/common/auth/roles";
+import { todayIst } from "@/common/lib/dates";
+import { cn } from "@/common/lib/utils";
+import { withParams, type SearchParamsRecord } from "@/common/lib/url";
+import { Skeleton } from "@/common/ui/skeleton";
+import {
+  adminList,
+  listSlots,
+  pendingApprovalCount,
+  requestsAvailable,
+  slotHosts,
+  staffChoices,
+  type AdminFilter,
+} from "@nxtone/interactions-ui/requests/data";
+import { OpenRequestButton, QueueTab, RequestStatusPill } from "@nxtone/interactions-ui/requests/components/queue";
+import { SlotsPanel } from "@nxtone/interactions-ui/requests/components/slots";
+import { at, slotLabel } from "@nxtone/interactions-ui/requests/components/format";
+import { REQUEST_STATUSES, STATUS_LABEL } from "@nxtone/interactions-ui/requests/lib/types";
+
+export const metadata = { title: "Interaction requests" };
+
+type TabDef = { key: string; label: string; intro: string; empty: string; queue?: string; allClosed?: boolean };
+
+/** Each role's tabs (the spec's SDI, Senior SDI, coach and admin views). */
+function tabsFor(user: SessionUser, approvals: number): TabDef[] {
+  const pend = approvals ? ` (${approvals})` : "";
+  if (isAdminRole(user.role))
+    return [
+      { key: "all", label: "All requests", intro: "Every request, filtered on the server. Open one for its full history and feedback.", empty: "" },
+      { key: "approvals", label: `Pending approvals${pend}`, intro: "Every outcome waiting for approval, including POCs with no Senior SDI (only admins approve those).", empty: "Nothing is waiting for approval.", queue: "approvals" },
+      { key: "slots", label: "Slots", intro: "Every POC's slots.", empty: "" },
+    ];
+  if (user.role === "senior_instructor")
+    return [
+      { key: "team", label: "Team queue", intro: "Live requests of your team's students (and your own students), nearest first.", empty: "No open requests in your team.", queue: "team" },
+      { key: "approvals", label: `Pending approvals${pend}`, intro: "Taken and Not taken outcomes from your team, waiting for you.", empty: "Nothing is waiting for your approval.", queue: "approvals" },
+      { key: "ongoing", label: "Ongoing", intro: "Being taken now, or waiting for approval.", empty: "Nothing is ongoing.", queue: "ongoing" },
+      { key: "fulfilled", label: "Fulfilled / closed", intro: "Completed, not taken, missed and cancelled requests.", empty: "No closed requests yet.", queue: "fulfilled", allClosed: true },
+      { key: "slots", label: "Team slots", intro: "Your slots and your team's.", empty: "" },
+    ];
+  if (user.role === "instructor")
+    return [
+      { key: "upcoming", label: "Upcoming", intro: "Your students' requests waiting to be picked up: Ready first, then by slot time.", empty: "No requests waiting. They appear here as students raise them.", queue: "upcoming" },
+      { key: "ongoing", label: "Ongoing", intro: "Started by you, or waiting for your Senior SDI's approval.", empty: "Nothing is ongoing.", queue: "ongoing" },
+      { key: "fulfilled", label: "Fulfilled", intro: "Completed requests.", empty: "No completed requests yet.", queue: "fulfilled" },
+      { key: "closed", label: "Not taken & history", intro: "Approved Not taken and No-show requests, and cancelled ones.", empty: "Nothing here yet.", queue: "fulfilled", allClosed: true },
+      { key: "slots", label: "My slots", intro: "Times students can book with you.", empty: "" },
+    ];
+  return [
+    { key: "team", label: "Open requests", intro: "Open requests of the students you coach (read-only).", empty: "None of your students has an open request.", queue: "team" },
+    { key: "closed", label: "Closed", intro: "Closed requests of the students you coach, with any feedback.", empty: "No closed requests yet.", queue: "closed" },
+  ];
+}
+
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
+
+async function Content({ searchParams }: { searchParams: Promise<SearchParamsRecord> }) {
+  await connection();
+  const user = await requireAccess("/interaction-requests");
+  const params = await searchParams;
+  if (!requestsAvailable()) {
+    return (
+      <>
+        <PageHeader title="Interaction requests" />
+        <EmptyState title="Interaction requests need the database" description="This copy of NxtOne runs on sample data, so requests can't be raised or worked here." />
+      </>
+    );
+  }
+  const approvals = await pendingApprovalCount(user);
+  const tabs = tabsFor(user, approvals);
+  const tab = tabs.find((t) => t.key === one(params.tab)) ?? tabs[0];
+
+  return (
+    <>
+      <PageHeader
+        title="Interaction requests"
+        actions={approvals ? <StatusPill tone="warning">{approvals} waiting for approval</StatusPill> : null}
+      />
+      <nav aria-label="Request views" className="flex gap-1 overflow-x-auto border-b border-border [scrollbar-width:none]">
+        {tabs.map((t) => (
+          <Link
+            key={t.key}
+            href={withParams("/interaction-requests", {}, { tab: t.key })}
+            aria-current={t.key === tab.key ? "page" : undefined}
+            className={cn(
+              "flex min-h-10 shrink-0 items-center border-b-2 px-3 text-[13px] font-semibold whitespace-nowrap",
+              t.key === tab.key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+      <p className="-mt-2 text-[13px] text-muted-foreground">{tab.intro}</p>
+      {tab.key === "slots" ? (
+        <SlotsPanel slots={await listSlots(user)} hosts={user.viewedBy ? [] : await slotHosts(user)} today={todayIst()} me={user.id} />
+      ) : tab.key === "all" ? (
+        <AdminTable user={user} params={params} />
+      ) : (
+        <QueueTab key={tab.key} tab={tab.queue!} allClosed={tab.allClosed} empty={tab.empty} showPoc={user.role !== "instructor"} />
+      )}
+    </>
+  );
+}
+
+const FIELD = "h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
+const PICKED = "border-primary/60 text-primary";
+
+async function AdminTable({ user, params }: { user: SessionUser; params: SearchParamsRecord }) {
+  const f: AdminFilter = {
+    sdi: one(params.sdi),
+    senior: one(params.senior),
+    from: one(params.from),
+    to: one(params.to),
+    status: one(params.status),
+    outcome: one(params.outcome),
+    approval: one(params.approval),
+    hasResponse: one(params.response) === "yes" || one(params.response) === "no" ? (one(params.response) as "yes" | "no") : undefined,
+    hasFeedback: one(params.feedback) === "yes" || one(params.feedback) === "no" ? (one(params.feedback) as "yes" | "no") : undefined,
+    level: one(params.level),
+    topic: one(params.topic),
+    q: one(params.q),
+    page: Number(one(params.page)) || 1,
+  };
+  const [result, choices] = await Promise.all([adminList(user, f), staffChoices()]);
+  const filtered = Object.entries(f).some(([k, v]) => k !== "page" && v);
+  const values: Record<string, string> = {
+    q: f.q?.trim() ?? "",
+    sdi: f.sdi ?? "",
+    senior: f.senior ?? "",
+    status: f.status ?? "",
+    outcome: f.outcome ?? "",
+    approval: f.approval ?? "",
+    response: f.hasResponse ?? "",
+    feedback: f.hasFeedback ?? "",
+    level: f.level ?? "",
+    topic: f.topic?.trim() ?? "",
+    from: f.from ?? "",
+    to: f.to ?? "",
+  };
+  const select = (name: string, label: string, options: { value: string; label: string }[], width = "w-44") => (
+    <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+      {label}
+      <Dropdown name={name} defaultValue={values[name]} options={[{ value: "", label: "Any" }, ...options]} className={cn(width, values[name] && PICKED)} />
+    </label>
+  );
+  return (
+    <SectionCard bodyClassName="px-0 pb-0">
+      <div className="flex flex-col gap-3 px-5 pt-5 pb-4">
+        <SyncedLiveForm className="flex flex-wrap items-end gap-3" aria-label="Filter requests" values={values}>
+          <input type="hidden" name="tab" value="all" />
+          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+            Search
+            <input type="search" name="q" defaultValue={values.q} placeholder="Student name or NIAT ID" className={cn(FIELD, "w-60")} />
+          </label>
+          {select("sdi", "POC (SDI)", choices.pocs.map((p) => ({ value: p.id, label: p.name })))}
+          {select("senior", "Senior SDI", [{ value: "none", label: "No Senior SDI" }, ...choices.seniors.map((p) => ({ value: p.id, label: p.name }))])}
+          {select("status", "Status", REQUEST_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] })), "w-40")}
+          {select("outcome", "SDI outcome", [{ value: "taken", label: "Taken" }, { value: "not_taken", label: "Not taken" }, { value: "none", label: "None yet" }], "w-36")}
+          {select("approval", "Approval", [{ value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Rejected" }], "w-36")}
+          {select("response", "Staff response", [{ value: "yes", label: "Has a response" }, { value: "no", label: "No response yet" }], "w-40")}
+          {select("feedback", "Feedback", [{ value: "yes", label: "Has feedback" }, { value: "no", label: "No feedback" }], "w-36")}
+          {select("level", "Level", Array.from({ length: 8 }, (_, n) => ({ value: String(n), label: `Level ${n}` })), "w-32")}
+          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+            Module / topic
+            <input type="search" name="topic" defaultValue={values.topic} placeholder="e.g. Arrays" className={cn(FIELD, "w-40")} />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+            Raised from
+            <input type="datetime-local" name="from" defaultValue={values.from} className={cn(FIELD, values.from && PICKED)} />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+            Raised to
+            <input type="datetime-local" name="to" defaultValue={values.to} className={cn(FIELD, values.to && PICKED)} />
+          </label>
+          {filtered ? (
+            <Link href="/interaction-requests?tab=all" scroll={false} className="flex h-10 items-center rounded-lg border border-input bg-card px-3 text-[13px] font-semibold hover:bg-muted">
+              Clear filters
+            </Link>
+          ) : null}
+        </SyncedLiveForm>
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          {result.total} request{result.total === 1 ? "" : "s"}
+          {result.pageCount > 1 ? ` · page ${result.page} of ${result.pageCount}` : ""} · raised times are IST
+        </p>
+      </div>
+      {result.rows.length ? (
+        <div className="overflow-x-auto border-t border-border">
+          <table className="w-full min-w-[1100px] border-collapse text-[13px]">
+            <caption className="sr-only">Interaction requests</caption>
+            <thead>
+              <tr className="bg-surface-subtle text-left text-xs text-muted-foreground">
+                {["Raised", "Student", "Level · topics", "POC (SDI)", "Senior SDI", "Slot", "Status", "SDI outcome", "Approval", ""].map((h, i) => (
+                  <th key={i} scope="col" className="border-b border-border px-3 py-2.5 font-semibold first:pl-5 last:pr-5">
+                    {h || <span className="sr-only">Open</span>}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {result.rows.map((r) => (
+                <tr key={r.id} className="hover:bg-surface-subtle">
+                  <td className="border-b border-muted py-2.5 pr-3 pl-5 whitespace-nowrap">{at(r.requestedAt)}</td>
+                  <td className="border-b border-muted px-3 py-2.5">
+                    <span className="font-semibold">{r.studentName}</span>
+                    <div className="text-xs text-muted-foreground tabular">{r.niatId}</div>
+                  </td>
+                  <td className="max-w-72 border-b border-muted px-3 py-2.5">
+                    <span className="font-semibold">Level {r.level ?? "—"}</span>
+                    <div className="text-xs text-muted-foreground">{r.topics.map((t) => `${t.topic} › ${t.subtopic}`).join(", ")}</div>
+                  </td>
+                  <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap">{r.sdiName}</td>
+                  <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap">{r.seniorName ?? <span className="text-muted-foreground">None</span>}</td>
+                  <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap">{r.slot ? slotLabel(r.slot) : <span className="text-muted-foreground">Open queue</span>}</td>
+                  <td className="border-b border-muted px-3 py-2.5">
+                    <RequestStatusPill status={r.status} />
+                  </td>
+                  <td className="max-w-56 border-b border-muted px-3 py-2.5">
+                    {r.outcome ? (
+                      <>
+                        <span className="font-semibold">{r.outcome === "taken" ? "Taken" : r.notTakenKind === "no_show" ? "No-show" : "Not taken"}</span>
+                        {r.reason ? <div className="line-clamp-2 text-xs text-muted-foreground">{r.reason}</div> : null}
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </td>
+                  <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap">
+                    {r.approval ? <StatusPill tone={r.approval === "approved" ? "accent" : r.approval === "rejected" ? "danger" : "warning"}>{r.approval === "pending" ? "Pending" : r.approval === "approved" ? "Approved" : "Rejected"}</StatusPill> : <span className="text-muted-foreground">—</span>}
+                    {r.hasFeedback ? <div className="mt-1 text-xs text-muted-foreground">Feedback sent</div> : null}
+                  </td>
+                  <td className="border-b border-muted py-2 pr-5 pl-3 text-right">
+                    <OpenRequestButton id={r.id} label={`Open ${r.studentName}'s request`} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="border-t border-border p-5">
+          <EmptyState title={filtered ? "No requests match these filters" : "No requests yet"} description={filtered ? "Clear a filter or widen the dates." : "Requests appear here as students raise them."} />
+        </div>
+      )}
+      {result.pageCount > 1 ? (
+        <nav aria-label="Pages" className="flex items-center justify-between border-t border-border px-5 py-3 text-[13px]">
+          {result.page > 1 ? (
+            <Link href={withParams("/interaction-requests", params, { page: result.page - 1 })} className="font-semibold text-primary">
+              ← Previous
+            </Link>
+          ) : (
+            <span />
+          )}
+          {result.page < result.pageCount ? (
+            <Link href={withParams("/interaction-requests", params, { page: result.page + 1 })} className="font-semibold text-primary">
+              Next →
+            </Link>
+          ) : null}
+        </nav>
+      ) : null}
+    </SectionCard>
+  );
+}
+
+export default function InteractionRequestsPage({ searchParams }: PageProps<"/interaction-requests">) {
+  return (
+    <Suspense fallback={<Skeleton className="h-[560px] rounded-xl" />}>
+      <Content searchParams={searchParams} />
+    </Suspense>
+  );
+}

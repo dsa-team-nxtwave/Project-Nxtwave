@@ -22,6 +22,7 @@ import {
   NotebookPen,
   ShieldCheck,
   Shuffle,
+  Ticket,
   Star,
   Trophy,
   Users,
@@ -46,6 +47,7 @@ const ICONS = {
   studentkey: KeyRound,
   topk: Star,
   logany: NotebookPen,
+  requests: Ticket,
   import: FileUp,
   export: FileDown,
 } satisfies Record<NavIconName, React.ComponentType<LucideProps>>;

@@ -17,6 +17,7 @@ import { ContestsSection, InteractionsSection, TestsSection } from "@/modules/st
 import { JoinBanner } from "@nxtone/interactions-ui/room/components/join-banner";
 import { RoomsList } from "@nxtone/interactions-ui/room/components/rooms-list";
 import { openRoomsFor } from "@nxtone/interactions-ui/room/data";
+import { StudentRequestsCard } from "@nxtone/interactions-ui/requests/components/student-card";
 
 export const metadata = { title: "My progress" };
 
@@ -56,6 +57,9 @@ async function Content() {
         </span>
       </section>
       <JoinBanner initial={openRooms} />
+      <Suspense fallback={null}>
+        <StudentRequestsCard student={student} />
+      </Suspense>
       <Snapshot d={d} />
       <AttendanceSection d={d} student />
       <ProgressSection d={d} student />

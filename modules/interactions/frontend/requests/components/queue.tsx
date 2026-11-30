@@ -1,0 +1,588 @@
+/*
+
+Author : Rajveer Sharma
+Date : 30 Nov 2026
+@ Nxtwave
+
+*/
+
+"use client";
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CalendarClock, Clock, Inbox, Lock, NotebookPen, Play, UserRoundCog } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, useTransition } from "react";
+import { toast } from "sonner";
+import { StatusPill } from "@/common/components/chips";
+import { EmptyState } from "@/common/components/empty-state";
+import { Button, buttonVariants } from "@/common/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/common/ui/sheet";
+import { Skeleton } from "@/common/ui/skeleton";
+import { Textarea } from "@/common/ui/textarea";
+import { cn } from "@/common/lib/utils";
+import { decideAction, feedbackAction, notTakenAction, noteAction, reassignAction, startRequestAction } from "../actions";
+import {
+  MIN_REASON,
+  NOT_TAKEN_KINDS,
+  NOT_TAKEN_LABEL,
+  STATUS_LABEL,
+  TAG_LABEL,
+  TAGS,
+  type Done,
+  type QueueItem,
+  type RequestDetail,
+  type RequestStatus,
+} from "../lib/types";
+import { at, slotLabel, waited } from "./format";
+
+/*
+ * Staff side of interaction requests: one tab of a queue (polled every 10 s), the request cards, and the
+ * details drawer with every action the person may take on that request (the server decides which).
+ */
+
+export const POLL_MS = 10_000;
+
+const STATUS_TONE: Record<RequestStatus, "accent" | "warning" | "danger" | "neutral"> = {
+  requested: "neutral",
+  ready: "warning",
+  in_progress: "accent",
+  pending_approval: "warning",
+  completed: "accent",
+  not_taken: "neutral",
+  no_show: "danger",
+  cancelled: "neutral",
+};
+
+export function RequestStatusPill({ status }: { status: RequestStatus }) {
+  return <StatusPill tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</StatusPill>;
+}
+
+/** The outcome waiting for (or after) approval, e.g. "Not taken · pending approval". */
+function OutcomeBadge({ item }: { item: QueueItem }) {
+  if (!item.outcome && item.approval !== "rejected") return null;
+  const what = item.outcome === "taken" ? "Taken" : item.outcome === "not_taken" ? (item.notTakenKind === "no_show" ? "No-show" : "Not taken") : "Outcome";
+  const tone = item.approval === "approved" ? "accent" : item.approval === "rejected" ? "danger" : "warning";
+  const label = item.approval === "rejected" ? "Rejected · back with the POC" : `${what} · ${item.approval === "approved" ? "approved" : "pending approval"}`;
+  return <StatusPill tone={tone}>{label}</StatusPill>;
+}
+
+/** Re-renders every 30 s so wait times stay current between polls. */
+function useNow() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+export function QueueCard({ item, onOpen, showPoc, now }: { item: QueueItem; onOpen: (id: string) => void; showPoc: boolean; now: number }) {
+  const waiting = item.status === "requested" || item.status === "ready";
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => onOpen(item.id)}
+        className="flex w-full flex-col gap-2 rounded-xl border border-border bg-card p-3.5 text-left transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <span className="flex flex-wrap items-start justify-between gap-2">
+          <span className="min-w-0">
+            <span className="block font-semibold">
+              {item.position && waiting ? <span className="mr-1.5 text-muted-foreground tabular">#{item.position}</span> : null}
+              {item.studentName}
+            </span>
+            <span className="text-xs text-muted-foreground tabular">{item.niatId}</span>
+          </span>
+          <span className="flex flex-wrap items-center gap-1.5">
+            {item.level !== null ? <StatusPill>Level {item.level}</StatusPill> : null}
+            <RequestStatusPill status={item.status} />
+          </span>
+        </span>
+        <span className="flex flex-wrap gap-1">
+          {item.topics.map((t, i) => (
+            <span key={i} className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-sidebar-foreground">
+              {t.topic} › {t.subtopic}
+            </span>
+          ))}
+        </span>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          {showPoc ? (
+            <span>
+              POC <b className="font-semibold text-foreground">{item.sdiName}</b>
+            </span>
+          ) : null}
+          {item.slot ? (
+            <span className="inline-flex items-center gap-1">
+              <CalendarClock aria-hidden="true" className="size-3.5" /> {slotLabel(item.slot)}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1">
+              <Inbox aria-hidden="true" className="size-3.5" /> Open queue
+            </span>
+          )}
+          {waiting ? (
+            <span className="inline-flex items-center gap-1">
+              <Clock aria-hidden="true" className="size-3.5" />
+              {item.status === "ready" ? `Ready for ${waited(item.readyAt ?? item.requestedAt, now)}` : `Raised ${waited(item.requestedAt, now)} ago`}
+            </span>
+          ) : null}
+          <OutcomeBadge item={item} />
+          {item.hasFeedback ? <StatusPill tone="accent">Feedback sent</StatusPill> : null}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** One tab of a queue, polled every 10 s. Clicking a card opens its details. */
+export function QueueTab({ tab, empty, showPoc, allClosed }: { tab: string; empty: string; showPoc: boolean; allClosed?: boolean }) {
+  const now = useNow();
+  const [open, setOpen] = useState<string | null>(null);
+  const q = useQuery({
+    queryKey: ["requests", "queue", tab, !!allClosed],
+    queryFn: async () => {
+      const res = await fetch(`/api/requests/queue?tab=${tab}${allClosed ? "&all=1" : ""}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(res.status === 401 ? "Sign in again." : "Couldn't load the queue.");
+      return (await res.json()) as { items: QueueItem[]; approvals: number };
+    },
+    refetchInterval: POLL_MS,
+  });
+  if (q.isPending) return <QueueSkeleton />;
+  if (q.isError && !q.data) {
+    return (
+      <p role="alert" className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-destructive">
+        {q.error.message}{" "}
+        <button type="button" className="font-semibold underline" onClick={() => void q.refetch()}>
+          Try again
+        </button>
+      </p>
+    );
+  }
+  const items = q.data?.items ?? [];
+  return (
+    <>
+      <p className="text-xs text-muted-foreground" aria-live="polite">
+        {items.length} request{items.length === 1 ? "" : "s"} · updates every 10 seconds
+        {q.isError ? " · couldn't refresh just now" : ""}
+      </p>
+      {items.length ? (
+        <ul className="grid gap-2.5 md:grid-cols-2 2xl:grid-cols-3">
+          {items.map((item) => (
+            <QueueCard key={item.id} item={item} onOpen={setOpen} showPoc={showPoc} now={now} />
+          ))}
+        </ul>
+      ) : (
+        <div className="rounded-xl border border-border bg-card p-5">
+          <EmptyState icon={Inbox} title={empty} />
+        </div>
+      )}
+      <RequestSheet id={open} onClose={() => setOpen(null)} />
+    </>
+  );
+}
+
+function QueueSkeleton() {
+  return (
+    <div aria-busy="true" className="grid gap-2.5 md:grid-cols-2">
+      <span className="sr-only">Loading requests…</span>
+      {[0, 1, 2, 3].map((i) => (
+        <Skeleton key={i} className="h-28 rounded-xl" />
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- details drawer
+
+/** The details drawer for one request (also opened from the admin table). */
+export function RequestSheet({ id, onClose }: { id: string | null; onClose: () => void }) {
+  const q = useQuery({
+    queryKey: ["requests", "one", id],
+    enabled: !!id,
+    queryFn: async () => {
+      const res = await fetch(`/api/requests/${id}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(res.status === 404 ? "This request isn't available to you." : "Couldn't load the request.");
+      return (await res.json()) as RequestDetail;
+    },
+    refetchInterval: id ? POLL_MS : false,
+  });
+  return (
+    <Sheet open={!!id} onOpenChange={(o) => (!o ? onClose() : null)}>
+      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
+        {q.data ? (
+          <Detail key={q.data.item.id + q.data.item.status} detail={q.data} onClose={onClose} />
+        ) : (
+          <>
+            <SheetHeader>
+              <SheetTitle>Interaction request</SheetTitle>
+              <SheetDescription>{q.isError ? q.error.message : "Loading…"}</SheetDescription>
+            </SheetHeader>
+            {q.isPending ? <Skeleton className="mx-4 h-64 rounded-xl" /> : null}
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-2 py-1">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 font-medium break-words">{children}</dd>
+    </div>
+  );
+}
+
+const field = "w-full rounded-lg border border-input bg-card px-3 py-2 text-sm focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
+
+function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => void }) {
+  const { item, allowed } = detail;
+  const qc = useQueryClient();
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [panel, setPanel] = useState<"" | "not_taken" | "decide" | "feedback" | "note" | "reassign">("");
+  const run = (work: () => Promise<Done>, after?: () => void) =>
+    startTransition(async () => {
+      const r = await work();
+      if (r.ok) {
+        toast.success(r.message);
+        setPanel("");
+        after?.();
+        await qc.invalidateQueries({ queryKey: ["requests"] });
+        router.refresh();
+      } else toast.error(r.error);
+    });
+
+  return (
+    <>
+      <SheetHeader>
+        <SheetTitle className="flex flex-wrap items-center gap-2">
+          {item.studentName}
+          <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-semibold text-muted-foreground tabular">{item.niatId}</span>
+        </SheetTitle>
+        <SheetDescription className="flex flex-wrap items-center gap-1.5">
+          <RequestStatusPill status={item.status} />
+          <OutcomeBadge item={item} />
+          <span>Request #{item.id}</span>
+        </SheetDescription>
+      </SheetHeader>
+      <div className="flex flex-col gap-4 px-4 pb-6 text-[13px]">
+        <dl className="rounded-lg border border-border bg-card px-3 py-2">
+          <Row label="Level">{item.level ?? "—"}</Row>
+          <Row label="Topics">{item.topics.map((t) => `${t.topic} › ${t.subtopic}`).join(", ") || "—"}</Row>
+          <Row label="Slot">{item.slot ? slotLabel(item.slot) : "Open queue"}</Row>
+          {item.position ? <Row label="Queue position">#{item.position} with {item.sdiName}</Row> : null}
+          <Row label="POC (SDI)">{item.sdiName}</Row>
+          <Row label="Senior SDI">{item.seniorName ?? "None (an admin approves)"}</Row>
+          <Row label="Raised">{at(item.requestedAt)}</Row>
+          {item.readyAt ? <Row label="Ready">{at(item.readyAt)}</Row> : null}
+          {item.startedAt ? <Row label="Started">{at(item.startedAt)}</Row> : null}
+          {item.note ? <Row label="Student's note">{item.note}</Row> : null}
+          {item.outcome ? (
+            <Row label="POC's outcome">
+              {item.outcome === "taken" ? "Taken" : `Not taken · ${item.notTakenKind ? NOT_TAKEN_LABEL[item.notTakenKind] : ""}`}
+              {item.reason ? <span className="block font-normal text-sidebar-foreground">“{item.reason}”</span> : null}
+            </Row>
+          ) : null}
+          {item.approval ? (
+            <Row label="Approval">
+              {item.approval === "pending" ? "Waiting for the Senior SDI" : item.approval === "approved" ? "Approved" : "Rejected"}
+              {item.approvalReason ? <span className="block font-normal text-sidebar-foreground">“{item.approvalReason}”</span> : null}
+            </Row>
+          ) : null}
+          {item.interactionId ? (
+            <Row label="Interaction log">
+              <Link href={`/students/${item.niatId}#interactions`} className="font-semibold text-primary hover:text-accent-strong" onClick={onClose}>
+                View it on {item.studentName}&apos;s page →
+              </Link>
+            </Row>
+          ) : null}
+        </dl>
+
+        {/* Actions: only the ones the server allows for this person and this state. */}
+        <div className="flex flex-wrap gap-2">
+          {allowed.start ? (
+            <Button disabled={pending} onClick={() => run(() => startRequestAction(item.id))}>
+              <Play /> Start interaction
+            </Button>
+          ) : null}
+          {allowed.markTaken ? (
+            <Link href={`/log-interaction?niat=${item.niatId}&request=${item.id}`} className={buttonVariants({ variant: item.status === "in_progress" ? "default" : "outline" })} onClick={onClose}>
+              <NotebookPen /> Mark taken (log it)
+            </Link>
+          ) : null}
+          {allowed.markNotTaken ? (
+            <Button variant="outline" aria-expanded={panel === "not_taken"} onClick={() => setPanel(panel === "not_taken" ? "" : "not_taken")}>
+              Mark not taken
+            </Button>
+          ) : null}
+          {allowed.decide ? (
+            <Button aria-expanded={panel === "decide"} onClick={() => setPanel(panel === "decide" ? "" : "decide")}>
+              Approve or reject
+            </Button>
+          ) : null}
+          {allowed.reassignTo.length && (item.status === "requested" || item.status === "ready") ? (
+            <Button variant="outline" aria-expanded={panel === "reassign"} onClick={() => setPanel(panel === "reassign" ? "" : "reassign")}>
+              <UserRoundCog /> Hand to someone else
+            </Button>
+          ) : null}
+          {allowed.feedback ? (
+            <Button variant="outline" aria-expanded={panel === "feedback"} onClick={() => setPanel(panel === "feedback" ? "" : "feedback")}>
+              Send feedback
+            </Button>
+          ) : null}
+          {allowed.note ? (
+            <Button variant="outline" aria-expanded={panel === "note"} onClick={() => setPanel(panel === "note" ? "" : "note")}>
+              Add note
+            </Button>
+          ) : null}
+          {!allowed.note && !allowed.start ? (
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Lock aria-hidden="true" className="size-3.5" /> Read-only for you
+            </span>
+          ) : null}
+        </div>
+
+        {panel === "not_taken" ? <NotTakenForm pending={pending} onSubmit={(kind, reason) => run(() => notTakenAction(item.id, kind, reason))} onCancel={() => setPanel("")} /> : null}
+        {panel === "decide" ? (
+          <DecideForm item={item} targets={allowed.reassignTo} pending={pending} onSubmit={(d, reason, to) => run(() => decideAction(item.id, d, reason, to))} onCancel={() => setPanel("")} />
+        ) : null}
+        {panel === "reassign" ? <ReassignForm targets={allowed.reassignTo} pending={pending} onSubmit={(to) => run(() => reassignAction(item.id, to))} onCancel={() => setPanel("")} /> : null}
+        {panel === "feedback" ? <FeedbackForm pending={pending} onSubmit={(tag, msg, note) => run(() => feedbackAction(item.id, tag, msg, note))} onCancel={() => setPanel("")} /> : null}
+        {panel === "note" ? <NoteForm pending={pending} onSubmit={(msg) => run(() => noteAction(item.id, msg))} onCancel={() => setPanel("")} /> : null}
+
+        {detail.feedback.length ? (
+          <section aria-labelledby="req-fb-h" className="flex flex-col gap-2">
+            <h3 id="req-fb-h" className="text-sm font-semibold">
+              Performance feedback
+            </h3>
+            {detail.feedback.map((f) => (
+              <div key={f.id} className="rounded-lg border border-border bg-card px-3 py-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <StatusPill tone={TAGS.find((t) => t.value === f.tag)?.tone}>{TAG_LABEL[f.tag]}</StatusPill>
+                  {f.author} · {at(f.at)}
+                </div>
+                <p className="mt-1">
+                  <span className="text-xs font-semibold text-muted-foreground">To the student: </span>
+                  {f.studentMessage}
+                </p>
+                {f.internalNote ? (
+                  <p className="mt-1 rounded bg-warning-soft/60 px-2 py-1 text-xs">
+                    <b>Internal (never shown to the student):</b> {f.internalNote}
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </section>
+        ) : null}
+
+        <section aria-labelledby="req-history-h" className="flex flex-col gap-2">
+          <h3 id="req-history-h" className="text-sm font-semibold">
+            History
+          </h3>
+          <ol className="flex flex-col">
+            {detail.events.map((e) => (
+              <li key={e.id} className="flex gap-2.5 border-l-2 border-border py-1.5 pl-3">
+                <div className="min-w-0">
+                  <div className="text-xs text-muted-foreground">
+                    {at(e.at)} · <b className="font-semibold text-foreground">{e.author}</b> {e.internal ? <StatusPill>Staff only</StatusPill> : null}
+                  </div>
+                  <p className="break-words">{e.message}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      </div>
+    </>
+  );
+}
+
+function FormBox({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2.5 rounded-lg border border-primary/40 bg-primary/5 p-3">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+function NotTakenForm({ pending, onSubmit, onCancel }: { pending: boolean; onSubmit: (kind: string, reason: string) => void; onCancel: () => void }) {
+  const [kind, setKind] = useState("");
+  const [reason, setReason] = useState("");
+  const short = reason.trim().length < MIN_REASON;
+  return (
+    <FormBox title="Mark not taken">
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1 text-xs font-medium text-muted-foreground">Why</legend>
+        {NOT_TAKEN_KINDS.map((k) => (
+          <label key={k.value} className="flex items-center gap-2">
+            <input type="radio" name="kind" value={k.value} checked={kind === k.value} onChange={() => setKind(k.value)} className="size-4 accent-primary" />
+            {k.label}
+          </label>
+        ))}
+      </fieldset>
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+        Reason (required, at least {MIN_REASON} characters; staff only)
+        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} rows={3} className={field} />
+      </label>
+      <p className="text-xs text-muted-foreground">It then waits for the Senior SDI&apos;s approval.</p>
+      <div className="flex gap-2">
+        <Button disabled={pending || !kind || short} onClick={() => onSubmit(kind, reason)}>
+          {pending ? "Saving…" : "Mark not taken"}
+        </Button>
+        <Button variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </FormBox>
+  );
+}
+
+function DecideForm({
+  item,
+  targets,
+  pending,
+  onSubmit,
+  onCancel,
+}: {
+  item: QueueItem;
+  targets: { id: string; name: string }[];
+  pending: boolean;
+  onSubmit: (decision: "approve" | "reject", reason: string, to: string | null) => void;
+  onCancel: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [to, setTo] = useState("");
+  const notTaken = item.outcome === "not_taken";
+  return (
+    <FormBox title={`Decide on "${item.outcome === "taken" ? "Taken" : "Not taken"}"`}>
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+        Remark ({notTaken ? "required" : "required to reject, optional to approve"}; staff only)
+        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} rows={3} className={field} />
+      </label>
+      {notTaken && targets.length ? (
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+          On approval, hand it to (optional)
+          <select value={to} onChange={(e) => setTo(e.target.value)} className={cn(field, "h-10 py-0")}>
+            <option value="">No one: close it as {item.notTakenKind === "no_show" ? "no-show" : "not taken"}</option>
+            {targets.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={pending || (notTaken && reason.trim().length < 3)} onClick={() => onSubmit("approve", reason, to || null)}>
+          {to ? "Approve and hand over" : "Approve"}
+        </Button>
+        <Button variant="outline" className="text-destructive" disabled={pending || reason.trim().length < 3} onClick={() => onSubmit("reject", reason, null)}>
+          Reject
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Rejecting sends it back: {item.outcome === "taken" ? "to In progress with the POC" : "to the POC's queue as Ready"}.
+      </p>
+    </FormBox>
+  );
+}
+
+function ReassignForm({ targets, pending, onSubmit, onCancel }: { targets: { id: string; name: string }[]; pending: boolean; onSubmit: (to: string) => void; onCancel: () => void }) {
+  const [to, setTo] = useState("");
+  return (
+    <FormBox title="Hand to someone else">
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+        Who takes it
+        <select value={to} onChange={(e) => setTo(e.target.value)} className={cn(field, "h-10 py-0")}>
+          <option value="">Pick a person</option>
+          {targets.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-xs text-muted-foreground">It joins their open queue (its slot seat is given back). The student&apos;s POC doesn&apos;t change.</p>
+      <div className="flex gap-2">
+        <Button disabled={pending || !to} onClick={() => onSubmit(to)}>
+          Hand over
+        </Button>
+        <Button variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </FormBox>
+  );
+}
+
+function FeedbackForm({ pending, onSubmit, onCancel }: { pending: boolean; onSubmit: (tag: string, message: string, note: string) => void; onCancel: () => void }) {
+  const [tag, setTag] = useState("");
+  const [message, setMessage] = useState("");
+  const [note, setNote] = useState("");
+  return (
+    <FormBox title="Performance feedback">
+      <fieldset className="flex flex-wrap gap-2">
+        <legend className="mb-1 w-full text-xs font-medium text-muted-foreground">How is the student doing?</legend>
+        {TAGS.map((t) => (
+          <label key={t.value} className={cn("flex min-h-9 cursor-pointer items-center gap-2 rounded-full border px-3 text-[13px] font-semibold", tag === t.value ? "border-primary bg-primary/10" : "border-input bg-card")}>
+            <input type="radio" name="tag" value={t.value} checked={tag === t.value} onChange={() => setTag(t.value)} className="size-4 accent-primary" />
+            {t.label}
+          </label>
+        ))}
+      </fieldset>
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+        Message to the student (they see this)
+        <Textarea value={message} onChange={(e) => setMessage(e.target.value)} maxLength={2000} rows={3} className={field} />
+      </label>
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+        Internal note (optional; staff only, never shown to the student)
+        <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} rows={2} className={field} />
+      </label>
+      <div className="flex gap-2">
+        <Button disabled={pending || !tag || !message.trim()} onClick={() => onSubmit(tag, message, note)}>
+          Send feedback
+        </Button>
+        <Button variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </FormBox>
+  );
+}
+
+function NoteForm({ pending, onSubmit, onCancel }: { pending: boolean; onSubmit: (message: string) => void; onCancel: () => void }) {
+  const [message, setMessage] = useState("");
+  return (
+    <FormBox title="Add a note (staff only)">
+      <Textarea value={message} onChange={(e) => setMessage(e.target.value)} maxLength={2000} rows={3} className={field} aria-label="Note" />
+      <div className="flex gap-2">
+        <Button disabled={pending || !message.trim()} onClick={() => onSubmit(message)}>
+          Add note
+        </Button>
+        <Button variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </FormBox>
+  );
+}
+
+/** Opens the drawer for a row of a server-rendered table (the admin view). */
+export function OpenRequestButton({ id, label }: { id: string; label: string }) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <>
+      <Button size="sm" variant="outline" onClick={() => setOpen(id)} aria-label={label}>
+        Open
+      </Button>
+      <RequestSheet id={open} onClose={() => setOpen(null)} />
+    </>
+  );
+}
