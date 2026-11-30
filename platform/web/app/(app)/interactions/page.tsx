@@ -56,19 +56,14 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
   // person filters, the By-person table).
   const adminView = !logging || user.role === "senior_instructor";
   const sample = usingSampleData();
-  const { scope, roster, students: myStudents } = await scopedStudents(user);
+  const { roster, students: myStudents } = await scopedStudents(user);
   // A Senior SDI's team (their SDIs' students and their own); null with no team yet, so they see everyone.
   const team = user.role === "senior_instructor" ? await teamScope(user) : undefined;
   const teamStudents = team ? roster.filter((s) => inScope(team, s)) : null;
-  // The interactions this page lists: everyone's in the admin view, a Senior SDI's team, otherwise the person's own students.
-  const listScope = user.role === "senior_instructor" ? undefined : scope;
-  const all = await listInteractions(
-    teamStudents
-      ? { niatIds: teamStudents.map((s) => s.niatId) }
-      : listScope?.coach !== undefined
-        ? { niatIds: myStudents.map((s) => s.niatId) }
-        : { instructor: listScope?.instructor },
-  );
+  // Every interaction is visible to everyone (read-only); editing stays with the assigned POC, who took
+  // it, senior instructors and admins (Inspect → Edit). The overdue reminder below stays about the
+  // person's own (or a Senior SDI's team's) students.
+  const all = await listInteractions({});
   const overdue = (user.role === "senior_instructor" ? (teamStudents ?? roster) : myStudents).filter(isOverdue);
   // Whether the Overdue banner starts open (its toggle is remembered in a cookie).
   const overduePref = parseOverduePref((await cookies()).get(OVERDUE_COOKIE)?.value);
@@ -115,7 +110,8 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
       note: "Taken by someone other than the student's own POC",
     },
   ];
-  const showPeople = adminView;
+  // Everyone sees every interaction, so everyone gets the POC / Taken by filters and the By person table.
+  const showPeople = true;
 
   const overdueLabel = `${overdue.length} ${adminView ? "students" : "of my students"} overdue (${RISK_THRESHOLDS.interactionGapDays}d+)`;
   // Instructors with overdue students: the pill is a button that shows/hides the list below it.
@@ -159,16 +155,10 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
         <OverdueBanner students={overdue.map((s) => ({ niatId: s.niatId, name: s.name, days: s.lastInteractionDays }))} />
       ) : null}
 
-      {adminView ? (
-        <p className="rounded-xl border border-border bg-card px-4 py-3 text-[13px] text-sidebar-foreground">
-          Interactions are logged by the assigned instructor.{" "}
-          {user.role === "senior_instructor"
-            ? teamStudents
-              ? "As a Senior SDI you see and export your team's logs."
-              : "As a Senior instructor you can read and export every log."
-            : `As ${user.role === "owner" ? "a Super admin" : "an Admin"} you can read and export every log.`}
-        </p>
-      ) : null}
+      <p className="rounded-xl border border-border bg-card px-4 py-3 text-[13px] text-sidebar-foreground">
+        Everyone can read and export every interaction. An interaction can be edited by the student&apos;s assigned POC, the
+        instructor who took it, senior instructors, admins and super admins.
+      </p>
 
       <SectionCard
         title="Interactions"

@@ -114,16 +114,15 @@ export async function studentHistoryAction(
 }
 
 /**
- * One interaction's full record, for Inspect. Allowed for anyone who may see the student, and for
- * the person who took it (an instructor who covered for another POC's student sees their own entry).
+ * One interaction's full record, for Inspect. Every interaction is visible to everyone signed in
+ * (staff), read-only; who may edit is decided separately (openInteractionLog's canEdit).
  */
 export async function interactionRecordAction(niatId: string, interactionId: string): Promise<{ ok: true; entry: HistoryEntry } | { ok: false; error: string }> {
-  const user = await getSessionUser();
+  await getSessionUser();
   const student = await getRosterStudent(String(niatId).toUpperCase());
   if (!student) return { ok: false, error: "That student isn't on the roster." };
   const entry = (await historyEntries(student)).find((e) => e.id === String(interactionId));
   if (!entry) return { ok: false, error: "This interaction isn't there any more. It may have been deleted." };
-  if (!canViewStudent(user, student) && !canLogForOthers(user) && entry.takenBy !== user.name) return { ok: false, error: "You can only open interactions of your students or ones you took yourself." };
   // The transcript only here, for the one interaction opened (lists leave the long text out).
   const full = (await listInteractions({ niatId: student.niatId })).find((it) => it.id === entry.id);
   return { ok: true, entry: { ...entry, ...splitTranscript(full?.transcriptText ?? "") } };

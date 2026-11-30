@@ -8,9 +8,6 @@ import { LiveForm } from "@/common/components/live-form";
 import { PageHeader } from "@/common/components/page-header";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
-import { inScope } from "@/common/auth/student-access";
-import { teamScope } from "@/common/auth/team";
-import { getRoster } from "@/common/data/roster";
 import { formatDate, todayIst } from "@/common/lib/dates";
 import { parseRange } from "@/common/lib/range";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
@@ -27,12 +24,12 @@ const field =
 
 /**
  * Every interaction for a day (today unless From/To say otherwise): who took it, whose student it
- * was (POC at the time), what was covered and how it went. Same people as the Interactions page:
- * instructors their own students, coaches their coached students, admins everyone.
+ * was (POC at the time), what was covered and how it went. As on the Interactions page, everyone
+ * sees every interaction.
  */
 async function TodayContent({ searchParams }: { searchParams: Promise<SearchParamsRecord> }) {
   await connection();
-  const user = await requireAccess("/interactions");
+  await requireAccess("/interactions");
   const params = await searchParams;
   const today = todayIst();
   const range = parseRange(params, today, 1);
@@ -41,11 +38,8 @@ async function TodayContent({ searchParams }: { searchParams: Promise<SearchPara
   const takenBy = typeof params.by === "string" && params.by ? params.by : null;
   const poc = typeof params.poc === "string" && params.poc ? params.poc : null;
 
-  const scope = await teamScope(user);
-  const all =
-    scope?.coach !== undefined || scope?.instructors
-      ? await listInteractions({ niatIds: (await getRoster()).filter((s) => inScope(scope, s)).map((s) => s.niatId) })
-      : await listInteractions({ instructor: scope?.instructor });
+  // Every interaction is visible to everyone (read-only).
+  const all = await listInteractions({});
   const rows = filterLog(all, { from: range.from, to: range.to, q, takenBy, poc });
 
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE));
@@ -61,9 +55,7 @@ async function TodayContent({ searchParams }: { searchParams: Promise<SearchPara
     <>
       <PageHeader
         title={isToday ? "Today's interactions" : "Interactions by date"}
-        description={`${dates} · ${rows.length.toLocaleString("en-IN")} record${rows.length === 1 ? "" : "s"}${support ? ` · ${support} taken by a support POC` : ""}. ${
-          scope ? "Your students only." : "Every instructor."
-        } Pick From and To to see a longer period.`}
+        description={`${dates} · ${rows.length.toLocaleString("en-IN")} record${rows.length === 1 ? "" : "s"}${support ? ` · ${support} taken by a support POC` : ""}. Every instructor. Pick From and To to see a longer period.`}
         actions={
           <div className="flex flex-wrap gap-2">
             <Link href="/interactions" className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted">
