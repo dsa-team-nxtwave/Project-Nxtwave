@@ -210,34 +210,28 @@ export function StudentsList({ isOwner }: { isOwner: boolean }) {
   const today = all.data?.today ?? "";
   const hallValue = hall === undefined ? "" : hall || NO_HALL;
 
-  // Each filter in use as a chip; its × removes only that one.
-  const chips: { key: string; label: string; remove: () => void }[] = [];
-  if (debouncedQ.trim())
-    chips.push({
-      key: "q",
-      label: `Search: “${debouncedQ.trim()}”`,
-      remove: () => {
-        if (searchTimer.current) clearTimeout(searchTimer.current);
-        searchTimer.current = null;
-        setQ("");
-        setDebouncedQ("");
-        setParam({ q: null });
-      },
-    });
-  if (band) chips.push({ key: "band", label: BAND_INFO[band].label, remove: () => setParam({ band: null }) });
-  if (degree) chips.push({ key: "degree", label: `Degree: ${degree}`, remove: () => setParam({ degree: null }) });
-  if (section) chips.push({ key: "section", label: `Section: ${section}`, remove: () => setParam({ section: null }) });
-  if (hall !== undefined) chips.push({ key: "hall", label: hallLabel(hall), remove: () => setParam({ hall: null }) });
-  if (presentToday) chips.push({ key: "present", label: "Present today", remove: () => setParam({ present: null }) });
-  if (from || to)
-    chips.push({
-      key: "dates",
-      label: ranged ? `${fmtDate(from)} – ${fmtDate(to)}` : "Dates (incomplete)",
-      remove: () => {
-        setDates({ from: "", to: "" });
-        setParam({ from: null, to: null });
-      },
-    });
+  // Each filter in use as a chip; its × removes only that one (removeChip runs on click, never during render).
+  type ChipKey = "q" | "band" | "degree" | "section" | "hall" | "present" | "dates";
+  const chips: { key: ChipKey; label: string }[] = [];
+  if (debouncedQ.trim()) chips.push({ key: "q", label: `Search: “${debouncedQ.trim()}”` });
+  if (band) chips.push({ key: "band", label: BAND_INFO[band].label });
+  if (degree) chips.push({ key: "degree", label: `Degree: ${degree}` });
+  if (section) chips.push({ key: "section", label: `Section: ${section}` });
+  if (hall !== undefined) chips.push({ key: "hall", label: hallLabel(hall) });
+  if (presentToday) chips.push({ key: "present", label: "Present today" });
+  if (from || to) chips.push({ key: "dates", label: ranged ? `${fmtDate(from)} – ${fmtDate(to)}` : "Dates (incomplete)" });
+  const removeChip = (key: ChipKey) => {
+    if (key === "q") {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      searchTimer.current = null;
+      setQ("");
+      setDebouncedQ("");
+      setParam({ q: null });
+    } else if (key === "dates") {
+      setDates({ from: "", to: "" });
+      setParam({ from: null, to: null });
+    } else setParam({ [key]: null });
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -384,7 +378,7 @@ export function StudentsList({ isOwner }: { isOwner: boolean }) {
               <li key={c.key}>
                 <button
                   type="button"
-                  onClick={c.remove}
+                  onClick={() => removeChip(c.key)}
                   aria-label={`Remove filter: ${c.label}`}
                   className="inline-flex min-h-7 items-center gap-1 rounded-full border border-primary/40 bg-primary/5 py-0.5 pr-1.5 pl-2.5 text-xs font-semibold text-primary hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >

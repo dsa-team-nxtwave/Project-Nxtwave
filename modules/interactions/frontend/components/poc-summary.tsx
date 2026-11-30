@@ -21,7 +21,22 @@ const field =
  * and following, the page's dates) and a name search filter it right here, without reloading.
  * Clicking a number filters the whole page to that person.
  */
-export function PocSummary({ rows, from: pageFrom, to: pageTo, today, params }: { rows: PersonRow[]; from: string; to: string; today: string; params: SearchParamsRecord }) {
+export function PocSummary({
+  rows,
+  from: pageFrom,
+  to: pageTo,
+  today,
+  params,
+  current = [],
+}: {
+  rows: PersonRow[];
+  from: string;
+  to: string;
+  today: string;
+  params: SearchParamsRecord;
+  /** People the page is filtered to (Taken by / POC): their rows are highlighted. */
+  current?: string[];
+}) {
   const [from, setFrom] = useState(pageFrom);
   const [to, setTo] = useState(pageTo);
   const [name, setName] = useState("");
@@ -110,8 +125,11 @@ export function PocSummary({ rows, from: pageFrom, to: pageTo, today, params }: 
             </thead>
             <tbody>
               {list.map((r) => (
-                <tr key={r.name}>
-                  <th scope="row" className="border-b border-muted py-2 pr-3 pl-5 text-left font-semibold">{r.name}</th>
+                <tr key={r.name} className={current.includes(r.name) ? "bg-accent/60" : undefined}>
+                  <th scope="row" className="border-b border-muted py-2 pr-3 pl-5 text-left font-semibold">
+                    {r.name}
+                    {current.includes(r.name) ? <span className="ml-2 text-xs font-medium text-accent-strong">· filtered</span> : null}
+                  </th>
                   <td className={`${cell} border-l border-l-border`}>
                     {r.took ? (
                       <Link href={link({ by: r.name, poc: null, from, to })} className="font-semibold text-primary hover:text-accent-strong" title={`Everything ${r.name} took`}>

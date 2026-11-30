@@ -21,6 +21,7 @@ import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
 import { JoinBanner } from "@nxtone/interactions-ui/room/components/join-banner";
 import { RoomsList } from "@nxtone/interactions-ui/room/components/rooms-list";
 import { openRoomsFor } from "@nxtone/interactions-ui/room/data";
+import { StudentRequestsCard } from "@nxtone/interactions-ui/requests/components/student-card";
 
 export const metadata = { title: "My progress" };
 
@@ -50,6 +51,10 @@ async function Content() {
     <>
       <JoinBanner initial={openRooms} />
       <HybridHeader d={d} stepLabel={stepLabel} logHref={null} title={`Hi, ${s.name.split(" ")[0]}`} />
+      {/* Asking for an interaction (staging's interaction requests). */}
+      <Suspense fallback={null}>
+        <StudentRequestsCard student={student} />
+      </Suspense>
       <NextSteps d={d} interactions={raw} />
       <StatCards d={d} interactions={raw} />
       {/* Section links, pinned while the page scrolls. */}

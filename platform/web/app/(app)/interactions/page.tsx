@@ -8,7 +8,7 @@ Date : 16 Nov 2026
 
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { CalendarDays } from "lucide-react";
+import { CalendarDays, Info, X } from "lucide-react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -34,7 +34,8 @@ import { canLogInteractions } from "@nxtone/interactions-ui/lib/permissions";
 import { RISK_THRESHOLDS } from "@/common/domain/risk";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
 import { SectionCard } from "@/common/components/section-card";
-import { LiveForm } from "@/common/components/live-form";
+import { SyncedLiveForm } from "@/common/components/synced-live-form";
+import { cn } from "@/common/lib/utils";
 import { Dropdown } from "@/common/components/dropdown";
 import { asOptions } from "@/common/lib/options";
 import { DateRange } from "@/common/components/date-range";
@@ -42,6 +43,9 @@ import { DailyBars } from "@/common/components/charts";
 import { eachDay, parseRange, shortDay } from "@/common/lib/range";
 
 export const metadata = { title: "Interactions" };
+
+/** A picked dropdown filter: tinted, so a narrowed page shows at a glance. */
+const PICKED = "border-primary/60 text-primary";
 
 async function InteractionsContent({ searchParams }: { searchParams: Promise<SearchParamsRecord> }) {
   // "Today" and the logs are request-time data: render per request, never from a prerender.
@@ -106,12 +110,19 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
     { label: "Unique students given an interaction", value: n(reached), note: "Each student counted once" },
     {
       label: "Interactions taken by a support instructor",
-      value: inRange.length ? `${n(bySupport)} · ${Math.round((bySupport / inRange.length) * 100)}%` : "0",
+      // "0", not "0 · 0%": the share only means something when there is at least one.
+      value: bySupport ? `${n(bySupport)} · ${Math.round((bySupport / inRange.length) * 100)}%` : "0",
       note: "Taken by someone other than the student's own POC",
     },
   ];
   // Everyone sees every interaction, so everyone gets the POC / Taken by filters and the By person table.
   const showPeople = true;
+  // Anything narrowing the page beyond its default dates (the last 30 days); "Clear filters" undoes it all.
+  const defaultRange = parseRange({}, today, 30);
+  const filtered = !!q.trim() || !!takenBy || !!poc || range.from !== defaultRange.from || range.to !== defaultRange.to;
+  // The Students list's "No interaction in 14+ days" quick filter holds these same students for Owner,
+  // admin and coach (it is scoped like this count); a Senior SDI's count is their team, which that list isn't.
+  const overdueHref = overdue.length && user.role !== "senior_instructor" ? "/students?flag=interaction" : null;
 
   const overdueLabel = `${overdue.length} ${adminView ? "students" : "of my students"} overdue (${RISK_THRESHOLDS.interactionGapDays}d+)`;
   // Instructors with overdue students: the pill is a button that shows/hides the list below it.
@@ -129,6 +140,10 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
           <div className="flex flex-wrap items-center gap-2 text-[13px]">
             {overdueReminder ? (
               <OverduePill>{overdueLabel}</OverduePill>
+            ) : overdueHref ? (
+              <Link href={overdueHref} className="rounded-full underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" title="See these students">
+                <StatusPill tone="warning">{overdueLabel} →</StatusPill>
+              </Link>
             ) : (
               <StatusPill tone={overdue.length ? "warning" : "accent"}>{overdueLabel}</StatusPill>
             )}
@@ -155,9 +170,12 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
         <OverdueBanner students={overdue.map((s) => ({ niatId: s.niatId, name: s.name, days: s.lastInteractionDays }))} />
       ) : null}
 
-      <p className="rounded-xl border border-border bg-card px-4 py-3 text-[13px] text-sidebar-foreground">
-        Everyone can read and export every interaction. An interaction can be edited by the student&apos;s assigned POC, the
-        instructor who took it, senior instructors, admins and super admins.
+      <p className="-mt-2 flex items-start gap-2 text-[13px] text-muted-foreground">
+        <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span>
+          Everyone can read and export every interaction. An interaction can be edited by the student&apos;s assigned POC, the
+          instructor who took it, senior instructors, admins and super admins.
+        </span>
       </p>
 
       <SectionCard
@@ -165,7 +183,11 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
         description={`${shortDay(range.from)} – ${shortDay(range.to)}${poc ? ` · ${poc}'s students` : ""}${takenBy ? ` · taken by ${takenBy}` : ""}${q.trim() ? ` · matching “${q.trim()}”` : ""}`}
       >
         <div className="flex flex-col gap-4">
-          <LiveForm className="flex flex-wrap items-end gap-3" aria-label="Filter interactions">
+          <SyncedLiveForm
+            className="flex flex-wrap items-end gap-3"
+            aria-label="Filter interactions"
+            values={{ q: q.trim(), from: range.from, to: range.to, ...(showPeople ? { poc: poc ?? "", by: takenBy ?? "" } : {}) }}
+          >
             <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
               Search
               <input
@@ -187,7 +209,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
                     defaultValue={poc ?? ""}
                     options={[{ value: "", label: "Every POC" }, ...asOptions(pocs)]}
                     searchPlaceholder="Search POCs…"
-                    className="w-56"
+                    className={cn("w-56", poc && PICKED)}
                   />
                 </label>
                 <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
@@ -197,12 +219,21 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
                     defaultValue={takenBy ?? ""}
                     options={[{ value: "", label: "Everyone" }, ...asOptions(people)]}
                     searchPlaceholder="Search people…"
-                    className="w-56"
+                    className={cn("w-56", takenBy && PICKED)}
                   />
                 </label>
               </>
             ) : null}
-          </LiveForm>
+            {filtered ? (
+              <Link
+                href="/interactions"
+                scroll={false}
+                className="flex h-10 items-center gap-1.5 rounded-lg border border-input bg-card px-3 text-[13px] font-semibold whitespace-nowrap hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+              >
+                <X aria-hidden="true" className="size-4" /> Clear filters
+              </Link>
+            ) : null}
+          </SyncedLiveForm>
           <dl className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
             {activity.map(({ label, value, note }) => (
               <div key={label} className="flex flex-col rounded-xl border border-border px-3.5 py-2.5">
@@ -212,8 +243,20 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
               </div>
             ))}
           </dl>
-          <DailyBars data={daily} valueLabel="Interactions" />
-          <p className="sr-only">{daily.map((d) => `${d.label}: ${d.value}`).join(", ")}</p>
+          <div className="flex flex-col gap-1.5">
+            <h3 className="text-[13px] font-semibold text-sidebar-foreground">Interactions per day</h3>
+            {inRange.length ? (
+              <>
+                <DailyBars data={daily} valueLabel="Interactions" />
+                <p className="sr-only">{daily.map((d) => `${d.label}: ${d.value}`).join(", ")}</p>
+              </>
+            ) : (
+              // An empty grid reads like a broken chart: say plainly that nothing matches.
+              <p className="rounded-lg border border-dashed border-border px-4 py-10 text-center text-[13px] text-muted-foreground">
+                No interactions {filtered ? "match these filters" : "in these dates"}.
+              </p>
+            )}
+          </div>
         </div>
       </SectionCard>
 
@@ -222,7 +265,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
           title="By person"
           bodyClassName="px-0 pb-2"
         >
-          <PocSummary rows={all.map((it) => ({ date: it.date, takenBy: it.takenBy, poc: it.pocAtTime }))} from={range.from} to={range.to} today={today} params={params} />
+          <PocSummary rows={all.map((it) => ({ date: it.date, takenBy: it.takenBy, poc: it.pocAtTime }))} from={range.from} to={range.to} today={today} params={params} current={[takenBy, poc].filter((p): p is string => !!p)} />
         </SectionCard>
       ) : null}
 
@@ -233,6 +276,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
         allHref={inRange.length > recent.length ? allHref : undefined}
         codeRooms={codeRooms}
         linkStudents={user.role === "owner" || user.role === "admin" || user.role === "senior_instructor"}
+        filtered={filtered}
         actions={Object.fromEntries(recent.map((it) => [it.id, <InteractionInspect key={it.id} niatId={it.niatId} interactionId={it.id} studentName={it.studentName} />]))}
       />
     </OverdueReminder>

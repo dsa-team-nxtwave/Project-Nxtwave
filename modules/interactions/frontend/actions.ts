@@ -15,24 +15,33 @@ import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
 import { reachedSteps } from "@nxtone/interactions-ui/curriculum/lib/structure";
 import type { Interaction } from "@nxtone/interactions-ui/lib/types";
 import { attachRoom } from "@nxtone/interactions-ui/room/data";
+import { markTaken } from "@nxtone/interactions-ui/requests/data";
 
 export type LogResult =
-  | { ok: true; round: number; offRoadmap: number; studentName: string }
+  | { ok: true; round: number; offRoadmap: number; studentName: string; request?: { ok: boolean; message: string } }
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 /**
  * Saves one interaction. Validation and permission checks run here, whatever the form did. A code
  * room used during it (roomId) is attached to the saved interaction and ended.
  */
-export async function logInteraction(payload: unknown, roomId?: string | null): Promise<LogResult> {
+export async function logInteraction(payload: unknown, roomId?: string | null, requestId?: string | null): Promise<LogResult> {
   const blocked = await viewOnly(); // read-only while viewing as someone
   if (blocked) return blocked;
   const user = await getSessionUser();
   const result = await createInteraction(payload, user);
   if (!result.ok) return result;
   await attachRoom(user, roomId ?? null, result.interaction.niatId, result.interaction.id).catch(() => false);
+  // Logged from an interaction request (Log interaction ?request=…): that request is now Taken. The log
+  // itself is saved either way; if the request can't be marked, the person is told why.
+  let request: { ok: boolean; message: string } | undefined;
+  if (requestId && /^\d{1,18}$/.test(requestId)) {
+    const marked = await markTaken(user, requestId, result.interaction.id, result.interaction.niatId).catch(() => null);
+    request = marked?.ok ? { ok: true, message: marked.message } : { ok: false, message: marked ? marked.error : "The interaction request couldn't be updated." };
+  }
   return {
     ok: true,
+    request,
     round: result.interaction.round,
     offRoadmap: result.interaction.questions.filter((q) => q.offRoadmap).length,
     studentName: result.interaction.studentName,

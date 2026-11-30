@@ -1,0 +1,329 @@
+/*
+
+Author : Rajveer Sharma
+Date : 30 Nov 2026
+@ Nxtwave
+
+*/
+
+"use client";
+
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CalendarClock, CheckCircle2, Inbox, Lock, MessageSquareQuote } from "lucide-react";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import { StatusPill } from "@/common/components/chips";
+import { useConfirm } from "@/common/components/confirm";
+import { EmptyState } from "@/common/components/empty-state";
+import { Button } from "@/common/ui/button";
+import { Skeleton } from "@/common/ui/skeleton";
+import { Textarea } from "@/common/ui/textarea";
+import { cn } from "@/common/lib/utils";
+import { cancelRequestAction, markReadyAction, raiseRequestAction } from "../actions";
+import { MAX_TOPICS, STUDENT_STATUS, TAG_LABEL, TAGS, type Done, type StudentRequest, type StudentView } from "../lib/types";
+import { at, slotLabel } from "./format";
+
+/*
+ * The student's interaction requests: raise one (when cleared), follow the open one live, see every
+ * request's status (Raised / In progress / Completed …) and the feedback mentors sent. Polls every 10 s.
+ * Everything here comes from /api/requests/me, which never carries staff-only fields.
+ */
+
+function StudentStatus({ status }: { status: StudentRequest["status"] }) {
+  const s = STUDENT_STATUS[status];
+  return <StatusPill tone={s.tone}>{s.label}</StatusPill>;
+}
+
+function Topics({ r }: { r: Pick<StudentRequest, "topics"> }) {
+  return (
+    <span className="flex flex-wrap gap-1">
+      {r.topics.map((t, i) => (
+        <span key={i} className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-sidebar-foreground">
+          {t.topic} › {t.subtopic}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export function StudentRequests({ initial }: { initial: StudentView }) {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["requests", "me"],
+    queryFn: async () => {
+      const res = await fetch("/api/requests/me", { cache: "no-store" });
+      if (!res.ok) throw new Error("Couldn't refresh.");
+      return (await res.json()) as StudentView;
+    },
+    initialData: initial,
+    refetchInterval: 10_000,
+  });
+  const v = q.data;
+  const [pending, startTransition] = useTransition();
+  const { ask, dialog } = useConfirm();
+  const run = (work: () => Promise<Done>) =>
+    startTransition(async () => {
+      const r = await work();
+      if (r.ok) toast.success(r.message);
+      else toast.error(r.error);
+      await qc.invalidateQueries({ queryKey: ["requests", "me"] });
+    });
+
+  const cleared = v.cleared.feePaid && v.cleared.approved;
+  const feedback = v.history.flatMap((r) => r.feedback.map((f) => ({ ...f, topics: r.topics })));
+
+  return (
+    <div className="flex flex-col gap-5">
+      {v.readOnly ? <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">You&apos;re viewing this portal as an admin: read-only.</p> : null}
+
+      {v.open ? (
+        <OpenRequest
+          r={v.open}
+          pending={pending}
+          readOnly={v.readOnly}
+          onReady={() => run(() => markReadyAction(v.open!.id))}
+          onCancel={() =>
+            ask({
+              title: "Cancel this request?",
+              description: v.open!.slot ? "Your seat in the slot is given back. You can raise a new request any time." : "You can raise a new request any time.",
+              confirmLabel: "Cancel request",
+              danger: true,
+              action: () => cancelRequestAction(v.open!.id).then((r) => (r.ok ? r : { ok: false as const, error: r.error })),
+              onSuccess: () => void qc.invalidateQueries({ queryKey: ["requests", "me"] }),
+            })
+          }
+        />
+      ) : !cleared ? (
+        <section aria-labelledby="locked-h" className="flex gap-3 rounded-xl border border-warning-border bg-warning-soft px-4 py-3.5">
+          <Lock aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-warning" />
+          <div className="flex flex-col gap-1 text-sm">
+            <h2 id="locked-h" className="font-semibold">
+              You can&apos;t raise a request yet
+            </h2>
+            <ul className="list-disc pl-5 text-[13px]">
+              {!v.cleared.feePaid ? <li>Your fee isn&apos;t marked as paid yet.</li> : null}
+              {!v.cleared.approved ? <li>An admin hasn&apos;t approved you for interactions yet.</li> : null}
+            </ul>
+            <p className="text-[13px] text-muted-foreground">Once both are done, you can book a slot with your POC here.</p>
+          </div>
+        </section>
+      ) : !v.poc ? (
+        <p className="rounded-xl border border-border bg-card px-4 py-3.5 text-sm">You don&apos;t have a POC yet, so there&apos;s no one to send a request to. Please ask your admin.</p>
+      ) : v.readOnly ? null : (
+        <RaiseForm view={v} pending={pending} onRaise={(input) => run(() => raiseRequestAction(input))} />
+      )}
+
+      <section aria-labelledby="mine-h" className="flex flex-col gap-2.5">
+        <h2 id="mine-h" className="text-lg font-semibold">
+          My requests
+        </h2>
+        {v.history.length ? (
+          <ul className="flex flex-col gap-2">
+            {v.history.map((r) => (
+              <li key={r.id} className="flex flex-col gap-1.5 rounded-xl border border-border bg-card px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[13px] text-muted-foreground">
+                    Raised {at(r.requestedAt)} · POC <b className="text-foreground">{r.pocName}</b>
+                  </span>
+                  <StudentStatus status={r.status} />
+                </div>
+                <Topics r={r} />
+                <span className="text-xs text-muted-foreground">
+                  {r.slot ? slotLabel(r.slot) : "Open queue"}
+                  {r.closedAt ? ` · ${STUDENT_STATUS[r.status].label} ${at(r.closedAt)}` : ""}
+                </span>
+                {r.feedback.length ? (
+                  <span className="text-xs font-semibold text-accent-strong">
+                    {r.feedback.length} feedback message{r.feedback.length === 1 ? "" : "s"} below
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="rounded-xl border border-border bg-card p-4">
+            <EmptyState icon={Inbox} title="No requests yet" description={cleared ? "Raise one above when you want an interaction with your POC." : undefined} />
+          </div>
+        )}
+      </section>
+
+      <section aria-labelledby="fb-h" className="flex flex-col gap-2.5">
+        <h2 id="fb-h" className="text-lg font-semibold">
+          Mentor feedback
+        </h2>
+        {feedback.length ? (
+          <ul className="flex flex-col gap-2">
+            {feedback.map((f, i) => (
+              <li key={i} className="flex gap-3 rounded-xl border border-border bg-card px-4 py-3">
+                <MessageSquareQuote aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <StatusPill tone={TAGS.find((t) => t.value === f.tag)?.tone}>{TAG_LABEL[f.tag]}</StatusPill>
+                    {f.author} · {at(f.at)}
+                  </div>
+                  <p className="text-sm">{f.message}</p>
+                  <Topics r={f} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">Feedback from your mentors after an interaction shows here.</p>
+        )}
+      </section>
+      {q.isError ? <p className="text-xs text-muted-foreground">Couldn&apos;t refresh just now; showing the last update.</p> : null}
+      {dialog}
+    </div>
+  );
+}
+
+function OpenRequest({ r, pending, readOnly, onReady, onCancel }: { r: StudentRequest; pending: boolean; readOnly: boolean; onReady: () => void; onCancel: () => void }) {
+  const waiting = r.status === "requested" || r.status === "ready";
+  return (
+    <section aria-labelledby="open-h" className="flex flex-col gap-3 rounded-xl border border-primary/40 bg-card p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 id="open-h" className="text-lg font-semibold">
+            Your open request
+          </h2>
+          <p className="text-[13px] text-muted-foreground">
+            With your POC <b className="text-foreground">{r.pocName}</b> · raised {at(r.requestedAt)} · updates every 10 seconds
+          </p>
+        </div>
+        <StudentStatus status={r.status} />
+      </div>
+      <Topics r={r} />
+      <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+        <span className="inline-flex items-center gap-1.5">
+          {r.slot ? <CalendarClock aria-hidden="true" className="size-4 text-muted-foreground" /> : <Inbox aria-hidden="true" className="size-4 text-muted-foreground" />}
+          {r.slot ? slotLabel(r.slot) : "Open queue (no fixed time)"}
+        </span>
+        {waiting && r.position ? (
+          <span aria-live="polite">
+            You&apos;re <b>#{r.position}</b> in {r.pocName}&apos;s queue
+          </span>
+        ) : null}
+        {r.status === "ready" ? (
+          <span className="inline-flex items-center gap-1.5 font-semibold text-accent-strong">
+            <CheckCircle2 aria-hidden="true" className="size-4" /> You&apos;re marked ready
+          </span>
+        ) : null}
+        {!waiting ? <span>Your POC has started this interaction.</span> : null}
+      </div>
+      {r.note ? <p className="text-[13px] text-muted-foreground">Your note: {r.note}</p> : null}
+      {waiting && !readOnly ? (
+        <div className="flex flex-wrap gap-2">
+          {r.status === "requested" ? (
+            <Button disabled={pending} onClick={onReady}>
+              I&apos;m ready
+            </Button>
+          ) : null}
+          <Button variant="outline" disabled={pending} onClick={onCancel}>
+            Cancel request
+          </Button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boolean; onRaise: (input: { subtopicIds: string[]; slotId: string | null; note: string }) => void }) {
+  const [picked, setPicked] = useState<string[]>([]);
+  const [slot, setSlot] = useState<string>("");
+  const [note, setNote] = useState("");
+  const groups = [...new Set(view.topics.map((t) => t.topic))].map((topic) => ({ topic, items: view.topics.filter((t) => t.topic === topic) }));
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= MAX_TOPICS ? p : [...p, id]));
+  const bookable = view.slots.filter((s) => s.status === "open" && !s.past);
+
+  return (
+    <form
+      aria-labelledby="raise-h"
+      className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onRaise({ subtopicIds: picked, slotId: slot || null, note });
+      }}
+    >
+      <div>
+        <h2 id="raise-h" className="text-lg font-semibold">
+          Raise an interaction request
+        </h2>
+        <p className="text-[13px] text-muted-foreground">
+          Goes to your POC, <b className="text-foreground">{view.poc!.name}</b>. Level {view.level} topics only.
+        </p>
+      </div>
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-semibold">
+          Topics <span className="font-normal text-muted-foreground">(1 to {MAX_TOPICS} · {picked.length} picked)</span>
+        </legend>
+        {groups.length ? (
+          groups.map((g) => (
+            <div key={g.topic} className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold text-muted-foreground">{g.topic}</span>
+              <div className="flex flex-wrap gap-1.5">
+                {g.items.map((t) => {
+                  const on = picked.includes(t.id);
+                  const full = !on && picked.length >= MAX_TOPICS;
+                  return (
+                    <label
+                      key={t.id}
+                      className={cn(
+                        "flex min-h-9 cursor-pointer items-center gap-2 rounded-full border px-3 text-[13px] font-semibold",
+                        on ? "border-primary bg-primary/10 text-foreground" : "border-input bg-card text-sidebar-foreground hover:bg-muted",
+                        full && "cursor-not-allowed opacity-50",
+                      )}
+                    >
+                      <input type="checkbox" className="size-4 accent-primary" checked={on} disabled={full} onChange={() => toggle(t.id)} />
+                      {t.subtopic}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ))
+        ) : (
+          <p className="text-sm text-muted-foreground">No topics are set up for Level {view.level} yet. Please ask your POC.</p>
+        )}
+      </fieldset>
+
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1 text-sm font-semibold">When</legend>
+        <label className="flex min-h-10 items-center gap-2.5 rounded-lg border border-border px-3 text-sm has-checked:border-primary has-checked:bg-primary/5">
+          <input type="radio" name="slot" className="size-4 accent-primary" checked={slot === ""} onChange={() => setSlot("")} />
+          <span>
+            <b>Open queue</b> <span className="text-muted-foreground">· no fixed time; your POC picks it up in order</span>
+          </span>
+        </label>
+        {bookable.map((s) => (
+          <label key={s.id} className="flex min-h-10 items-center gap-2.5 rounded-lg border border-border px-3 text-sm has-checked:border-primary has-checked:bg-primary/5">
+            <input type="radio" name="slot" className="size-4 accent-primary" checked={slot === s.id} onChange={() => setSlot(s.id)} />
+            <span>
+              <b>{slotLabel(s)}</b>{" "}
+              <span className="text-muted-foreground">
+                · {s.capacity - s.booked} of {s.capacity} seat{s.capacity === 1 ? "" : "s"} left
+              </span>
+            </span>
+          </label>
+        ))}
+        {view.slots.some((s) => s.status === "full") ? <p className="text-xs text-muted-foreground">Full slots aren&apos;t shown.</p> : null}
+      </fieldset>
+
+      <label className="flex flex-col gap-1 text-sm font-semibold">
+        <span>
+          Note for your POC <span className="font-normal text-muted-foreground">(optional)</span>
+        </span>
+        <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} rows={2} placeholder="What do you want to go over?" className="font-normal" />
+      </label>
+      <div>
+        <Button type="submit" disabled={pending || picked.length === 0}>
+          {pending ? "Raising…" : "Raise request"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function StudentRequestsSkeleton() {
+  return <Skeleton className="h-96 rounded-xl" />;
+}

@@ -23,7 +23,15 @@ import {
   type ImportPreview,
 } from "@/modules/admin/assignments-data";
 import { addStaff, deactivateStaff, deleteStaff, reactivateStaff, setStaffRole, setStaffSenior, resetStaffPassword } from "@/modules/admin/staff-data";
-import { issuePasswords, setStudentAccess, type Issued } from "@/modules/admin/student-access-data";
+import {
+  applyClearanceImport,
+  issuePasswords,
+  previewClearanceImport,
+  setClearance,
+  setStudentAccess,
+  type ClearanceImportPreview,
+  type Issued,
+} from "@/modules/admin/student-access-data";
 
 export type ActionResult = { ok: true; message: string } | { ok: false; error: string };
 
@@ -204,6 +212,38 @@ export async function studentAccessAction(niatIds: string[], active: boolean): P
   const parsed = z.array(z.string().max(20)).min(1).max(500).safeParse(niatIds);
   if (!parsed.success) return { ok: false, error: "Pick students again." };
   const result = await setStudentAccess(user, parsed.data, !!active);
+  if (result.ok) revalidatePath("/admin/student-access");
+  return result;
+}
+
+// ---------------------------------------------------------------- interaction requests clearance
+
+export async function clearanceAction(niatIds: string[], field: string, value: boolean): Promise<ActionResult> {
+  const blocked = await viewOnly(); // read-only while viewing as someone
+  if (blocked) return blocked;
+  const user = await getSessionUser();
+  const parsed = z.object({ ids: z.array(z.string().max(20)).min(1).max(500), field: z.enum(["fee_paid", "approved"]) }).safeParse({ ids: niatIds, field });
+  if (!parsed.success) return { ok: false, error: "Pick students again." };
+  const result = await setClearance(user, parsed.data.ids, parsed.data.field, !!value);
+  if (result.ok) revalidatePath("/admin/student-access");
+  return result;
+}
+
+export async function previewClearanceAction(form: FormData): Promise<{ ok: true; preview: ClearanceImportPreview } | { ok: false; error: string }> {
+  const blocked = await viewOnly();
+  if (blocked) return blocked;
+  const user = await getSessionUser();
+  const file = form.get("file");
+  if (!(file instanceof File) || !file.size) return { ok: false, error: "Choose a file." };
+  if (file.size > 2 * 1024 * 1024) return { ok: false, error: "The file is over 2 MB." };
+  return previewClearanceImport(user, file.name, Buffer.from(await file.arrayBuffer()));
+}
+
+export async function applyClearanceAction(importId: string): Promise<ActionResult> {
+  const blocked = await viewOnly();
+  if (blocked) return blocked;
+  const user = await getSessionUser();
+  const result = await applyClearanceImport(user, String(importId));
   if (result.ok) revalidatePath("/admin/student-access");
   return result;
 }

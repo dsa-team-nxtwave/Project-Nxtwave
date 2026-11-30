@@ -18,6 +18,7 @@ import { questionBank as loadQuestionBank } from "@nxtone/interactions-ui/curric
 import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
 import { listBlocks } from "@nxtone/interactions-ui/curriculum/blocks";
 import { InteractionForm, type FormStudent } from "@nxtone/interactions-ui/components/interaction-form";
+import { requestForLogging } from "@nxtone/interactions-ui/requests/data";
 import { StudentLookup } from "@nxtone/interactions-ui/components/student-lookup";
 import { listInteractions } from "@nxtone/interactions-ui/data";
 import { canLogFor } from "@nxtone/interactions-ui/lib/permissions";
@@ -92,6 +93,19 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   }
 
   const [questionBank, structure, blocks] = await Promise.all([loadQuestionBank(), getStructure(), listBlocks()]);
+  // Opened from an interaction request (?request=…): saving the log marks that request Taken.
+  // Only a request for this student that this person may mark taken; otherwise the page logs as usual.
+  const requestId = typeof params.request === "string" && /^\d{1,18}$/.test(params.request) ? params.request : null;
+  const fromRequest = requestId ? await requestForLogging(user, requestId) : null;
+  const request =
+    fromRequest && fromRequest.niatId === student.niatId
+      ? {
+          id: fromRequest.id,
+          topic: fromRequest.topics[0]?.topic ?? null,
+          subtopics: fromRequest.topics.filter((t) => t.topic === fromRequest.topics[0]?.topic).map((t) => t.subtopic),
+          label: fromRequest.topics.map((t) => `${t.topic} › ${t.subtopic}`).join(", ") || "no topics",
+        }
+      : undefined;
   const isMine = canLogFor(user, student);
   const instructors = isMine ? [...new Set((await getRoster()).map((s) => s.instructor).filter((name) => name !== "Unassigned"))].sort() : [user.name];
   // The latest weekly test and every interaction, for the snapshot above the form (any student).
@@ -132,6 +146,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
           fixedTakenBy={isMine ? undefined : user.name}
           // Starts as the person logging when they're an instructor, otherwise the student's instructor; changeable.
           defaultTakenBy={instructors.includes(user.name) ? user.name : student.instructor}
+          request={request}
         />
       </div>
       {recent}

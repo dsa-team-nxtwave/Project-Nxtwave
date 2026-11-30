@@ -17,6 +17,7 @@ import { PageHeader } from "@/common/components/page-header";
 import { SectionCard } from "@/common/components/section-card";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
+import { isAdminRole } from "@/common/auth/roles";
 import { getRoster, usingSampleData } from "@/common/data/roster";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
 import { staffOptions } from "@/modules/admin/assignments-data";
@@ -31,7 +32,7 @@ const field =
   "h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
 async function Content({ searchParams }: { searchParams: Promise<SearchParamsRecord> }) {
-  await requireAccess("/admin/assignments");
+  const user = await requireAccess("/admin/assignments");
   const params = await searchParams;
   const match = searchMatcher(one(params.q));
   const instructor = one(params.instructor);
@@ -64,7 +65,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
         }
       />
       <SectionCard title="Upload from Excel" description="Move many students at once. You'll see exactly what changes before anything is saved.">
-        <ImportPanel />
+        <ImportPanel teams={isAdminRole(user.role)} />
       </SectionCard>
       <LiveForm className="flex flex-wrap items-end gap-3" aria-label="Filter students">
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">

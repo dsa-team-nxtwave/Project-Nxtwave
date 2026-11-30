@@ -16,7 +16,7 @@ import { isAdminRole, type Role } from "@/common/auth/roles";
 import { getRealSessionUser } from "@/common/auth/session";
 import type { Db } from "@/common/auth/core/db";
 import { DUMMY_HASH, hashPassword, isFirstPassword, needsRehash, verifyPassword } from "@/common/auth/core/password";
-import { signInLocked } from "@/common/auth/core/login";
+import { clearFailures, signInLocked } from "@/common/auth/core/login";
 import { hashToken } from "@/common/auth/core/sessions";
 import { getDb } from "@/common/db/pool";
 
@@ -134,7 +134,7 @@ export async function studentPasswordLogin(db: Db, niatId: string, password: str
     for (const key of keys) await db.query("INSERT INTO core.login_failures (key) VALUES ($1)", [key]);
     return { ok: false, reason: "invalid" };
   }
-  await db.query("DELETE FROM core.login_failures WHERE key = $1", [idKey]);
+  await clearFailures(db, idKey, ip);
   if (!r.has_account) await createFirstAccount(db, niatId, r.name);
   else if (hash && needsRehash(hash)) await db.query("UPDATE core.student_accounts SET password_hash = $1 WHERE niat_id = $2", [await hashPassword(password), niatId]);
   return { ok: true };

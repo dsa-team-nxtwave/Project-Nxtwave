@@ -57,7 +57,8 @@ export function AssignSelect({ niatId, student, kind, current, options }: { niat
 }
 
 /** Upload an Excel or CSV file, check the preview, then apply. Logged as "Excel import" with the file name. */
-export function ImportPanel() {
+/** `teams`: admins and super admins may also fill the optional Senior SDI column. */
+export function ImportPanel({ teams = false }: { teams?: boolean }) {
   const { ask, dialog } = useConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
   const [pending, startTransition] = useTransition();
@@ -73,13 +74,13 @@ export function ImportPanel() {
 
   function apply() {
     if (!preview) return;
-    const changes = preview.rows.filter((r) => !r.error && (r.instructor || r.coach));
+    const changes = preview.rows.filter((r) => !r.error && (r.instructor || r.coach || r.senior));
     ask({
       title: `Apply ${preview.changes} change${preview.changes === 1 ? "" : "s"} from ${preview.fileName}?`,
       description: `${preview.errors ? `${preview.errors} row${preview.errors === 1 ? "" : "s"} with problems will be skipped. ` : ""}Each change keeps history and goes to the change log as an Excel import with the file name.`,
       items: changes.map(
         (r) =>
-          `${r.student ?? r.niatId}: ${[r.instructor ? `instructor ${r.instructor.from} → ${r.instructor.to ?? "none"}` : "", r.coach ? `coach ${r.coach.from} → ${r.coach.to ?? "none"}` : ""]
+          `${r.student ?? r.niatId}: ${[r.instructor ? `instructor ${r.instructor.from} → ${r.instructor.to ?? "none"}` : "", r.coach ? `coach ${r.coach.from} → ${r.coach.to ?? "none"}` : "", r.senior ? `${r.senior.sdi}'s Senior SDI ${r.senior.from} → ${r.senior.to ?? "none"}` : ""]
             .filter(Boolean)
             .join(", ")}`,
       ),
@@ -92,7 +93,8 @@ export function ImportPanel() {
     });
   }
 
-  const shown = preview?.rows.filter((r) => r.error || r.instructor || r.coach) ?? [];
+  const shown = preview?.rows.filter((r) => r.error || r.instructor || r.coach || r.senior) ?? [];
+  const showSenior = shown.some((r) => r.senior);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-2">
@@ -123,6 +125,12 @@ export function ImportPanel() {
       <p className="text-xs text-muted-foreground">
         Columns: <b>NIAT ID</b>, and <b>Instructor</b> and/or <b>Coach</b> (email, instructor code such as INS012, or full name). Blank cells are left as
         they are; &quot;none&quot; removes the person. Nothing changes until you apply.
+        {teams ? (
+          <>
+            {" "}
+            Optional <b>Senior SDI</b> column (email or full name): puts the student&apos;s instructor on that Senior SDI&apos;s team; &quot;none&quot; takes them off it.
+          </>
+        ) : null}
       </p>
       {preview ? (
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-background p-3.5">
@@ -148,6 +156,7 @@ export function ImportPanel() {
                     <th scope="col" className="px-3 py-2">Student</th>
                     <th scope="col" className="px-3 py-2">Instructor</th>
                     <th scope="col" className="px-3 py-2">Coach</th>
+                    {showSenior ? <th scope="col" className="px-3 py-2">Senior SDI</th> : null}
                     <th scope="col" className="px-3 py-2">Problem</th>
                   </tr>
                 </thead>
@@ -160,6 +169,7 @@ export function ImportPanel() {
                       </td>
                       <td className="px-3 py-1.5">{r.instructor ? `${r.instructor.from} → ${r.instructor.to ?? "none"}` : "—"}</td>
                       <td className="px-3 py-1.5">{r.coach ? `${r.coach.from} → ${r.coach.to ?? "none"}` : "—"}</td>
+                      {showSenior ? <td className="px-3 py-1.5">{r.senior ? `${r.senior.sdi}: ${r.senior.from} → ${r.senior.to ?? "none"}` : "—"}</td> : null}
                       <td className="px-3 py-1.5 text-warning">{r.error ?? ""}</td>
                     </tr>
                   ))}
