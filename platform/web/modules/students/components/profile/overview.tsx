@@ -79,7 +79,7 @@ export function ProfileHeader({ d }: { d: StudentDetail }) {
 /** The page section each warning sign is about. */
 const FLAG_SECTION: Record<FlagKey, string> = {
   attendance: "attendance",
-  level: "progress",
+  level: "roadmap",
   interaction: "interactions",
   tests: "tests",
   contests: "contests",

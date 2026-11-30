@@ -12,9 +12,10 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "@/common/lib/utils";
 
 export const PROFILE_SECTIONS = [
-  ["attendance", "DSA attendance"],
-  ["progress", "DSA progress"],
+  ["roadmap", "DSA progress"],
+  ["activity", "Activity"],
   ["interactions", "Interactions"],
+  ["attendance", "DSA attendance"],
   ["tests", "Weekly tests"],
   ["contests", "Contests"],
   ["records", "Records & history"],
@@ -25,7 +26,18 @@ export const PROFILE_SECTIONS = [
  * The student page's section links. The bar stays pinned at the top while the page scrolls and marks
  * the section being read. On a phone it is one row that scrolls sideways, keeping the marked link in view.
  */
-export function JumpBar() {
+/** The student's own page (My progress): only the sections it has. */
+const STUDENT_SECTIONS = [
+  ["roadmap", "DSA progress"],
+  ["activity", "Activity"],
+  ["interactions", "Interactions"],
+  ["attendance", "DSA attendance"],
+  ["tests", "Weekly tests"],
+  ["contests", "Contests"],
+] as const;
+
+export function JumpBar({ forStudent = false }: { forStudent?: boolean } = {}) {
+  const sections: readonly (readonly [string, string])[] = forStudent ? STUDENT_SECTIONS : PROFILE_SECTIONS;
   const nav = useRef<HTMLElement>(null);
   const [active, setActive] = useState("");
   // Room for the "Viewing as" banner, which is pinned at the very top when an admin views as someone else.
@@ -46,7 +58,7 @@ export function JumpBar() {
     const update = () => {
       frame = 0;
       const line = measure() + (nav.current?.offsetHeight ?? 0) + 32;
-      const present = PROFILE_SECTIONS.map(([id]) => document.getElementById(id)).filter((el): el is HTMLElement => !!el);
+      const present = sections.map(([id]) => document.getElementById(id)).filter((el): el is HTMLElement => !!el);
       let current = "";
       for (const el of present) if (el.getBoundingClientRect().top <= line) current = el.id;
       // At the very bottom the last short sections can't reach the line: mark the last one on screen.
@@ -68,7 +80,7 @@ export function JumpBar() {
       window.removeEventListener("resize", onScroll);
       root.style.scrollPaddingTop = before;
     };
-  }, []);
+  }, [sections]);
 
   // Keep the marked link visible in the sideways-scrolling row (phones), without moving the page.
   useEffect(() => {
@@ -88,7 +100,7 @@ export function JumpBar() {
       style={{ top: top + 8 }}
       className="sticky z-30 flex gap-1.5 overflow-x-auto rounded-xl border border-border bg-card/95 p-2 shadow-sm backdrop-blur [scrollbar-width:none] supports-[backdrop-filter]:bg-card/85 [&::-webkit-scrollbar]:hidden"
     >
-      {PROFILE_SECTIONS.map(([id, label]) => (
+      {sections.map(([id, label]) => (
         <a
           key={id}
           href={`#${id}`}

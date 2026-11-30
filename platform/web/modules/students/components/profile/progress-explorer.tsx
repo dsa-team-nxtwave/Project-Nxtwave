@@ -209,17 +209,34 @@ function TopicCard({ t, pick, selected, onPick }: { t: ExploreTopic; pick: Choic
   );
 }
 
-export function ProgressExplorer({ data, history }: { data: ProgressExplore; history: React.ReactNode }) {
-  const [level, setLevel] = useState(data.level);
+export function ProgressExplorer({
+  data,
+  history,
+  hideLevels = false,
+  startLevel,
+  startTopic,
+}: {
+  data: ProgressExplore;
+  history: React.ReactNode;
+  /** Leave out the level row (the Roadmap above picks the level). */
+  hideLevels?: boolean;
+  /** Open on this level / topic instead of where the student is (the Roadmap's click). */
+  startLevel?: number;
+  startTopic?: string | null;
+}) {
+  const [level, setLevel] = useState(startLevel ?? data.level);
   const lv = data.levels.find((l) => l.level === level) ?? data.levels[0];
   const startPick = (l: number): Choice => {
     const t = data.levels.find((x) => x.level === l)?.topics;
+    if (startTopic && l === (startLevel ?? data.level) && t?.some((x) => x.name === startTopic && started(x))) {
+      return { topic: startTopic, subtopic: startTopic === data.topic && l === data.level ? data.subtopic : null };
+    }
     if (l === data.level) return { topic: data.topic, subtopic: data.subtopic };
     return { topic: t?.find(started)?.name ?? "", subtopic: null };
   };
   // A level opens only once something in it has started (cleared, current, or rounds logged).
   const canOpen = (l: ProgressExplore["levels"][number]) => l.state !== "future" || data.rounds.some((r) => r.level === l.level);
-  const [pick, setPick] = useState<Choice>(startPick(data.level));
+  const [pick, setPick] = useState<Choice>(startPick(startLevel ?? data.level));
   const choose = (l: number) => {
     setLevel(l);
     setPick(startPick(l));
@@ -234,7 +251,7 @@ export function ProgressExplorer({ data, history }: { data: ProgressExplore; his
 
   return (
     <div className="flex flex-col gap-5">
-      <ol aria-label="Levels" className="grid grid-cols-4 gap-x-1.5 gap-y-3 sm:grid-cols-8">
+      <ol aria-label="Levels" className={cn("grid grid-cols-4 gap-x-1.5 gap-y-3 sm:grid-cols-8", hideLevels && "hidden")}>
         {data.levels.map((l) => {
           const inner = (
             <>

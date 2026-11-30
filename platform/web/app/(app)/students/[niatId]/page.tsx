@@ -9,9 +9,14 @@ Date : 16 Nov 2026
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { AttendanceSection, ProgressSection } from "@/modules/students/components/profile/attendance-progress";
-import { FlagsBanner, JumpBar, ProfileHeader, Snapshot } from "@/modules/students/components/profile/overview";
-import { ContestsSection, InteractionsSection, RecordsSection, TestsSection, TimelineSection } from "@/modules/students/components/profile/sections";
+import { AttendanceSection } from "@/modules/students/components/profile/attendance-progress";
+import { FlagsBanner, JumpBar } from "@/modules/students/components/profile/overview";
+import { ContestsSection, RecordsSection, TestsSection, TimelineSection } from "@/modules/students/components/profile/sections";
+import { ActivityHeatmap, HybridHeader, Roadmap, StatCards } from "@/modules/students/components/profile/hybrid";
+import { InteractionCards } from "@/modules/students/components/profile/interaction-cards";
+import { studentInteractions } from "@/modules/students/components/profile/cards-data";
+import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
+import { logHrefFor } from "@nxtone/interactions-ui/lib/permissions";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
 import { canViewStudent } from "@/common/auth/student-access";
@@ -46,10 +51,10 @@ function SectionSkeleton({ tall = false }: { tall?: boolean }) {
   );
 }
 
+// Below the roadmap (with its topic and step detail), activity and interaction cards (drawn in
+// StudentContent): the other modules, records and the activity timeline.
 const SECTIONS: { key: string; component: SectionComponent; tall?: boolean }[] = [
   { key: "attendance", component: AttendanceSection, tall: true },
-  { key: "progress", component: ProgressSection, tall: true },
-  { key: "interactions", component: InteractionsSection },
   { key: "tests", component: TestsSection, tall: true },
   { key: "contests", component: ContestsSection, tall: true },
   { key: "records", component: RecordsSection },
@@ -78,6 +83,8 @@ async function StudentContent({ params }: { params: Promise<{ niatId: string }> 
   const d = await getStudent(niatId);
   if (!d) notFound();
   if (!canViewStudent(user, d.student)) redirect("/forbidden");
+  const [{ raw, cards }, structure] = await Promise.all([studentInteractions(d.student.niatId), getStructure()]);
+  const stepLabel = structure.steps.find((x) => x.code === d.snapshot.step)?.label ?? null;
 
   return (
     <>
@@ -90,10 +97,14 @@ async function StudentContent({ params }: { params: Promise<{ niatId: string }> 
           <ViewAsButton niatId={d.student.niatId} name={d.student.name} label="View as student" variant="outline" />
         ) : null}
       </div>
-      <ProfileHeader d={d} />
-      <FlagsBanner d={d} />
-      <Snapshot d={d} />
+      <HybridHeader d={d} stepLabel={stepLabel} logHref={logHrefFor(user, d.student)} />
+      {/* Only when something needs attention. */}
+      {d.flags.length ? <FlagsBanner d={d} /> : null}
+      <StatCards d={d} interactions={raw} />
       <JumpBar />
+      <Roadmap d={d} interactions={raw} />
+      <ActivityHeatmap interactions={raw} />
+      <InteractionCards items={cards} niatId={d.student.niatId} studentName={d.student.name} />
       {SECTIONS.map(({ key, component, tall }) => (
         <Suspense key={key} fallback={<SectionSkeleton tall={tall} />}>
           <Section niatId={d.student.niatId} component={component} />

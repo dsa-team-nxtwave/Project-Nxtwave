@@ -11,9 +11,13 @@ import { Suspense } from "react";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireStudent } from "@/common/auth/student/session";
 import { getStudent } from "@/modules/students/data";
-import { AttendanceSection, ProgressSection } from "@/modules/students/components/profile/attendance-progress";
-import { Snapshot } from "@/modules/students/components/profile/overview";
-import { ContestsSection, InteractionsSection, TestsSection } from "@/modules/students/components/profile/sections";
+import { AttendanceSection } from "@/modules/students/components/profile/attendance-progress";
+import { ContestsSection, TestsSection } from "@/modules/students/components/profile/sections";
+import { JumpBar } from "@/modules/students/components/profile/jump-bar";
+import { ActivityHeatmap, HybridHeader, NextSteps, Roadmap, StatCards } from "@/modules/students/components/profile/hybrid";
+import { InteractionCards } from "@/modules/students/components/profile/interaction-cards";
+import { studentInteractions } from "@/modules/students/components/profile/cards-data";
+import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
 import { JoinBanner } from "@nxtone/interactions-ui/room/components/join-banner";
 import { RoomsList } from "@nxtone/interactions-ui/room/components/rooms-list";
 import { openRoomsFor } from "@nxtone/interactions-ui/room/data";
@@ -21,9 +25,10 @@ import { openRoomsFor } from "@nxtone/interactions-ui/room/data";
 export const metadata = { title: "My progress" };
 
 /**
- * A student's own page: attendance, DSA progress, feedback from instructors, weekly tests and
- * contests. Built only from their own record; no other student, no risk flags, no change
- * history, no staff-only links or transcripts.
+ * A student's own page, in the same layout as the staff Student page: where they are and what to
+ * work on next, stat cards, the roadmap (click a level or topic for its steps), interaction activity
+ * and feedback cards, then attendance, weekly tests and contests. Built only from their own record; no other
+ * student, no risk flags, no staff remarks, no change history, no staff-only links or transcripts.
  */
 async function Content() {
   const student = await requireStudent();
@@ -37,32 +42,25 @@ async function Content() {
     );
   }
   const s = d.student;
+  // The same layout as the staff Student page, with only what's the student's own: no flags, remarks,
+  // Inspect / Edit or change history.
+  const [{ raw, cards }, structure] = await Promise.all([studentInteractions(s.niatId, true), getStructure()]);
+  const stepLabel = structure.steps.find((x) => x.code === d.snapshot.step)?.label ?? null;
   return (
     <>
-      <section aria-label="You" className="flex flex-col gap-1.5">
-        <span className="text-[13px] text-muted-foreground">
-          {s.college} · Section {s.section} · {s.hall}
-          {d.profile.termLabel ? ` · ${d.profile.termLabel}` : ""}
-        </span>
-        <h1 className="text-[30px] font-semibold tracking-tight">Hi, {s.name.split(" ")[0]}</h1>
-        <span className="text-sm text-sidebar-foreground">
-          Instructor: <b>{s.instructor}</b>
-          {s.coach ? (
-            <>
-              {" "}
-              · Success coach: <b>{s.coach}</b>
-            </>
-          ) : null}
-        </span>
-      </section>
       <JoinBanner initial={openRooms} />
-      <Snapshot d={d} />
-      <AttendanceSection d={d} student />
-      <ProgressSection d={d} student />
-      <InteractionsSection d={d} student />
+      <HybridHeader d={d} stepLabel={stepLabel} logHref={null} title={`Hi, ${s.name.split(" ")[0]}`} />
+      <NextSteps d={d} interactions={raw} />
+      <StatCards d={d} interactions={raw} />
+      {/* Section links, pinned while the page scrolls. */}
+      <JumpBar forStudent />
+      <Roadmap d={d} interactions={raw} />
+      <ActivityHeatmap interactions={raw} />
+      <InteractionCards items={cards} niatId={s.niatId} studentName={s.name} student />
       <Suspense fallback={null}>
         <RoomsList niatId={student.niatId} title="Your code rooms" />
       </Suspense>
+      <AttendanceSection d={d} student />
       <TestsSection d={d} student />
       <ContestsSection d={d} student />
     </>
