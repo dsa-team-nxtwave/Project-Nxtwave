@@ -35,7 +35,26 @@ const toRow = (it: Interaction, codeRoom: string | null): RecentRow => ({
 /** `codeRooms`: interaction id → code room saved with it (shows a "Code" link). */
 /** `allHref`: where to see every row when only the first ones are listed (Today's interactions with the same filters). */
 /** `actions`: per interaction id, the control at the end of its row (e.g. the page's Inspect button). */
-export function RecentLogs({ rows, total, exportHref, allHref, codeRooms = {}, actions = {}, linkStudents = false }: { rows: Interaction[]; total: number; exportHref: string; allHref?: string; codeRooms?: Record<string, string>; actions?: Record<string, React.ReactNode>; linkStudents?: boolean }) {
+/** `filtered`: the page's filters are narrowing the list, so an empty list says that instead of "No interactions yet". */
+export function RecentLogs({
+  rows,
+  total,
+  exportHref,
+  allHref,
+  codeRooms = {},
+  actions = {},
+  linkStudents = false,
+  filtered = false,
+}: {
+  rows: Interaction[];
+  total: number;
+  exportHref: string;
+  allHref?: string;
+  codeRooms?: Record<string, string>;
+  actions?: Record<string, React.ReactNode>;
+  linkStudents?: boolean;
+  filtered?: boolean;
+}) {
   return (
     <section aria-labelledby="recent-h" className="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border px-5 py-4">
@@ -63,7 +82,11 @@ export function RecentLogs({ rows, total, exportHref, allHref, codeRooms = {}, a
         <RecentLogsTable rows={rows.map((it) => toRow(it, codeRooms[it.id] ?? null))} actions={actions} linkStudents={linkStudents} />
       ) : (
         <div className="p-5">
-          <EmptyState title="No interactions yet" description="Logged interactions will show here." />
+          {filtered ? (
+            <EmptyState title="No interactions match these filters" description="Try other dates, another person or a different search." />
+          ) : (
+            <EmptyState title="No interactions yet" description="Logged interactions will show here." />
+          )}
         </div>
       )}
     </section>
