@@ -29,6 +29,8 @@ import {
   inactiveCount,
   pendingApprovalCount,
   teamOverview,
+  managedSeniors,
+  type Viewer,
   performance,
   PERFORMANCE_PERIODS,
   cooldownList,
@@ -138,13 +140,19 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
       </>
     );
   }
+  // A manager (an admin with Senior SDIs reporting to them) starts on their teams; "Everyone" is one click away.
+  const managing = isAdminRole(user.role) ? await managedSeniors(user) : [];
+  const everyone = !managing.length || one(params.scope) === "all";
+  const viewer: Viewer = everyone ? user : { ...user, managerOf: managing.map((m) => m.id) };
+  /** Links keep the "Everyone" choice (My Senior SDIs is the default). */
+  const link = (extra: Record<string, string>) => withParams("/interaction-requests", {}, { ...(managing.length && everyone ? { scope: "all" } : {}), ...extra });
   let approvals = 0;
   let passed = 0;
   let inactive = 0;
   try {
-    approvals = await pendingApprovalCount(user);
-    passed = await slotPassedCount(user);
-    inactive = await inactiveCount(user);
+    approvals = await pendingApprovalCount(viewer);
+    passed = await slotPassedCount(viewer);
+    inactive = await inactiveCount(viewer);
   } catch (error) {
     return (
       <>
@@ -165,7 +173,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
             <span className="flex flex-wrap items-center gap-2">
               {inactive ? (
                 <Link
-                  href={withParams("/interaction-requests", {}, { tab: "inactive" })}
+                  href={link({ tab: "inactive" })}
                   className="rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <StatusPill tone="danger">{inactive} inactive for 48 h</StatusPill>
@@ -173,7 +181,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
               ) : null}
               {passed ? (
                 <Link
-                  href={isAdminRole(user.role) ? withParams("/interaction-requests", {}, { tab: "all", status: "slot_passed" }) : withParams("/interaction-requests", {}, { tab: "team" })}
+                  href={isAdminRole(user.role) ? link({ tab: "all", status: "slot_passed" }) : link({ tab: "team" })}
                   className="rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <StatusPill tone="danger">{passed} slot{passed === 1 ? "" : "s"} passed, not started</StatusPill>
@@ -188,7 +196,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
         {tabs.map((t) => (
           <Link
             key={t.key}
-            href={withParams("/interaction-requests", {}, { tab: t.key })}
+            href={link({ tab: t.key })}
             aria-current={t.key === tab.key ? "page" : undefined}
             className={cn(
               "flex min-h-10 shrink-0 items-center border-b-2 px-3 text-[13px] font-semibold whitespace-nowrap",
@@ -199,19 +207,49 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
           </Link>
         ))}
       </nav>
+      {managing.length ? (
+        <nav aria-label="Whose requests" className="flex flex-wrap items-center gap-1.5 text-[13px]">
+          {[
+            { all: false, label: `My Senior SDIs (${managing.length})`, title: managing.map((m) => m.name).join(", ") },
+            { all: true, label: "Everyone", title: "Every team" },
+          ].map((o) => (
+            <Link
+              key={o.label}
+              title={o.title}
+              href={withParams("/interaction-requests", {}, { tab: tab.key, ...(o.all ? { scope: "all" } : {}) })}
+              aria-current={o.all === everyone ? "page" : undefined}
+              className={cn(
+                "rounded-full border px-3 py-1 font-semibold",
+                o.all === everyone ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {o.label}
+            </Link>
+          ))}
+          {!everyone ? <span className="text-muted-foreground">· {managing.map((m) => m.name).join(", ")} and their SDIs</span> : null}
+        </nav>
+      ) : null}
       <p className="-mt-2 text-[13px] text-muted-foreground">{tab.intro}</p>
       {tab.key === "performance" ? (
-        <Performance user={user} period={Number(one(params.period)) || 30} />
+        <Performance user={viewer} period={Number(one(params.period)) || 30} keepAll={!!managing.length && everyone} />
       ) : tab.key === "overview" ? (
         <TeamOverview user={user} />
       ) : tab.key === "cooldowns" ? (
-        <Cooldowns user={user} />
+        <Cooldowns user={viewer} />
       ) : tab.key === "slots" ? (
-        <Slots user={user} />
+        <Slots user={viewer} />
       ) : tab.key === "all" ? (
-        <AdminTable user={user} params={params} />
+        <AdminTable user={viewer} params={params} keepAll={!!managing.length && everyone} />
       ) : (
-        <QueueTab key={tab.key} tab={tab.queue!} allClosed={tab.allClosed} empty={tab.empty} showPoc={user.role !== "instructor"} filters={tab.filters} />
+        <QueueTab
+          key={tab.key + String(everyone)}
+          tab={tab.queue!}
+          allClosed={tab.allClosed}
+          empty={tab.empty}
+          showPoc={user.role !== "instructor"}
+          filters={tab.filters}
+          everyone={!!managing.length && everyone}
+        />
       )}
     </>
   );
@@ -232,7 +270,7 @@ const pct = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}%
 const dayLabel = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** The team's results over 7 / 30 / 90 days: headline tiles, completed per day, and one row per SDI. */
-async function Performance({ user, period }: { user: SessionUser; period: number }) {
+async function Performance({ user, period, keepAll }: { user: SessionUser; period: number; keepAll?: boolean }) {
   let perf: Awaited<ReturnType<typeof performance>>;
   try {
     perf = await performance(user, period);
@@ -260,7 +298,7 @@ async function Performance({ user, period }: { user: SessionUser; period: number
         {PERFORMANCE_PERIODS.map((d) => (
           <Link
             key={d}
-            href={withParams("/interaction-requests", {}, { tab: "performance", period: String(d) })}
+            href={withParams("/interaction-requests", {}, { tab: "performance", period: String(d), ...(keepAll ? { scope: "all" } : {}) })}
             aria-current={d === perf.days ? "page" : undefined}
             className={cn(
               "rounded-full border px-3 py-1 font-semibold",
@@ -424,7 +462,7 @@ async function Slots({ user }: { user: SessionUser }) {
   return <SlotsPanel slots={loaded[0]} hosts={loaded[1]} today={todayIst()} me={user.id} />;
 }
 
-async function AdminTable({ user, params }: { user: SessionUser; params: SearchParamsRecord }) {
+async function AdminTable({ user, params, keepAll }: { user: SessionUser; params: SearchParamsRecord; keepAll?: boolean }) {
   const f: AdminFilter = {
     sdi: one(params.sdi),
     senior: one(params.senior),
@@ -473,6 +511,7 @@ async function AdminTable({ user, params }: { user: SessionUser; params: SearchP
       <div className="flex flex-col gap-3 px-5 pt-5 pb-4">
         <SyncedLiveForm className="flex flex-wrap items-end gap-3" aria-label="Filter requests" values={values}>
           <input type="hidden" name="tab" value="all" />
+          {keepAll ? <input type="hidden" name="scope" value="all" /> : null}
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
             Search
             <input type="search" name="q" defaultValue={values.q} placeholder="Student name or NIAT ID" className={cn(FIELD, "w-60")} />

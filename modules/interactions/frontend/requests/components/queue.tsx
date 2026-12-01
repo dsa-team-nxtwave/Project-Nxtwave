@@ -216,14 +216,29 @@ function FilterBar({ items, f, set }: { items: QueueItem[]; f: Filters; set: (f:
   );
 }
 
-export function QueueTab({ tab, empty, showPoc, allClosed, filters }: { tab: string; empty: string; showPoc: boolean; allClosed?: boolean; filters?: boolean }) {
+export function QueueTab({
+  tab,
+  empty,
+  showPoc,
+  allClosed,
+  filters,
+  everyone,
+}: {
+  tab: string;
+  empty: string;
+  showPoc: boolean;
+  allClosed?: boolean;
+  filters?: boolean;
+  /** A manager looking at every team instead of their own Senior SDIs'. */
+  everyone?: boolean;
+}) {
   const now = useNow();
   const [open, setOpen] = useState<string | null>(null);
   const [f, setF] = useState<Filters>(NO_FILTERS);
   const q = useQuery({
-    queryKey: ["requests", "queue", tab, !!allClosed],
+    queryKey: ["requests", "queue", tab, !!allClosed, !!everyone],
     queryFn: async () => {
-      const res = await fetch(`/api/requests/queue?tab=${tab}${allClosed ? "&all=1" : ""}`, { cache: "no-store" });
+      const res = await fetch(`/api/requests/queue?tab=${tab}${allClosed ? "&all=1" : ""}${everyone ? "&scope=all" : ""}`, { cache: "no-store" });
       if (!res.ok) throw new Error(res.status === 401 ? "Sign in again." : "Couldn't load the queue.");
       return (await res.json()) as { items: QueueItem[]; approvals: number };
     },

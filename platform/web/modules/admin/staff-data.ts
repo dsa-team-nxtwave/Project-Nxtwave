@@ -42,6 +42,9 @@ export type StaffListRow = {
   /** The Senior SDI whose team they're on (SDIs only). */
   seniorId: string | null;
   seniorName: string | null;
+  /** The manager (an admin) a Senior SDI reports to (Senior SDIs only). */
+  managerId: string | null;
+  managerName: string | null;
   /** Whether the person looking may change this row. */
   editable: boolean;
   deactivatedAt: string | null;
@@ -79,6 +82,8 @@ function sampleRows(viewer: SessionUser): StaffListRow[] {
     studentsAssigned: ROSTER.filter((r) => r.instructor === s.name).length,
     seniorId: null,
     seniorName: null,
+    managerId: null,
+    managerName: null,
     editable: false,
     deactivatedAt: null,
     deactivatedBy: null,
@@ -91,9 +96,12 @@ const STAFF_SQL = `SELECT s.id::text, s.name, lower(s.email::text) AS email, s.i
                       FROM core.staff_roles r WHERE r.staff_id = s.id), '[]') AS roles,
             (SELECT count(*)::int FROM core.student_assignments a
               WHERE a.staff_id = s.id AND a.to_date IS NULL) AS students,
-            s.deactivated_at, s.deactivated_by_name, s.senior_id::text, sr.name AS senior_name
+            s.deactivated_at, s.deactivated_by_name, s.senior_id::text, sr.name AS senior_name,
+            -- read through to_jsonb so this list keeps working before migration 20261203000001 adds the column
+            to_jsonb(s)->>'manager_id' AS manager_id, mg.name AS manager_name
      FROM core.staff s
      LEFT JOIN core.staff sr ON sr.id = s.senior_id
+     LEFT JOIN core.staff mg ON mg.id::text = to_jsonb(s)->>'manager_id'
      WHERE s.deleted_at IS NULL
      ORDER BY s.active DESC, s.name`;
 
@@ -110,6 +118,8 @@ type StaffRow = {
   deactivated_by_name: string | null;
   senior_id: string | null;
   senior_name: string | null;
+  manager_id: string | null;
+  manager_name: string | null;
 };
 
 /** Everyone, shared by all viewers; each viewer's filter is applied afterwards. */
@@ -147,6 +157,8 @@ export async function listStaff(viewer: SessionUser): Promise<{ rows: StaffListR
           studentsAssigned: r.students,
           seniorId: r.senior_id,
           seniorName: r.senior_name,
+          managerId: r.manager_id,
+          managerName: r.manager_name,
           editable: canEdit(viewer, r.id, role),
           deactivatedAt: r.deactivated_at ? new Date(r.deactivated_at).toISOString() : null,
           deactivatedBy: r.deactivated_by_name,
@@ -220,6 +232,40 @@ export async function setStaffSenior(viewer: SessionUser, staffIds: string[], se
   expire(TAGS.staff);
   const who = n === 1 ? check.targets[0].name : people(n);
   return { ok: true, message: seniorId ? `${who} ${n === 1 ? "is" : "are"} on ${seniorName}'s team.` : `${who} ${n === 1 ? "is" : "are"} off their team.` };
+}
+
+/**
+ * Owners and admins set the manager (an Admin or Super admin) a Senior SDI reports to, or clear it
+ * (null). The manager's Interaction requests then open on their Senior SDIs' teams, and inactive
+ * requests are escalated to them (migration 20261203000001).
+ */
+export async function setStaffManager(viewer: SessionUser, staffIds: string[], managerId: string | null): Promise<Result> {
+  if (!isAdminRole(viewer.role)) return { ok: false, error: "Only admins and super admins set managers." };
+  const check = await checkTargets(viewer, staffIds);
+  if ("error" in check) return { ok: false, error: check.error! };
+  const notSenior = check.targets.filter((t) => t.role !== "senior_instructor");
+  if (notSenior.length) return { ok: false, error: `Only Senior SDIs report to a manager: ${notSenior.map((t) => t.name).slice(0, 3).join(", ")}. Nothing was changed.` };
+  let managerName = "";
+  if (managerId !== null) {
+    const manager = /^\d+$/.test(managerId) ? await currentRole(managerId) : null;
+    if (!manager || !manager.role || !isAdminRole(manager.role)) return { ok: false, error: "Pick an admin as the manager." };
+    managerName = manager.name;
+  }
+  const n = check.targets.length;
+  try {
+    await withChange(viewer, "ui", n > 1 ? (managerId ? `set ${managerName} as manager of ${n} Senior SDIs` : `cleared the manager of ${n} Senior SDIs`) : null, async (db) => {
+      await db.query("UPDATE core.staff SET manager_id = $2 WHERE id = ANY($1::bigint[]) AND manager_id IS DISTINCT FROM $2::bigint", [
+        check.targets.map((t) => t.id),
+        managerId,
+      ]);
+    });
+  } catch (err) {
+    if ((err as { code?: string }).code === "42703") return { ok: false, error: "Managers need the database update first (migration 20261203000001_staff_manager.sql)." };
+    throw err;
+  }
+  expire(TAGS.staff);
+  const who = n === 1 ? check.targets[0].name : people(n);
+  return { ok: true, message: managerId ? `${who} now ${n === 1 ? "reports" : "report"} to ${managerName}.` : `${who} ${n === 1 ? "has" : "have"} no manager now.` };
 }
 
 const ids = (staffIds: string[]) => [...new Set(staffIds.map(String))].filter((id) => /^\d+$/.test(id));

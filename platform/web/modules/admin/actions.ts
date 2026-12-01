@@ -22,7 +22,7 @@ import {
   type AssignmentHistory,
   type ImportPreview,
 } from "@/modules/admin/assignments-data";
-import { addStaff, deactivateStaff, deleteStaff, reactivateStaff, setStaffRole, setStaffSenior, resetStaffPassword } from "@/modules/admin/staff-data";
+import { addStaff, deactivateStaff, deleteStaff, reactivateStaff, setStaffManager, setStaffRole, setStaffSenior, resetStaffPassword } from "@/modules/admin/staff-data";
 import {
   applyClearanceImport,
   issuePasswords,
@@ -63,6 +63,19 @@ export async function setSeniorAction(staffIds: string[], seniorId: string | nul
   if (seniorId !== null && !/^\d+$/.test(seniorId)) return { ok: false, error: "Pick a Senior SDI." };
   const result = await setStaffSenior(user, parsed.data, seniorId);
   if (result.ok) refreshStaff(); // teams are cached under the staff tag, so Home, My students etc. follow
+  return result;
+}
+
+/** Set the manager (an admin) of one or more Senior SDIs, or clear it (managerId null). Admins and super admins. */
+export async function setManagerAction(staffIds: string[], managerId: string | null): Promise<ActionResult> {
+  const blocked = await viewOnly(); // read-only while viewing as someone
+  if (blocked) return blocked;
+  const user = await getSessionUser();
+  const parsed = idList.safeParse(staffIds);
+  if (!parsed.success) return { ok: false, error: "Pick people again." };
+  if (managerId !== null && !/^\d+$/.test(managerId)) return { ok: false, error: "Pick a manager." };
+  const result = await setStaffManager(user, parsed.data, managerId);
+  if (result.ok) refreshStaff();
   return result;
 }
 

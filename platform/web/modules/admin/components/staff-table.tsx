@@ -17,7 +17,7 @@ import { searchMatcher } from "@/common/lib/search";
 import { canViewAs, ROLE_LABEL, ROLES, type Role } from "@/common/auth/roles";
 import { ViewAsButton } from "@/modules/shell/view-as";
 import { Button } from "@/common/ui/button";
-import { changeRoleAction, deactivateAction, deleteStaffAction, reactivateAction, resetPasswordAction, setSeniorAction } from "@/modules/admin/actions";
+import { changeRoleAction, deactivateAction, deleteStaffAction, reactivateAction, resetPasswordAction, setManagerAction, setSeniorAction } from "@/modules/admin/actions";
 import type { StaffListRow } from "@/modules/admin/staff-data";
 
 const roleName = (r: Role | null) => (r ? ROLE_LABEL[r] : "No access");
@@ -38,12 +38,15 @@ export function StaffTable({
   mode = "active",
   viewerRole,
   seniors = [],
+  managers = [],
 }: {
   rows: StaffListRow[];
   roles: Role[];
   mode?: "active" | "deactivated" | "readonly";
   /** Senior SDIs who lead teams (owners and admins only): shows the Senior SDI column, its filter and team moves. */
   seniors?: { id: string; name: string }[];
+  /** Admins and super admins a Senior SDI can report to (owners and admins only): set on Senior SDI rows. */
+  managers?: { id: string; name: string }[];
   /** The person looking (database mode only): admins and super admins get "View as" on people ranked below them. */
   viewerRole?: Role;
 }) {
@@ -73,6 +76,22 @@ export function StaffTable({
   ];
   const seniorOptions = [{ value: "", label: "No Senior SDI" }, ...seniors.map((s) => ({ value: s.id, label: s.name }))];
   const seniorName = (id: string | null) => seniors.find((s) => s.id === id)?.name ?? "No Senior SDI";
+  const isSenior = (r: StaffListRow) => r.role === "senior_instructor";
+  const managerOptions = [{ value: "", label: "No manager" }, ...managers.map((m) => ({ value: m.id, label: m.name }))];
+  const managerName = (id: string | null) => managers.find((m) => m.id === id)?.name ?? "No manager";
+  const setManager = (row: StaffListRow, managerId: string | null) =>
+    ask({
+      title: `Change ${row.name}'s manager?`,
+      changes: [
+        { label: "Senior SDI", after: `${row.name} · ${row.email}` },
+        { label: "Manager", before: row.managerName ?? "No manager", after: managerName(managerId) },
+      ],
+      description: managerId
+        ? `${managerName(managerId)}'s Interaction requests open on this team, and requests left without action are escalated to them.`
+        : "They no longer report to a manager.",
+      confirmLabel: "Change manager",
+      action: () => setManagerAction([row.id], managerId),
+    });
   const roleCount = (role: Role | null) => rows.filter((r) => r.role === role).length;
   const roleOptions = [
     { value: "", label: `All roles (${rows.length})` },
@@ -235,7 +254,11 @@ export function StaffTable({
               ) : null}
               <th scope="col" className="border-b border-border px-5 py-2.5 font-semibold">Person</th>
               <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">NxtOne role</th>
-              {showTeams ? <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">Senior SDI</th> : null}
+              {showTeams ? (
+                <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold" title="SDIs: their Senior SDI. Senior SDIs: their manager.">
+                  Reports to
+                </th>
+              ) : null}
               <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">Students</th>
               {mode === "deactivated" ? (
                 <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">Deactivated by</th>
@@ -294,6 +317,18 @@ export function StaffTable({
                           }}
                           options={seniorOptions}
                         />
+                      ) : canMove && editable && isSenior(row) && managers.length ? (
+                        <Dropdown
+                          aria-label={`Manager of ${row.name}`}
+                          className="h-9 w-48 text-[13px]"
+                          value={row.managerId ?? ""}
+                          onValueChange={(next) => {
+                            if (next !== (row.managerId ?? "")) setManager(row, next || null);
+                          }}
+                          options={managerOptions}
+                        />
+                      ) : isSenior(row) ? (
+                        <span className={row.managerName ? "font-medium" : "text-muted-foreground"}>{row.managerName ? `Manager: ${row.managerName}` : "—"}</span>
                       ) : (
                         <span className={row.seniorName ? "font-medium" : "text-muted-foreground"}>{row.seniorName ?? "—"}</span>
                       )}

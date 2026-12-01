@@ -179,9 +179,37 @@ async function resumeDue() {
   });
 }
 
+/**
+ * An admin who manages Senior SDIs (core.staff.manager_id, migration 20261203000001) can look at just
+ * their teams ("My Senior SDIs"): the page passes the user with managerOf set. Lists, counts, slots,
+ * cooldowns and performance then cover those teams; opening or acting on any request stays as before.
+ */
+export type Viewer = SessionUser & { managerOf?: string[] };
+const managed = (user: SessionUser): string[] | null => {
+  const m = (user as Viewer).managerOf;
+  return isAdminRole(user.role) && m && m.length ? m : null;
+};
+
+/** The active Senior SDIs this admin manages (none before the migration, or for anyone else). */
+export async function managedSeniors(user: SessionUser): Promise<{ id: string; name: string }[]> {
+  if (!requestsAvailable() || !isAdminRole(user.role) || !staffId(user)) return [];
+  // to_jsonb: keeps working (as "manages nobody") before the manager_id column exists
+  const { rows } = await getDb().query<{ id: string; name: string }>(
+    `SELECT s.id::text, s.name FROM core.staff s
+     WHERE to_jsonb(s)->>'manager_id' = $1 AND s.active AND s.left_on IS NULL AND s.deleted_at IS NULL ORDER BY s.name`,
+    [staffId(user)],
+  );
+  return rows;
+}
+
 /** The WHERE condition limiting requests (alias) to the ones this staff member may see. */
 function scopeSql(user: SessionUser, alias: string, params: unknown[]): string {
-  if (isAdminRole(user.role)) return "TRUE";
+  if (isAdminRole(user.role)) {
+    const m = managed(user);
+    if (!m) return "TRUE";
+    params.push(m);
+    return `(${alias}.senior_id = ANY($${params.length}::bigint[]) OR ${alias}.sdi_id = ANY($${params.length}::bigint[]))`;
+  }
   const id = staffId(user);
   if (!id) return "FALSE";
   params.push(id);
@@ -420,7 +448,7 @@ export async function teamOverview(user: SessionUser): Promise<TeamRow[]> {
 export async function pendingApprovalCount(user: SessionUser): Promise<number> {
   if (!requestsAvailable() || !(isAdminRole(user.role) || user.role === "senior_instructor")) return 0;
   const params: unknown[] = [];
-  const mine = isAdminRole(user.role) ? "TRUE" : (params.push(staffId(user)), `senior_id = $1::bigint`);
+  const mine = isAdminRole(user.role) ? scopeSql(user, "interaction_requests", params) : (params.push(staffId(user)), `senior_id = $1::bigint`);
   const { rows } = await getDb().query<{ n: number }>(`SELECT count(*)::int AS n FROM core.interaction_requests WHERE status = 'pending_approval' AND ${mine}`, params);
   return rows[0]?.n ?? 0;
 }
@@ -458,7 +486,7 @@ export async function adminList(user: SessionUser, f: AdminFilter): Promise<{ ro
   if (!requestsAvailable() || !isAdminRole(user.role)) return { rows: [], total: 0, page: 1, pageCount: 1 };
   await resumeDue();
   const params: unknown[] = [];
-  const where: string[] = ["TRUE"];
+  const where: string[] = [scopeSql(user, "q", params)];
   const add = (sql: (p: string) => string, value: unknown) => {
     params.push(value);
     where.push(sql(`$${params.length}`));
@@ -1002,13 +1030,17 @@ export async function performance(user: SessionUser, days: number): Promise<Perf
   const period = (PERFORMANCE_PERIODS as readonly number[]).includes(days) ? days : 30;
   const admin = isAdminRole(user.role);
   const params: unknown[] = [period, admin ? null : staffId(user)];
+  const mine = managed(user);
+  if (mine) params.push(mine);
   const team = `team AS (
     SELECT s.id, s.name FROM core.staff s
     WHERE s.active AND s.left_on IS NULL AND s.deleted_at IS NULL
       AND (${
         // admins: every POC ($2 is null; it is still referenced so every query here takes the same two parameters)
         admin
-          ? "$2::bigint IS NULL AND EXISTS (SELECT 1 FROM core.staff_roles r WHERE r.staff_id = s.id AND r.module = 'platform' AND r.role IN ('instructor', 'senior_instructor'))"
+          ? `$2::bigint IS NULL AND EXISTS (SELECT 1 FROM core.staff_roles r WHERE r.staff_id = s.id AND r.module = 'platform' AND r.role IN ('instructor', 'senior_instructor'))${
+              mine ? " AND (s.id = ANY($3::bigint[]) OR s.senior_id = ANY($3::bigint[]))" : ""
+            }`
           : "s.senior_id = $2::bigint OR s.id = $2::bigint"
       })
   )`;
@@ -1134,7 +1166,14 @@ export async function performance(user: SessionUser, days: number): Promise<Perf
  * them, or is them); admins every student. Same rule as grantCooldownException.
  */
 function teamStudentsSql(user: SessionUser, alias: string, params: unknown[]): string {
-  if (isAdminRole(user.role)) return "TRUE";
+  if (isAdminRole(user.role)) {
+    const m = managed(user);
+    if (!m) return "TRUE";
+    params.push(m);
+    const ids = `$${params.length}::bigint[]`;
+    return `EXISTS (SELECT 1 FROM core.student_assignments a JOIN core.staff p ON p.id = a.staff_id
+                    WHERE a.niat_id = ${alias}.niat_id AND a.kind = 'instructor' AND a.to_date IS NULL AND (p.id = ANY(${ids}) OR p.senior_id = ANY(${ids})))`;
+  }
   params.push(staffId(user));
   const me = `$${params.length}::bigint`;
   return `EXISTS (SELECT 1 FROM core.student_assignments a JOIN core.staff p ON p.id = a.staff_id
@@ -1299,7 +1338,12 @@ const toSlot = (r: SlotRow): Slot => ({
 
 /** Slots this person manages: their own; a Senior SDI's team's too; admins everyone's. From today on (and the last week). */
 function slotScope(user: SessionUser, params: unknown[]): string {
-  if (isAdminRole(user.role)) return "TRUE";
+  if (isAdminRole(user.role)) {
+    const m = managed(user);
+    if (!m) return "TRUE";
+    params.push(m);
+    return `(sl.host_staff_id = ANY($${params.length}::bigint[]) OR h.senior_id = ANY($${params.length}::bigint[]))`;
+  }
   const id = staffId(user);
   if (!id || (user.role !== "instructor" && user.role !== "senior_instructor")) return "FALSE";
   params.push(id);

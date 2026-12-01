@@ -28,6 +28,8 @@ async function StaffContent() {
   const senior = user.role === "senior_instructor";
   // Owners and admins see and change each SDI's Senior SDI (their team).
   const seniors = isAdminRole(user.role) && !sample ? rows.filter((r) => r.role === "senior_instructor").map((r) => ({ id: r.id, name: r.name })) : [];
+  // …and each Senior SDI's manager (an admin or super admin).
+  const managers = isAdminRole(user.role) && !sample ? rows.filter((r) => r.role !== null && isAdminRole(r.role)).map((r) => ({ id: r.id, name: r.name })) : [];
 
   return (
     <>
@@ -49,7 +51,7 @@ async function StaffContent() {
         }
         bodyClassName="px-0 pb-2"
       >
-        <StaffTable rows={rows} roles={roles} mode={roles.length && !sample ? "active" : "readonly"} viewerRole={sample ? undefined : user.role} seniors={seniors} />
+        <StaffTable rows={rows} roles={roles} mode={roles.length && !sample ? "active" : "readonly"} viewerRole={sample ? undefined : user.role} seniors={seniors} managers={managers} />
       </SectionCard>
     </>
   );
