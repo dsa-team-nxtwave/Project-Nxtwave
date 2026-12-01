@@ -32,6 +32,8 @@ import {
   type PerformanceTag,
   type QueueItem,
   type TeamRow,
+  type CooldownRow,
+  type ExceptionRow,
   type RequestDetail,
   type RequestEvent,
   type RequestStatus,
@@ -984,6 +986,95 @@ export async function postponeRequest(user: SessionUser, id: string, untilIso: s
     await event(db, id, { kind: "staff", user }, "status", `Postponed: ${when.reason}`, false);
     return { ok: true as const, message: "Postponed. It comes back to the queue at the new time." };
   });
+}
+
+/**
+ * Students a cooldown exception is for: a Senior SDI's team's students (their current POC reports to
+ * them, or is them); admins every student. Same rule as grantCooldownException.
+ */
+function teamStudentsSql(user: SessionUser, alias: string, params: unknown[]): string {
+  if (isAdminRole(user.role)) return "TRUE";
+  params.push(staffId(user));
+  const me = `$${params.length}::bigint`;
+  return `EXISTS (SELECT 1 FROM core.student_assignments a JOIN core.staff p ON p.id = a.staff_id
+                  WHERE a.niat_id = ${alias}.niat_id AND a.kind = 'instructor' AND a.to_date IS NULL AND (p.id = ${me} OR p.senior_id = ${me}))`;
+}
+
+/** Students in their cooldown right now (soonest free last), with any unused exception already granted. */
+export async function cooldownList(user: SessionUser): Promise<CooldownRow[]> {
+  if (!requestsAvailable() || !(isAdminRole(user.role) || user.role === "senior_instructor")) return [];
+  const params: unknown[] = [COOLDOWN_DAYS];
+  const scope = teamStudentsSql(user, "s", params);
+  const { rows } = await getDb().query<{
+    niat_id: string;
+    name: string;
+    poc: string | null;
+    completed_at: Date;
+    until: Date;
+    granted_by: string | null;
+    valid_until: Date | null;
+  }>(
+    `WITH last AS (
+       SELECT niat_id, max(closed_at) AS completed_at FROM core.interaction_requests WHERE status = 'completed' GROUP BY niat_id
+     )
+     SELECT s.niat_id, s.full_name AS name, p.name AS poc, l.completed_at, l.completed_at + make_interval(days => $1) AS until,
+            ex.granted_by, ex.valid_until
+     FROM last l JOIN core.students s ON s.niat_id = l.niat_id
+     LEFT JOIN core.student_assignments a ON a.niat_id = s.niat_id AND a.kind = 'instructor' AND a.to_date IS NULL
+     LEFT JOIN core.staff p ON p.id = a.staff_id
+     LEFT JOIN LATERAL (
+       SELECT g.name AS granted_by, e.valid_until FROM core.interaction_cooldown_exceptions e JOIN core.staff g ON g.id = e.granted_by
+       WHERE e.niat_id = s.niat_id AND e.used_at IS NULL AND e.valid_until > now() ORDER BY e.granted_at LIMIT 1
+     ) ex ON TRUE
+     WHERE l.completed_at + make_interval(days => $1) > now()
+       AND NOT EXISTS (SELECT 1 FROM core.interaction_requests o WHERE o.niat_id = s.niat_id AND o.status IN ('requested', 'ready', 'in_progress', 'pending_approval', 'postponed'))
+       AND ${scope}
+     ORDER BY until DESC, s.full_name`,
+    params,
+  );
+  return rows.map((r) => ({
+    niatId: r.niat_id,
+    name: r.name,
+    pocName: r.poc,
+    completedAt: iso(r.completed_at)!,
+    until: iso(r.until)!,
+    exception: r.granted_by && r.valid_until ? { grantedBy: r.granted_by, validUntil: iso(r.valid_until)! } : null,
+  }));
+}
+
+/** Exceptions granted in the last 30 days for students in scope, newest first. */
+export async function exceptionList(user: SessionUser): Promise<ExceptionRow[]> {
+  if (!requestsAvailable() || !(isAdminRole(user.role) || user.role === "senior_instructor")) return [];
+  const params: unknown[] = [];
+  const scope = teamStudentsSql(user, "e", params);
+  const { rows } = await getDb().query<{
+    id: string;
+    niat_id: string;
+    name: string;
+    granted_by: string;
+    reason: string;
+    granted_at: Date;
+    valid_until: Date;
+    used_at: Date | null;
+  }>(
+    `SELECT e.id::text, e.niat_id, s.full_name AS name, g.name AS granted_by, e.reason, e.granted_at, e.valid_until, e.used_at
+     FROM core.interaction_cooldown_exceptions e JOIN core.students s ON s.niat_id = e.niat_id JOIN core.staff g ON g.id = e.granted_by
+     WHERE e.granted_at > now() - interval '30 days' AND ${scope}
+     ORDER BY e.granted_at DESC LIMIT 100`,
+    params,
+  );
+  const now = Date.now();
+  return rows.map((r) => ({
+    id: r.id,
+    niatId: r.niat_id,
+    name: r.name,
+    grantedBy: r.granted_by,
+    reason: r.reason,
+    grantedAt: iso(r.granted_at)!,
+    validUntil: iso(r.valid_until)!,
+    usedAt: iso(r.used_at),
+    state: r.used_at ? "used" : new Date(r.valid_until).getTime() <= now ? "expired" : "unused",
+  }));
 }
 
 /** A Senior SDI (for their team's students) or an admin lets a student raise a request inside the cooldown, once. */

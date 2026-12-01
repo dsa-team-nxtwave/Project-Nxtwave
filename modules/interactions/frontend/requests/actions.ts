@@ -88,6 +88,17 @@ export async function remindAction(requestId: string): Promise<Done> {
   return after(data.remindSdi(s.user, requestId));
 }
 
+/** Senior SDI / admin: a single-use cooldown exception for one student. */
+export async function grantCooldownAction(niatId: string, reason: string, validDays: number): Promise<Done> {
+  const s = await staff();
+  if (s.blocked) return s.blocked;
+  const parsed = z
+    .object({ niat: z.string().trim().regex(/^[A-Za-z0-9]{6,20}$/), reason: z.string().max(1000), days: z.number().int().min(1).max(30) })
+    .safeParse({ niat: niatId, reason, days: validDays });
+  if (!parsed.success) return bad("Check the NIAT ID, the reason and the number of days.");
+  return after(data.grantCooldownException(s.user, parsed.data.niat, parsed.data.reason, parsed.data.days));
+}
+
 export async function noteAction(requestId: string, message: string): Promise<Done> {
   const s = await staff();
   if (s.blocked) return s.blocked;

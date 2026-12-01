@@ -144,6 +144,29 @@ export type Allowed = {
 };
 
 /** One row of a Senior SDI's team overview. */
+/** A student in their cooldown (after a completed interaction), with any unused exception. */
+export type CooldownRow = {
+  niatId: string;
+  name: string;
+  pocName: string | null;
+  completedAt: string;
+  until: string;
+  exception: { grantedBy: string; validUntil: string } | null;
+};
+
+/** A cooldown exception: unused, used (by a request) or expired. */
+export type ExceptionRow = {
+  id: string;
+  niatId: string;
+  name: string;
+  grantedBy: string;
+  reason: string;
+  grantedAt: string;
+  validUntil: string;
+  usedAt: string | null;
+  state: "unused" | "used" | "expired";
+};
+
 export type TeamRow = {
   sdiId: string;
   sdiName: string;

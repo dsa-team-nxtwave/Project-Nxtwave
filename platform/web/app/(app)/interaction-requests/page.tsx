@@ -27,6 +27,8 @@ import {
   inactiveCount,
   pendingApprovalCount,
   teamOverview,
+  cooldownList,
+  exceptionList,
   slotPassedCount,
   requestsAvailable,
   requestsSetup,
@@ -36,6 +38,7 @@ import {
 } from "@nxtone/interactions-ui/requests/data";
 import { OpenRequestButton, QueueTab, RequestStatusPill } from "@nxtone/interactions-ui/requests/components/queue";
 import { SlotsPanel } from "@nxtone/interactions-ui/requests/components/slots";
+import { CooldownsPanel } from "@nxtone/interactions-ui/requests/components/cooldowns";
 import { SetupNotice } from "@nxtone/interactions-ui/requests/components/setup-notice";
 import { at, slotLabel } from "@nxtone/interactions-ui/requests/components/format";
 import { REQUEST_STATUSES, STATUS_LABEL } from "@nxtone/interactions-ui/requests/lib/types";
@@ -55,6 +58,7 @@ function tabsFor(user: SessionUser, approvals: number, inactive: number): TabDef
       { key: "approvals", label: `Pending approvals${pend}`, intro: "Every outcome waiting for approval, including POCs with no Senior SDI (only admins approve those).", empty: "Nothing is waiting for approval.", queue: "approvals" },
       { key: "inactive", label: `Inactive requests${idle}`, intro: inactiveIntro, empty: "No inactive requests.", queue: "inactive" },
       { key: "slots", label: "Slots", intro: "Every POC's slots.", empty: "" },
+      { key: "cooldowns", label: "Cooldowns", intro: "Students in their 5-day gap after a completed interaction. An exception lets one raise the next request sooner, once.", empty: "" },
     ];
   if (user.role === "senior_instructor")
     return [
@@ -65,6 +69,7 @@ function tabsFor(user: SessionUser, approvals: number, inactive: number): TabDef
       { key: "completed", label: "Completed", intro: "Taken and logged.", empty: "No completed requests yet.", queue: "fulfilled" },
       { key: "inactive", label: `Inactive requests${idle}`, intro: inactiveIntro, empty: "No inactive requests in your team.", queue: "inactive" },
       { key: "slots", label: "Team slots", intro: "Your slots and your team's.", empty: "" },
+      { key: "cooldowns", label: "Cooldowns", intro: "Students in their 5-day gap after a completed interaction. An exception lets one raise the next request sooner, once.", empty: "" },
       { key: "fulfilled", label: "History", intro: "Closed requests: completed, not taken, missed and cancelled.", empty: "No closed requests yet.", queue: "fulfilled", allClosed: true },
     ];
   if (user.role === "instructor")
@@ -191,6 +196,8 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
       <p className="-mt-2 text-[13px] text-muted-foreground">{tab.intro}</p>
       {tab.key === "overview" ? (
         <TeamOverview user={user} />
+      ) : tab.key === "cooldowns" ? (
+        <Cooldowns user={user} />
       ) : tab.key === "slots" ? (
         <Slots user={user} />
       ) : tab.key === "all" ? (
@@ -275,6 +282,16 @@ async function TeamOverview({ user }: { user: SessionUser }) {
 
 const FIELD = "h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 const PICKED = "border-primary/60 text-primary";
+
+async function Cooldowns({ user }: { user: SessionUser }) {
+  let loaded: [Awaited<ReturnType<typeof cooldownList>>, Awaited<ReturnType<typeof exceptionList>>];
+  try {
+    loaded = await Promise.all([cooldownList(user), exceptionList(user)]);
+  } catch (error) {
+    return <LoadFailed user={user} error={error} what="cooldowns" />;
+  }
+  return <CooldownsPanel rows={loaded[0]} exceptions={loaded[1]} readOnly={!!user.viewedBy} />;
+}
 
 async function Slots({ user }: { user: SessionUser }) {
   let loaded: [Awaited<ReturnType<typeof listSlots>>, { id: string; name: string }[]];
