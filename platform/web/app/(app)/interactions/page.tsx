@@ -35,6 +35,7 @@ import { RISK_THRESHOLDS } from "@/common/domain/risk";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
 import { SectionCard } from "@/common/components/section-card";
 import { SyncedLiveForm } from "@/common/components/synced-live-form";
+import { FilterPanel } from "@/common/components/filter-panel";
 import { cn } from "@/common/lib/utils";
 import { Dropdown } from "@/common/components/dropdown";
 import { asOptions } from "@/common/lib/options";
@@ -123,6 +124,13 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
   // The Students list's "No interaction in 14+ days" quick filter holds these same students for Owner,
   // admin and coach (it is scoped like this count); a Senior SDI's count is their team, which that list isn't.
   const overdueHref = overdue.length && user.role !== "senior_instructor" ? "/students?flag=interaction" : null;
+  // Applied filters as removable chips: the POC, who took it, and dates other than the default 30 days.
+  const customDates = range.from !== defaultRange.from || range.to !== defaultRange.to;
+  const applied = [
+    ...(customDates ? [{ key: "dates", text: `Dates: ${shortDay(range.from)} – ${shortDay(range.to)}`, href: withParams("/interactions", params, { from: null, to: null }) }] : []),
+    ...(poc ? [{ key: "poc", text: `POC: ${poc}`, href: withParams("/interactions", params, { poc: null }) }] : []),
+    ...(takenBy ? [{ key: "by", text: `Taken by: ${takenBy}`, href: withParams("/interactions", params, { by: null }) }] : []),
+  ];
 
   const overdueLabel = `${overdue.length} ${adminView ? "students" : "of my students"} overdue (${RISK_THRESHOLDS.interactionGapDays}d+)`;
   // Instructors with overdue students: the pill is a button that shows/hides the list below it.
@@ -183,57 +191,80 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
         description={`${shortDay(range.from)} – ${shortDay(range.to)}${poc ? ` · ${poc}'s students` : ""}${takenBy ? ` · taken by ${takenBy}` : ""}${q.trim() ? ` · matching “${q.trim()}”` : ""}`}
       >
         <div className="flex flex-col gap-4">
+          {/* Search and the dates (they set the period of everything below) stay in view; POC and Taken by
+              sit behind "Filters" and apply as they're picked, like the other list pages. */}
           <SyncedLiveForm
-            className="flex flex-wrap items-end gap-3"
+            className="flex flex-col gap-3"
             aria-label="Filter interactions"
             values={{ q: q.trim(), from: range.from, to: range.to, ...(showPeople ? { poc: poc ?? "", by: takenBy ?? "" } : {}) }}
           >
-            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              Search
-              <input
-                type="search"
-                name="q"
-                defaultValue={q}
-                placeholder="Student, NIAT ID, topic or instructor"
-                className="h-10 w-72 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-              />
-            </label>
-            {/* Everyone (super admins too) gets Today / This month; any other dates are under Custom. */}
-            <DateRange from={range.from} to={range.to} today={today} quick={["Today", "This month"]} />
-            {showPeople ? (
-              <>
-                <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-                  POC (students of)
-                  <Dropdown
-                    name="poc"
-                    defaultValue={poc ?? ""}
-                    options={[{ value: "", label: "Every POC" }, ...asOptions(pocs)]}
-                    searchPlaceholder="Search POCs…"
-                    className={cn("w-56", poc && PICKED)}
+            <FilterPanel
+              count={(poc ? 1 : 0) + (takenBy ? 1 : 0)}
+              bar={
+                <>
+                  <input
+                    type="search"
+                    name="q"
+                    defaultValue={q}
+                    aria-label="Search student, NIAT ID, topic or instructor"
+                    placeholder="Search student, topic or instructor"
+                    className="h-10 w-full max-w-80 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
                   />
-                </label>
-                <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-                  Taken by
-                  <Dropdown
-                    name="by"
-                    defaultValue={takenBy ?? ""}
-                    options={[{ value: "", label: "Everyone" }, ...asOptions(people)]}
-                    searchPlaceholder="Search people…"
-                    className={cn("w-56", takenBy && PICKED)}
-                  />
-                </label>
-              </>
-            ) : null}
-            {filtered ? (
-              <Link
-                href="/interactions"
-                scroll={false}
-                className="flex h-10 items-center gap-1.5 rounded-lg border border-input bg-card px-3 text-[13px] font-semibold whitespace-nowrap hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-              >
-                <X aria-hidden="true" className="size-4" /> Clear filters
-              </Link>
-            ) : null}
+                  {/* Everyone (super admins too) gets Today / This month; any other dates are under Custom. */}
+                  <DateRange from={range.from} to={range.to} today={today} quick={["Today", "This month"]} />
+                </>
+              }
+              after={
+                filtered ? (
+                  <Link href="/interactions" scroll={false} className="text-[13px] font-semibold text-primary hover:text-accent-strong">
+                    Clear all
+                  </Link>
+                ) : null
+              }
+            >
+              {showPeople ? (
+                <div className="grid gap-3 rounded-xl border border-border bg-surface-subtle p-4 sm:grid-cols-2">
+                  <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground">
+                    POC (students of)
+                    <Dropdown
+                      name="poc"
+                      defaultValue={poc ?? ""}
+                      options={[{ value: "", label: "Every POC" }, ...asOptions(pocs)]}
+                      searchPlaceholder="Search POCs…"
+                      className={cn("w-full", poc && PICKED)}
+                    />
+                  </label>
+                  <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground">
+                    Taken by
+                    <Dropdown
+                      name="by"
+                      defaultValue={takenBy ?? ""}
+                      options={[{ value: "", label: "Everyone" }, ...asOptions(people)]}
+                      searchPlaceholder="Search people…"
+                      className={cn("w-full", takenBy && PICKED)}
+                    />
+                  </label>
+                </div>
+              ) : null}
+            </FilterPanel>
           </SyncedLiveForm>
+          {applied.length ? (
+            <ul aria-label="Applied filters" className="-mt-1 flex flex-wrap gap-1.5">
+              {applied.map((a) => (
+                <li key={a.key}>
+                  <Link
+                    href={a.href}
+                    scroll={false}
+                    aria-label={`Remove filter ${a.text}`}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 pr-2 pl-3 text-[13px] font-medium hover:border-primary"
+                  >
+                    {a.text}
+                    <X aria-hidden="true" className="size-3.5" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <dl className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
             {activity.map(({ label, value, note }) => (
               <div key={label} className="flex flex-col rounded-xl border border-border px-3.5 py-2.5">
