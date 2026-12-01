@@ -28,7 +28,8 @@ import { getDb } from "@/common/db/pool";
 
 export { STUDENT_COOKIE };
 export const STUDENT_SESSION_HOURS = 24 * 7;
-export const NIAT_ID = /^N\d{2}H\d{2}[AB]\d{4}$/;
+/** A real NIAT ID (N26H01A0031), or a test student's (NIATTEST + 4 digits; migration 20261204000001). */
+export const NIAT_ID = /^(N\d{2}H\d{2}[AB]\d{4}|NIATTEST\d{4})$/;
 
 export type StudentUser = {
   niatId: string;
