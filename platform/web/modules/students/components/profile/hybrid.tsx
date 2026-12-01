@@ -388,7 +388,7 @@ export function Roadmap({ d, interactions }: { d: StudentDetail; interactions: I
 // ---------------------------------------------------------------- activity heatmap
 
 const WEEKS = 18;
-const SHADE = ["bg-muted", "bg-emerald-200 dark:bg-emerald-900", "bg-emerald-400 dark:bg-emerald-700", "bg-emerald-600 dark:bg-emerald-500", "bg-emerald-800 dark:bg-emerald-300"];
+const SHADE = ["bg-muted", "bg-blue-200 dark:bg-blue-900", "bg-blue-400 dark:bg-blue-700", "bg-blue-600 dark:bg-blue-500", "bg-blue-800 dark:bg-blue-300"];
 
 export function ActivityHeatmap({ interactions }: { interactions: Interaction[] }) {
   const today = todayIst();

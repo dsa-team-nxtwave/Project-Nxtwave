@@ -227,6 +227,28 @@ Date : 14 Nov 2026
 .dark {
   color-scheme: dark;
 }
+
+/*
+ * Student pages (staff's student profile and the student's own /me pages): blue and red only.
+ * Green (cleared / reached) turns blue and orange (in progress / current / needs attention) turns red,
+ * by remapping the tokens those parts use. Scoped to .student-palette; other pages are unchanged.
+ */
+.student-palette {
+  --chart-4: #2443B8;
+  --chart-3: #D92D20;
+  --warning: #B42318;
+  --warning-strong: #E0362B;
+  --warning-soft: #FEF3F2;
+  --warning-border: #FBC7C2;
+}
+.dark .student-palette {
+  --chart-4: #6F8EF0;
+  --chart-3: #F04438;
+  --warning: #FDA29B;
+  --warning-strong: #F04438;
+  --warning-soft: #3B1816;
+  --warning-border: #7A2A22;
+}
 html[data-theme-switch]::view-transition-old(root),
 html[data-theme-switch]::view-transition-new(root) {
   animation-duration: 180ms;

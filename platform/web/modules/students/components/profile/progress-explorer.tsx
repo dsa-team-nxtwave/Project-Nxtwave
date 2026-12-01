@@ -19,8 +19,9 @@ import type { ExploreRound, ExploreStep, ExploreTopic, ProgressExplore } from "@
  * the interaction rounds that covered it. Opens on where the student is now.
  */
 
-// One colour per meaning, distinct in light and dark: teal = cleared / reached, orange = in progress /
-// current, grey = not yet. What you've clicked is the light blue highlight.
+// One colour per meaning, distinct in light and dark: blue = cleared / reached, red = in progress /
+// current, grey = not yet (the student pages' .student-palette maps chart-4 and warning to these).
+// What you've clicked is the primary-coloured ring.
 const LEVEL_BAR = { cleared: "bg-chart-4", current: "bg-warning-strong", future: "bg-muted" } as const;
 const TOPIC_STATE = {
   cleared: ["✓ Cleared", "text-chart-4"],

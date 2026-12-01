@@ -32,7 +32,7 @@ async function Viewing() {
 /** The student portal frame: brand, who is signed in, sign out. No staff navigation. */
 export default function StudentLayout({ children }: LayoutProps<"/me">) {
   return (
-    <div className="min-h-app bg-background">
+    <div className="student-palette min-h-app bg-background">
       <Suspense fallback={null}>
         <Viewing />
       </Suspense>

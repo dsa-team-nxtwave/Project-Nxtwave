@@ -16,7 +16,7 @@ const config = {
   classAvg: { label: "Class average", color: "var(--input)" },
 } satisfies ChartConfig;
 
-/** Student score vs class average per weekly test; bars below the pass mark turn orange. */
+/** Student score vs class average per weekly test; bars below the pass mark turn red. */
 export function TestsChart({ data, passMark, max }: { data: { key: string; score: number; classAvg: number }[]; passMark: number; max: number }) {
   return (
     <ChartContainer config={config} className="aspect-auto h-[190px] w-full">

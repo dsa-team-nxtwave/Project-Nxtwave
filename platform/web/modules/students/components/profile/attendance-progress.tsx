@@ -79,7 +79,7 @@ export function AttendanceSection({ d, student = false }: { d: StudentDetail; st
 
 const PERIOD_KIND = {
   Internship: "border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-900 dark:bg-violet-950/60 dark:text-violet-300",
-  "Registration pending": "border-orange-200 bg-orange-50 text-orange-800 dark:border-orange-900 dark:bg-orange-950/60 dark:text-orange-300",
+  "Registration pending": "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300",
 } as const;
 const PERIOD_STATE: Record<StudentPeriodView["state"], string> = {
   upcoming: "Upcoming",

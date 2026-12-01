@@ -68,7 +68,7 @@ function Stars({ value }: { value: number }) {
     <span className="flex shrink-0 items-center gap-1.5" title={`Rating ${value} of 5`}>
       <span className="flex" aria-hidden="true">
         {[1, 2, 3, 4, 5].map((n) => (
-          <Star key={n} className={cn("size-3.5", n <= Math.round(value) ? "fill-amber-400 text-amber-400" : "text-muted-foreground/40")} />
+          <Star key={n} className={cn("size-3.5", n <= Math.round(value) ? "fill-primary text-primary" : "text-muted-foreground/40")} />
         ))}
       </span>
       <span className="text-[13px] font-bold tabular">

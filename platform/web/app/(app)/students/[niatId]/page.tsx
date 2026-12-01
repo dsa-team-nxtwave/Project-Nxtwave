@@ -124,16 +124,18 @@ async function StudentContent({ params }: { params: Promise<{ niatId: string }> 
 
 export default function StudentPage({ params }: PageProps<"/students/[niatId]">) {
   return (
-    <Suspense
-      fallback={
-        <div className="flex flex-col gap-5" aria-busy="true" aria-label="Loading student">
-          <Skeleton className="h-44 rounded-2xl" />
-          <Skeleton className="h-14 rounded-xl" />
-          <Skeleton className="h-28 rounded-xl" />
-        </div>
-      }
-    >
-      <StudentContent params={params} />
-    </Suspense>
+    <div className="student-palette contents">
+      <Suspense
+        fallback={
+          <div className="flex flex-col gap-5" aria-busy="true" aria-label="Loading student">
+            <Skeleton className="h-44 rounded-2xl" />
+            <Skeleton className="h-14 rounded-xl" />
+            <Skeleton className="h-28 rounded-xl" />
+          </div>
+        }
+      >
+        <StudentContent params={params} />
+      </Suspense>
+    </div>
   );
 }
