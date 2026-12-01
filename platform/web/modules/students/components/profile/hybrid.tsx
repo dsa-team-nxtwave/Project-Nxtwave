@@ -387,7 +387,8 @@ export function Roadmap({ d, interactions }: { d: StudentDetail; interactions: I
 
 // ---------------------------------------------------------------- activity heatmap
 
-const WEEKS = 18;
+// A year of weeks, drawn like GitHub's contribution graph: small squares that scale with the card.
+const WEEKS = 52;
 const SHADE = ["bg-muted", "bg-blue-200 dark:bg-blue-900", "bg-blue-400 dark:bg-blue-700", "bg-blue-600 dark:bg-blue-500", "bg-blue-800 dark:bg-blue-300"];
 
 export function ActivityHeatmap({ interactions }: { interactions: Interaction[] }) {
@@ -402,6 +403,9 @@ export function ActivityHeatmap({ interactions }: { interactions: Interaction[] 
   const total = inWindow.reduce((n, [, c]) => n + c, 0);
   const monthOf = (ymd: string) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" });
   const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  // A month's name over the week it starts in; the first column only when that month runs on for a while (no overlap).
+  const monthLabel = (i: number) =>
+    i === 0 ? (monthOf(weeks[0][0]) === monthOf(weeks[2][0]) ? monthOf(weeks[0][0]) : "") : monthOf(weeks[i][0]) !== monthOf(weeks[i - 1][0]) ? monthOf(weeks[i][0]) : "";
   return (
     <section id="activity" aria-labelledby="activity-h" className="flex scroll-mt-20 flex-col gap-3 rounded-2xl border border-border bg-card px-5 py-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -410,20 +414,21 @@ export function ActivityHeatmap({ interactions }: { interactions: Interaction[] 
         </h2>
         <span className="text-[13px] text-muted-foreground">
           <b className="font-semibold text-foreground">{total}</b> {total === 1 ? "interaction" : "interactions"} on <b className="font-semibold text-foreground">{inWindow.length}</b>{" "}
-          {inWindow.length === 1 ? "day" : "days"} in the last {WEEKS} weeks
+          {inWindow.length === 1 ? "day" : "days"} in the last year
         </span>
       </div>
       <div className="overflow-x-auto">
-        <div className="inline-grid gap-1" style={{ gridTemplateColumns: `auto repeat(${WEEKS}, 1.25rem)` }}>
+        {/* Square cells: the 52 week columns share the width (at least 10px each; narrower screens scroll). */}
+        <div className="grid w-full min-w-[620px] gap-[3px]" style={{ gridTemplateColumns: `auto repeat(${WEEKS}, minmax(10px, 1fr))` }}>
           <span />
           {weeks.map((w, i) => (
-            <span key={w[0]} className="text-[11px] text-muted-foreground">
-              {i === 0 || monthOf(w[0]) !== monthOf(weeks[i - 1][0]) ? monthOf(w[0]) : ""}
+            <span key={w[0]} className="overflow-visible text-[11px] leading-4 whitespace-nowrap text-muted-foreground">
+              {monthLabel(i)}
             </span>
           ))}
           {DAYS.map((label, d) => (
             <div key={label} className="contents">
-              <span className="pr-2 text-[11px] leading-5 text-muted-foreground">{label}</span>
+              <span className="self-center pr-2 text-[11px] leading-none text-muted-foreground">{d % 2 === 1 ? label : ""}</span>
               {weeks.map((w) => {
                 const day = w[d];
                 const c = perDay.get(day) ?? 0;
@@ -432,7 +437,7 @@ export function ActivityHeatmap({ interactions }: { interactions: Interaction[] 
                   <span
                     key={day}
                     title={future ? undefined : `${longDate(day)} · ${c ? plural(c, "interaction") : "no interactions"}`}
-                    className={cn("size-5 rounded-[4px]", future ? "bg-transparent" : SHADE[Math.min(c, SHADE.length - 1)])}
+                    className={cn("aspect-square w-full rounded-[3px]", future ? "bg-transparent" : SHADE[Math.min(c, SHADE.length - 1)])}
                   />
                 );
               })}

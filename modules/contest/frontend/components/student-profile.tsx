@@ -11,7 +11,7 @@ Date : 27 Nov 2026
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
-import { DailyBars, TrendLine, ValueLine } from "@/common/components/charts";
+import { DailyBars, ValueLine } from "@/common/components/charts";
 import { EmptyState } from "@/common/components/empty-state";
 import { Skeleton } from "@/common/ui/skeleton";
 import { cn } from "@/common/lib/utils";
@@ -133,17 +133,10 @@ function QuestionByQuestion({ a }: { a: StudentAnalytics }) {
 
 function Charts({ a }: { a: StudentAnalytics }) {
   const solved = a.series.map((s) => ({ day: s.slug, label: shortTitle(s.title), value: s.status === "solved" || s.status === "zero" ? s.solved : null }));
-  // "Ahead of x% of participants" (100 − top %), so higher is better on the chart.
-  const position = a.series.map((s) => ({ day: s.slug, label: shortTitle(s.title), value: s.top_pct == null ? null : Math.round((100 - s.top_pct) * 10) / 10 }));
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Panel title="Problems solved" sub="Per scanned contest; gaps are contests they missed.">
-        {solved.length ? <DailyBars data={solved} valueLabel="Solved" height={200} /> : <p className="text-sm text-muted-foreground">No scanned contests yet.</p>}
-      </Panel>
-      <Panel title="Global position" sub="Share of all participants they finished ahead of (higher is better).">
-        {position.some((p) => p.value !== null) ? <TrendLine data={position} valueLabel="Ahead of" height={200} /> : <p className="text-sm text-muted-foreground">No ranked contests yet.</p>}
-      </Panel>
-    </div>
+    <Panel title="Problems solved" sub="Per scanned contest; gaps are contests they missed.">
+      {solved.length ? <DailyBars data={solved} valueLabel="Solved" height={200} /> : <p className="text-sm text-muted-foreground">No scanned contests yet.</p>}
+    </Panel>
   );
 }
 
