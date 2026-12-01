@@ -325,6 +325,8 @@ export function buildStudentDetail(s: RosterStudent) {
     attendance: {
       monthLabel: "November 2026",
       calendar: novemberCalendar(absentDays),
+      /** Every month with attendance, oldest first (the sample has November only). */
+      calendars: [{ key: "2026-11", label: "November 2026", cells: novemberCalendar(absentDays), present: novPresent, absent: absentDays.length, pct: novPct }],
       present: novPresent,
       absent: absentDays.length,
       pct: novPct,

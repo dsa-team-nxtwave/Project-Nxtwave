@@ -9,7 +9,7 @@ Date : 30 Nov 2026
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, CheckCircle2, Clock, Inbox, Lock, MessageSquareQuote, Star } from "lucide-react";
+import { CalendarClock, CheckCircle2, Clock, Inbox, MessageSquareQuote, Star } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { StatusPill } from "@/common/components/chips";
@@ -25,7 +25,7 @@ import { MAX_TOPICS, STUDENT_STATUS, TAG_LABEL, TAGS, type Done, type StudentReq
 import { at, slotLabel } from "./format";
 
 /*
- * The student's interaction requests: raise one (when cleared), follow the open one live, see every
+ * The student's interaction requests: raise one (any student with a POC), follow the open one live, see every
  * request's status (Raised / In progress / Completed …) and the feedback mentors sent. Polls every 10 s.
  * Everything here comes from /api/requests/me, which never carries staff-only fields.
  */
@@ -73,7 +73,7 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
       await qc.invalidateQueries({ queryKey: ["requests", "me"] });
     });
 
-  const cleared = v.cleared.feePaid && v.cleared.approved;
+
   const feedback = v.history.flatMap((r) => r.feedback.map((f) => ({ ...f, topics: r.topics })));
 
   return (
@@ -103,20 +103,6 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
             })
           }
         />
-      ) : !cleared ? (
-        <section aria-labelledby="locked-h" className="flex gap-3 rounded-xl border border-warning-border bg-warning-soft px-4 py-3.5">
-          <Lock aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-warning" />
-          <div className="flex flex-col gap-1 text-sm">
-            <h2 id="locked-h" className="font-semibold">
-              You can&apos;t raise a request yet
-            </h2>
-            <ul className="list-disc pl-5 text-[13px]">
-              {!v.cleared.feePaid ? <li>Your fee isn&apos;t marked as paid yet.</li> : null}
-              {!v.cleared.approved ? <li>An admin hasn&apos;t approved you for interactions yet.</li> : null}
-            </ul>
-            <p className="text-[13px] text-muted-foreground">Once both are done, you can book a slot with your POC here.</p>
-          </div>
-        </section>
       ) : !v.poc ? (
         <p className="rounded-xl border border-border bg-card px-4 py-3.5 text-sm">You don&apos;t have a POC yet, so there&apos;s no one to send a request to. Please ask your admin.</p>
       ) : v.cooldownUntil ? (
@@ -174,7 +160,7 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
           </ul>
         ) : (
           <div className="rounded-xl border border-border bg-card p-4">
-            <EmptyState icon={Inbox} title="No requests yet" description={cleared ? "Raise one above when you want an interaction with your POC." : undefined} />
+            <EmptyState icon={Inbox} title="No requests yet" description={v.poc ? "Raise one above when you want an interaction with your POC." : undefined} />
           </div>
         )}
       </section>
@@ -214,7 +200,7 @@ function Stars({ value }: { value: number }) {
   return (
     <span className="inline-flex items-center gap-0.5" aria-label={`${value} out of 5`}>
       {[1, 2, 3, 4, 5].map((n) => (
-        <Star key={n} aria-hidden="true" className={cn("size-3.5", n <= value ? "fill-warning text-warning" : "text-muted-foreground/50")} />
+        <Star key={n} aria-hidden="true" className={cn("size-3.5", n <= value ? "fill-primary text-primary" : "text-muted-foreground/50")} />
       ))}
     </span>
   );
@@ -248,7 +234,7 @@ function RateBox({ pending, onRate }: { pending: boolean; onRate: (rating: numbe
               onClick={() => setRating(n)}
               className="rounded-md p-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
-              <Star aria-hidden="true" className={cn("size-6", n <= rating ? "fill-warning text-warning" : "text-muted-foreground")} />
+              <Star aria-hidden="true" className={cn("size-6", n <= rating ? "fill-primary text-primary" : "text-muted-foreground")} />
             </button>
           ))}
         </div>

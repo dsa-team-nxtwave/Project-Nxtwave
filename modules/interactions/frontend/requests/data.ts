@@ -1537,7 +1537,7 @@ function studentGuard(student: StudentUser): Fail | null {
   return null;
 }
 
-/** Raise a request: clearance, POC, 1–5 topics of the student's level, and a free seat in one of their POC's slots (or the open queue). */
+/** Raise a request: a POC, no other open request, the cooldown, 1–5 topics of the student's level, and a free seat in one of their POC's slots (or the open queue). */
 export async function raiseRequest(student: StudentUser, input: { subtopicIds: string[]; slotId: string | null; note: string }): Promise<Done<{ id?: string }>> {
   const blocked = studentGuard(student);
   if (blocked) return blocked;
@@ -1546,9 +1546,8 @@ export async function raiseRequest(student: StudentUser, input: { subtopicIds: s
   const note = input.note.trim();
   if (note.length > 1000) return fail("INVALID", "Keep the note under 1,000 characters.");
   return tx({ kind: "student", student }, async (db) => {
+    // Any student can raise a request (Fee paid / Approved on Student access no longer gate it, since 1 Dec 2026).
     const basics = await studentBasics(db, student.niatId);
-    if (!basics.cleared.feePaid || !basics.cleared.approved)
-      stop("CLEARANCE_REQUIRED", "You can raise requests once your fee is marked paid and an admin has approved you for interactions.");
     const poc = basics.poc ?? stop("NO_POC", "You don't have a POC yet, so there's no one to send a request to. Ask your admin.");
     const wait = await cooldown(db, student.niatId, true);
     if (wait.until)

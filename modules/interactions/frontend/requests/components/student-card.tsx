@@ -19,7 +19,6 @@ export async function StudentRequestsCard({ student }: { student: StudentUser })
   const v = await studentView(student).catch(() => null);
   if (!v) return null;
   const open = v.open;
-  const cleared = v.cleared.feePaid && v.cleared.approved;
   const line = open
     ? `${open.topics.map((t) => t.subtopic).join(", ")} · with ${open.pocName}${
         open.status === "postponed" && open.postponedUntil
@@ -30,13 +29,11 @@ export async function StudentRequestsCard({ student }: { student: StudentUser })
               ? ` · #${open.position} in the queue`
               : ""
       }`
-    : cleared
-      ? v.poc
-        ? v.cooldownUntil
-          ? `Next request from ${at(v.cooldownUntil)} · POC ${v.poc.name}`
-          : `Book a slot with ${v.poc.name} or join the open queue.`
-        : "You don't have a POC yet."
-      : "Locked until your fee is marked paid and an admin approves you.";
+    : v.poc
+      ? v.cooldownUntil
+        ? `Next request from ${at(v.cooldownUntil)} · POC ${v.poc.name}`
+        : `Book a slot with ${v.poc.name} or join the open queue.`
+      : "You don't have a POC yet.";
   return (
     <Link
       href="/me/interactions"

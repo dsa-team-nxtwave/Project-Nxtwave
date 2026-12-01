@@ -6,7 +6,7 @@ Date : 16 Nov 2026
 
 */
 
-import { CalendarMonth } from "@/common/components/calendar-month";
+import { AttendanceCalendar } from "@/modules/students/components/profile/attendance-calendar";
 import type { StudentDetail } from "@/modules/students/data";
 import type { StudentPeriodView } from "@/common/sample-data/student-detail";
 import { cn } from "@/common/lib/utils";
@@ -20,15 +20,7 @@ export function AttendanceSection({ d, student = false }: { d: StudentDetail; st
     <section id="attendance" aria-labelledby="attendance-h" className="flex scroll-mt-6 flex-col gap-3.5">
       <SectionHeading id="attendance" title="DSA attendance" link={student ? undefined : { href: "/attendance", label: "Open attendance sheet" }} />
       <div className="flex flex-wrap items-start gap-4">
-        <div className="min-w-0 flex-[1_1_380px] rounded-xl border border-border bg-card p-4">
-          <div className="mb-3 flex items-baseline justify-between gap-2">
-            <h3 className="text-[15px] font-bold">{a.monthLabel}</h3>
-            <span className="text-[13px] text-muted-foreground">
-              {a.present} present · {a.absent} absent · {a.pct}%
-            </span>
-          </div>
-          <CalendarMonth label={`${a.monthLabel} attendance`} cells={a.calendar} />
-        </div>
+        <AttendanceCalendar months={a.calendars.length ? a.calendars : [{ key: "now", label: a.monthLabel, cells: a.calendar, present: a.present, absent: a.absent, pct: a.pct }]} />
         <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-4">
           <div className="overflow-hidden rounded-xl border border-border bg-card">
             <div className="overflow-x-auto">

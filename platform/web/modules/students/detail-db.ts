@@ -138,8 +138,11 @@ export async function buildStudentDetailFromDb(s: RosterStudent): Promise<Studen
 
   const monthKey = today.slice(0, 7);
   const firstOfMonth = `${monthKey}-01`;
-  const cells: CalendarDay[] = Array.from({ length: (weekday(firstOfMonth) + 6) % 7 }, () => ({ day: null, status: "blank" }));
-  for (let d = firstOfMonth; d.startsWith(monthKey); d = addDays(d, 1)) {
+  /** The calendar of one month (YYYY-MM): each day present, absent, no class (and why) or upcoming. */
+  const monthCells = (ym: string): CalendarDay[] => {
+  const first = `${ym}-01`;
+  const cells: CalendarDay[] = Array.from({ length: (weekday(first) + 6) % 7 }, () => ({ day: null, status: "blank" }));
+  for (let d = first; d.startsWith(ym); d = addDays(d, 1)) {
     const r = resolve(d);
     const mark = markOn.get(d);
     const status: CalendarDay["status"] = r.future
@@ -157,7 +160,27 @@ export async function buildStudentDetailFromDb(s: RosterStudent): Promise<Studen
     const category = cat && r.dayCounts && r.inTerm && r.enrolled ? cat : undefined;
     cells.push({ day: Number(d.slice(8)), status, today: d === today, ...noClassReason(d, r), ...(category ? { category } : {}) });
   }
+  return cells;
+  };
+  const cells = monthCells(monthKey);
   const thisMonth = count(firstOfMonth, today);
+  const nextMonth = (ym: string) => addDays(`${ym}-28`, 7).slice(0, 7);
+  // Every month from the student's first attendance (or the term's start, or when they joined, whichever
+  // is earliest) to this month, so any month's calendar can be opened. At most three years back.
+  const earliest = [marks.rows[0]?.date, term?.start, a?.joined_on ?? undefined].filter((x): x is string => !!x && x <= today).sort()[0] ?? today;
+  const startMonth = [earliest.slice(0, 7), addDays(firstOfMonth, -3 * 366).slice(0, 7)].sort().at(-1)!;
+  const calendars: StudentDetailShape["attendance"]["calendars"] = [];
+  for (let ym = startMonth; ym <= monthKey; ym = nextMonth(ym)) {
+    const inMonth = count(`${ym}-01`, ym === monthKey ? today : addDays(`${nextMonth(ym)}-01`, -1));
+    calendars.push({
+      key: ym,
+      label: new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }),
+      cells: ym === monthKey ? cells : monthCells(ym),
+      present: inMonth.present,
+      absent: inMonth.absent,
+      pct: inMonth.pct,
+    });
+  }
 
   const remarkFor = new Map(remarks.rows.map((r) => [r.month, r.remark]));
   const months: StudentDetailShape["attendance"]["months"] = [];
@@ -457,6 +480,7 @@ export async function buildStudentDetailFromDb(s: RosterStudent): Promise<Studen
     attendance: {
       monthLabel: new Date(`${firstOfMonth}T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }),
       calendar: cells,
+      calendars,
       present: thisMonth.present,
       absent: thisMonth.absent,
       pct: thisMonth.pct,
