@@ -76,16 +76,17 @@ async function shownFor(user: SessionUser): Promise<(s: RosterStudent) => boolea
   return (s) => seesAllTopK(user) || s.instructor === user.name;
 }
 
-/** Every Top K student this person sees, with their roster details. */
+/** Every Top K student, with their roster details: every staff member sees all of them (marking stays scoped). */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept so callers (contest scopes) needn't change
 export async function listTopK(user: SessionUser): Promise<TopKStudent[]> {
-  const [roster, marked, shown] = await Promise.all([getRoster(), marks(), shownFor(user)]);
+  const [roster, marked] = await Promise.all([getRoster(), marks()]);
   return roster
-    .filter((s) => marked.has(s.niatId) && shown(s))
+    .filter((s) => marked.has(s.niatId))
     .map((s) => ({ ...s, mark: marked.get(s.niatId)! }))
     .sort((a, b) => a.instructor.localeCompare(b.instructor) || a.name.localeCompare(b.name));
 }
 
-/** NIAT IDs of the Top K students this person sees (for contest scopes). */
+/** NIAT IDs of every Top K student (for contest scopes). */
 export async function topKIds(user: SessionUser): Promise<string[]> {
   return (await listTopK(user)).map((s) => s.niatId);
 }

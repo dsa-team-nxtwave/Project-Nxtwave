@@ -33,8 +33,8 @@ const row = (s: RosterStudent | TopKStudent): TopKRow => ({
 });
 
 /**
- * Top K: instructors pick the students they count among their best and see them here; senior
- * instructors, admins and super admins see every instructor's Top K (by student or by instructor).
+ * Top K: every staff member sees every instructor's Top K (by student or by instructor). Instructors
+ * mark their own students, Senior SDIs their team, admins and super admins anyone; success coaches only view.
  */
 async function Content() {
   await connection();
@@ -43,7 +43,7 @@ async function Content() {
     return <EmptyState title="Top K isn't set up yet" description="Its table (migration 20261127000002_top_k) hasn't been added to this database." />;
   }
   const [students, candidates] = await Promise.all([listTopK(user), topKCandidates(user)]);
-  return <TopKBoard rows={students.map(row)} candidates={candidates.map(row)} seesAll={seesAllTopK(user)} me={user.name} />;
+  return <TopKBoard rows={students.map(row)} candidates={candidates.map(row)} editsAll={seesAllTopK(user)} canAdd={user.role !== "success_coach"} me={user.name} />;
 }
 
 export default function TopKPage() {

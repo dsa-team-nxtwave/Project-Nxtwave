@@ -66,8 +66,8 @@ export const NAV: NavSection[] = [
       { href: "/log-interaction", label: "Log interaction", icon: "logany", roles: LOGGERS },
       { href: "/tests", label: "Weekly tests", icon: "tests", roles: EVERYONE },
       { href: "/contests", label: "Contests", icon: "contests", roles: EVERYONE },
-      // Instructors pick their best students; senior instructors and admins see everyone's.
-      { href: "/top-k", label: "Top K", icon: "topk", roles: LOGGERS },
+      // Everyone sees every Top K student; instructors mark their own, Senior SDIs their team, admins anyone.
+      { href: "/top-k", label: "Top K", icon: "topk", roles: EVERYONE },
     ],
   },
   {

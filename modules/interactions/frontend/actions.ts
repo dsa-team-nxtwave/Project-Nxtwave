@@ -16,6 +16,7 @@ import { reachedSteps } from "@nxtone/interactions-ui/curriculum/lib/structure";
 import type { Interaction } from "@nxtone/interactions-ui/lib/types";
 import { attachRoom } from "@nxtone/interactions-ui/room/data";
 import { markTaken } from "@nxtone/interactions-ui/requests/data";
+import { notifyPocOfSupport } from "@nxtone/interactions-ui/support-notice";
 
 export type LogResult =
   | { ok: true; round: number; offRoadmap: number; studentName: string; request?: { ok: boolean; message: string } }
@@ -32,6 +33,8 @@ export async function logInteraction(payload: unknown, roomId?: string | null, r
   const result = await createInteraction(payload, user);
   if (!result.ok) return result;
   await attachRoom(user, roomId ?? null, result.interaction.niatId, result.interaction.id).catch(() => false);
+  // Taken by someone other than the student's POC: the POC is told (Messages).
+  await notifyPocOfSupport(user, result.interaction);
   // Logged from an interaction request (Log interaction ?request=…): that request is now Taken. The log
   // itself is saved either way; if the request can't be marked, the person is told why.
   let request: { ok: boolean; message: string } | undefined;

@@ -225,18 +225,20 @@ function ByInstructor({ rows, onPick }: { rows: TopKRow[]; onPick: (instructor: 
   );
 }
 
-export function TopKBoard({ rows, candidates, seesAll, me }: { rows: TopKRow[]; candidates: TopKRow[]; seesAll: boolean; me: string }) {
+export function TopKBoard({ rows, candidates, editsAll, canAdd, me }: { rows: TopKRow[]; candidates: TopKRow[]; editsAll: boolean; canAdd: boolean; me: string }) {
+  // Everyone sees every Top K student; what they may change is scoped (editsAll: senior instructors and admins).
+  const seesAll = true;
   const [q, setQ] = useState("");
   const [instructor, setInstructor] = useState("");
   const [view, setView] = useState<"students" | "instructors">("students");
   const match = searchMatcher(q);
   const shown = rows.filter((s) => (!instructor || s.instructor === instructor) && match(s.name, s.niatId, s.instructor, s.section, s.college, s.topic));
   const instructors = [...new Set(rows.map((s) => s.instructor))].sort();
-  const canEdit = (s: TopKRow) => seesAll || s.instructor === me;
+  const canEdit = (s: TopKRow) => canAdd && (editsAll || s.instructor === me);
 
   return (
     <div className="flex flex-col gap-5">
-      <AddPanel candidates={candidates} mine={!seesAll} />
+      {canAdd ? <AddPanel candidates={candidates} mine={!editsAll} /> : null}
       <section aria-label="Top K students" className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
           <div>
