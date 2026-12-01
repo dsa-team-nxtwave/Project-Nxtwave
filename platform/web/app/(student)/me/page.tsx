@@ -16,6 +16,8 @@ import { ContestsSection, TestsSection } from "@/modules/students/components/pro
 import { JumpBar } from "@/modules/students/components/profile/jump-bar";
 import { ActivityHeatmap, HybridHeader, NextSteps, Roadmap, StatCards } from "@/modules/students/components/profile/hybrid";
 import { InteractionCards } from "@/modules/students/components/profile/interaction-cards";
+import { UpcomingContests } from "@/modules/students/components/profile/upcoming-contests";
+import { upcomingContests } from "@/modules/students/upcoming-contests";
 import { studentInteractions } from "@/modules/students/components/profile/cards-data";
 import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
 import { JoinBanner } from "@nxtone/interactions-ui/room/components/join-banner";
@@ -34,7 +36,7 @@ export const metadata = { title: "My progress" };
 async function Content() {
   const student = await requireStudent();
   if (student.mustChangePassword) redirect("/me/password");
-  const [d, openRooms] = await Promise.all([getStudent(student.niatId), openRoomsFor(student.niatId)]);
+  const [d, openRooms, contests] = await Promise.all([getStudent(student.niatId), openRoomsFor(student.niatId), upcomingContests()]);
   if (!d) {
     return (
       <p className="rounded-xl border border-border bg-card px-4 py-3.5 text-sm text-muted-foreground">
@@ -51,6 +53,8 @@ async function Content() {
     <>
       <JoinBanner initial={openRooms} />
       <HybridHeader d={d} stepLabel={stepLabel} logHref={null} title={`Hi, ${s.name.split(" ")[0]}`} />
+      {/* The next LeetCode contests with a live countdown, as NxtRank showed them. */}
+      <UpcomingContests contests={contests} />
       {/* Asking for an interaction (staging's interaction requests). */}
       <Suspense fallback={null}>
         <StudentRequestsCard student={student} />
