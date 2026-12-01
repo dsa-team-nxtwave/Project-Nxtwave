@@ -1499,9 +1499,10 @@ export async function studentView(student: StudentUser): Promise<StudentView | n
        FROM core.interaction_feedback f JOIN core.staff st ON st.id = f.author_staff_id WHERE f.niat_id = $1 ORDER BY f.created_at DESC`,
       [student.niatId],
     ),
-    db.query<{ id: string; topic: string; subtopic: string }>(
-      `SELECT su.id, t.name AS topic, su.name AS subtopic FROM core.curriculum_subtopics su JOIN core.curriculum_topics t ON t.id = su.topic_id
-       WHERE t.level = $1 AND NOT su.archived AND NOT t.archived ORDER BY t.position, su.position`,
+    // Topics of the student's level and every level below it: a request may be for any of them.
+    db.query<{ id: string; level: number; topic: string; subtopic: string }>(
+      `SELECT su.id, t.level, t.name AS topic, su.name AS subtopic FROM core.curriculum_subtopics su JOIN core.curriculum_topics t ON t.id = su.topic_id
+       WHERE t.level <= $1 AND NOT su.archived AND NOT t.archived ORDER BY t.level, t.position, su.position`,
       [basics.level],
     ),
     basics.poc
@@ -1524,7 +1525,7 @@ export async function studentView(student: StudentUser): Promise<StudentView | n
     level: basics.level,
     open: all.find((r) => OPEN_STATUSES.includes(r.status)) ?? null,
     history: all,
-    topics: topics.map((t): TopicChoice => ({ id: t.id, topic: t.topic, subtopic: t.subtopic })),
+    topics: topics.map((t): TopicChoice => ({ id: t.id, level: t.level, topic: t.topic, subtopic: t.subtopic })),
     slots,
     readOnly: !!student.viewedBy,
     cooldownUntil: iso(wait.until),
@@ -1537,8 +1538,12 @@ function studentGuard(student: StudentUser): Fail | null {
   return null;
 }
 
-/** Raise a request: a POC, no other open request, the cooldown, 1–5 topics of the student's level, and a free seat in one of their POC's slots (or the open queue). */
-export async function raiseRequest(student: StudentUser, input: { subtopicIds: string[]; slotId: string | null; note: string }): Promise<Done<{ id?: string }>> {
+/**
+ * Raise a request: a POC, no other open request, the cooldown, 1–5 topics of one level (the student's
+ * own or any below it, e.g. a Level 3 student may ask about Level 0, 1, 2 or 3), and a free seat in one
+ * of their POC's slots (or the open queue). Without `level`, the level of the picked topics.
+ */
+export async function raiseRequest(student: StudentUser, input: { subtopicIds: string[]; slotId: string | null; note: string; level?: number }): Promise<Done<{ id?: string }>> {
   const blocked = studentGuard(student);
   if (blocked) return blocked;
   const ids = [...new Set(input.subtopicIds.map(String))];
@@ -1555,12 +1560,17 @@ export async function raiseRequest(student: StudentUser, input: { subtopicIds: s
         "COOLDOWN",
         `You had an interaction recently. You can raise the next request from ${wait.until.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.`,
       );
+    if (input.level !== undefined && (!Number.isInteger(input.level) || input.level < 0 || input.level > basics.level))
+      stop("BAD_TOPICS", `Pick a level from 0 to ${basics.level}.`);
     const { rows: picked } = await db.query<{ id: string; level: number; topic: string; subtopic: string }>(
       `SELECT su.id, t.level, t.name AS topic, su.name AS subtopic FROM core.curriculum_subtopics su JOIN core.curriculum_topics t ON t.id = su.topic_id
-       WHERE su.id = ANY($1::text[]) AND t.level = $2 AND NOT su.archived AND NOT t.archived`,
+       WHERE su.id = ANY($1::text[]) AND t.level <= $2 AND NOT su.archived AND NOT t.archived`,
       [ids, basics.level],
     );
     if (picked.length !== ids.length) stop("BAD_TOPICS", "Some topics aren't available for your level any more. Pick again.");
+    // One request, one level: the topics all come from the level picked.
+    const level = input.level ?? picked[0].level;
+    if (picked.some((p) => p.level !== level)) stop("BAD_TOPICS", "Pick topics from one level only.");
     let slotId: string | null = null;
     let slotLabel = "";
     if (input.slotId) {
@@ -1580,7 +1590,7 @@ export async function raiseRequest(student: StudentUser, input: { subtopicIds: s
     const { rows: made } = await db.query<{ id: string }>(
       `INSERT INTO core.interaction_requests (niat_id, slot_id, sdi_id, senior_id, level, student_note)
        VALUES ($1, $2::bigint, $3::bigint, $4::bigint, $5, $6) RETURNING id::text`,
-      [student.niatId, slotId, poc.id, poc.senior_id, basics.level, note],
+      [student.niatId, slotId, poc.id, poc.senior_id, level, note],
     );
     const id = made[0].id;
     if (wait.exceptionId) {

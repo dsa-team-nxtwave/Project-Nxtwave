@@ -261,7 +261,7 @@ export type StudentRequest = {
   feedback: { at: string; author: string; tag: PerformanceTag; message: string }[];
 };
 
-export type TopicChoice = { id: string; topic: string; subtopic: string };
+export type TopicChoice = { id: string; level: number; topic: string; subtopic: string };
 
 export type StudentView = {
   name: string;

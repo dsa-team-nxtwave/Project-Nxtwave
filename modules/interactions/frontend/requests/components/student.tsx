@@ -387,11 +387,15 @@ function OpenRequest({
   );
 }
 
-function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boolean; onRaise: (input: { subtopicIds: string[]; slotId: string | null; note: string }) => void }) {
+function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boolean; onRaise: (input: { subtopicIds: string[]; slotId: string | null; note: string; level: number }) => void }) {
   const [picked, setPicked] = useState<string[]>([]);
   const [slot, setSlot] = useState<string>("");
   const [note, setNote] = useState("");
-  const groups = [...new Set(view.topics.map((t) => t.topic))].map((topic) => ({ topic, items: view.topics.filter((t) => t.topic === topic) }));
+  // Their own level or any below it; their own is picked first.
+  const [level, setLevel] = useState(view.level);
+  const levels = Array.from({ length: view.level + 1 }, (_, i) => i);
+  const shown = view.topics.filter((t) => t.level === level);
+  const groups = [...new Set(shown.map((t) => t.topic))].map((topic) => ({ topic, items: shown.filter((t) => t.topic === topic) }));
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= MAX_TOPICS ? p : [...p, id]));
   const bookable = view.slots.filter((s) => s.status === "open" && !s.past);
 
@@ -401,7 +405,7 @@ function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boo
       className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        onRaise({ subtopicIds: picked, slotId: slot || null, note });
+        onRaise({ subtopicIds: picked, slotId: slot || null, note, level });
       }}
     >
       <div>
@@ -409,9 +413,37 @@ function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boo
           Raise an interaction request
         </h2>
         <p className="text-[13px] text-muted-foreground">
-          Goes to your POC, <b className="text-foreground">{view.poc!.name}</b>. Level {view.level} topics only.
+          Goes to your POC, <b className="text-foreground">{view.poc!.name}</b>. You&apos;re at Level {view.level}; you can ask about it or any level below.
         </p>
       </div>
+
+      {levels.length > 1 ? (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-sm font-semibold">Level</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {levels.map((l) => (
+              <label
+                key={l}
+                className="flex min-h-9 cursor-pointer items-center gap-2 rounded-full border border-input bg-card px-3 text-[13px] font-semibold text-sidebar-foreground hover:bg-muted has-checked:border-primary has-checked:bg-primary/10 has-checked:text-foreground"
+              >
+                <input
+                  type="radio"
+                  name="level"
+                  className="size-4 accent-primary"
+                  checked={level === l}
+                  onChange={() => {
+                    // Topics belong to one level, so switching clears the picks.
+                    setLevel(l);
+                    setPicked([]);
+                  }}
+                />
+                Level {l}
+                {l === view.level ? <span className="font-normal text-muted-foreground">(yours)</span> : null}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-semibold">
@@ -443,7 +475,7 @@ function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boo
             </div>
           ))
         ) : (
-          <p className="text-sm text-muted-foreground">No topics are set up for Level {view.level} yet. Please ask your POC.</p>
+          <p className="text-sm text-muted-foreground">No topics are set up for Level {level} yet. Pick another level or ask your POC.</p>
         )}
       </fieldset>
 

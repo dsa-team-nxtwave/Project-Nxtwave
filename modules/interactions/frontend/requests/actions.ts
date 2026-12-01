@@ -142,11 +142,11 @@ async function student() {
   return me ?? null;
 }
 
-export async function raiseRequestAction(input: { subtopicIds: string[]; slotId: string | null; note: string }): Promise<Done<{ id?: string }>> {
+export async function raiseRequestAction(input: { subtopicIds: string[]; slotId: string | null; note: string; level?: number }): Promise<Done<{ id?: string }>> {
   const me = await student();
   if (!me) return { ok: false, code: "FORBIDDEN", error: "Sign in again." };
   const parsed = z
-    .object({ subtopicIds: z.array(z.string().max(40)).max(10), slotId: id.nullable(), note: z.string().max(1000) })
+    .object({ subtopicIds: z.array(z.string().max(40)).max(10), slotId: id.nullable(), note: z.string().max(1000), level: z.number().int().min(0).max(99).optional() })
     .safeParse({ ...input, slotId: input.slotId || null });
   if (!parsed.success) return bad();
   return after(data.raiseRequest(me, parsed.data));
