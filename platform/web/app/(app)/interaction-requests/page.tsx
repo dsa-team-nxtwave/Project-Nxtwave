@@ -14,6 +14,8 @@ import { Dropdown } from "@/common/components/dropdown";
 import { EmptyState } from "@/common/components/empty-state";
 import { PageHeader } from "@/common/components/page-header";
 import { SectionCard } from "@/common/components/section-card";
+import { FilterPanel } from "@/common/components/filter-panel";
+import { X } from "lucide-react";
 import { StatCard } from "@/common/components/stat-card";
 import { DailyBars } from "@/common/components/charts";
 import { SyncedLiveForm } from "@/common/components/synced-live-form";
@@ -500,48 +502,140 @@ async function AdminTable({ user, params, keepAll }: { user: SessionUser; params
     from: f.from ?? "",
     to: f.to ?? "",
   };
-  const select = (name: string, label: string, options: { value: string; label: string }[], width = "w-44") => (
+  // Every filter's choices, so the applied-filter chips can show the same words as the menus.
+  const OPTIONS: Record<string, { value: string; label: string }[]> = {
+    sdi: choices.pocs.map((p) => ({ value: p.id, label: p.name })),
+    senior: [{ value: "none", label: "No Senior SDI" }, ...choices.seniors.map((p) => ({ value: p.id, label: p.name }))],
+    status: [...REQUEST_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] })), { value: "slot_passed", label: "Slot passed, not started" }],
+    outcome: [{ value: "taken", label: "Taken" }, { value: "not_taken", label: "Not taken" }, { value: "none", label: "None yet" }],
+    approval: [{ value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Rejected" }],
+    response: [{ value: "yes", label: "Has a response" }, { value: "no", label: "No response yet" }],
+    feedback: [{ value: "yes", label: "Has feedback" }, { value: "no", label: "No feedback" }],
+    level: Array.from({ length: 8 }, (_, n) => ({ value: String(n), label: `Level ${n}` })),
+  };
+  const NAMES: Record<string, string> = {
+    q: "Search",
+    sdi: "POC",
+    senior: "Senior SDI",
+    status: "Status",
+    outcome: "SDI outcome",
+    approval: "Approval",
+    response: "Staff response",
+    feedback: "Feedback",
+    level: "Level",
+    topic: "Topic",
+    from: "From",
+    to: "To",
+  };
+  const when = (v: string) => (v.includes("T") ? v.replace("T", ", ") : v);
+  // Applied filters, each with a link that removes just that one (search stays in the box, not a chip).
+  const applied = Object.entries(values)
+    .filter(([k, v]) => v && k !== "q")
+    .map(([k, v]) => ({
+      key: k,
+      // "Level 1" already says what it is; the rest read "Status: Completed", "From: 2026-11-01, 09:00".
+      text:
+        k === "level"
+          ? (OPTIONS.level.find((o) => o.value === v)?.label ?? `Level ${v}`)
+          : `${NAMES[k]}: ${k === "from" || k === "to" ? when(v) : (OPTIONS[k]?.find((o) => o.value === v)?.label ?? v)}`,
+      href: withParams("/interaction-requests", params, { [k]: null }),
+    }));
+  const select = (name: string, label: string, width = "w-full") => (
     <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
       {label}
-      <Dropdown name={name} defaultValue={values[name]} options={[{ value: "", label: "Any" }, ...options]} className={cn(width, values[name] && PICKED)} />
+      <Dropdown name={name} defaultValue={values[name]} options={[{ value: "", label: "Any" }, ...OPTIONS[name]]} className={cn(width, values[name] && PICKED)} />
     </label>
+  );
+  const group = (title: string, children: React.ReactNode) => (
+    <fieldset className="flex min-w-0 flex-col gap-2.5">
+      <legend className="mb-1 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">{title}</legend>
+      {children}
+    </fieldset>
   );
   return (
     <SectionCard bodyClassName="px-0 pb-0">
       <div className="flex flex-col gap-3 px-5 pt-5 pb-4">
-        <SyncedLiveForm className="flex flex-wrap items-end gap-3" aria-label="Filter requests" values={values}>
+        {/* Search always in view; every other filter in a panel behind "Filters" (applies as you pick). */}
+        <SyncedLiveForm className="flex flex-col gap-3" aria-label="Filter requests" values={values}>
           <input type="hidden" name="tab" value="all" />
           {keepAll ? <input type="hidden" name="scope" value="all" /> : null}
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            Search
-            <input type="search" name="q" defaultValue={values.q} placeholder="Student name or NIAT ID" className={cn(FIELD, "w-60")} />
-          </label>
-          {select("sdi", "POC (SDI)", choices.pocs.map((p) => ({ value: p.id, label: p.name })))}
-          {select("senior", "Senior SDI", [{ value: "none", label: "No Senior SDI" }, ...choices.seniors.map((p) => ({ value: p.id, label: p.name }))])}
-          {select("status", "Status", [...REQUEST_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] })), { value: "slot_passed", label: "Slot passed, not started" }], "w-40")}
-          {select("outcome", "SDI outcome", [{ value: "taken", label: "Taken" }, { value: "not_taken", label: "Not taken" }, { value: "none", label: "None yet" }], "w-36")}
-          {select("approval", "Approval", [{ value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Rejected" }], "w-36")}
-          {select("response", "Staff response", [{ value: "yes", label: "Has a response" }, { value: "no", label: "No response yet" }], "w-40")}
-          {select("feedback", "Feedback", [{ value: "yes", label: "Has feedback" }, { value: "no", label: "No feedback" }], "w-36")}
-          {select("level", "Level", Array.from({ length: 8 }, (_, n) => ({ value: String(n), label: `Level ${n}` })), "w-32")}
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            Module / topic
-            <input type="search" name="topic" defaultValue={values.topic} placeholder="e.g. Arrays" className={cn(FIELD, "w-40")} />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            Raised from
-            <input type="datetime-local" name="from" defaultValue={values.from} className={cn(FIELD, values.from && PICKED)} />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            Raised to
-            <input type="datetime-local" name="to" defaultValue={values.to} className={cn(FIELD, values.to && PICKED)} />
-          </label>
-          {filtered ? (
-            <Link href="/interaction-requests?tab=all" scroll={false} className="flex h-10 items-center rounded-lg border border-input bg-card px-3 text-[13px] font-semibold hover:bg-muted">
-              Clear filters
-            </Link>
-          ) : null}
+          <FilterPanel
+            count={applied.length}
+            bar={
+              <input
+                type="search"
+                name="q"
+                defaultValue={values.q}
+                aria-label="Search by student name or NIAT ID"
+                placeholder="Search student name or NIAT ID"
+                className={cn(FIELD, "w-full max-w-80")}
+              />
+            }
+            after={
+              filtered ? (
+                <Link href={withParams("/interaction-requests", {}, { tab: "all", ...(keepAll ? { scope: "all" } : {}) })} scroll={false} className="text-[13px] font-semibold text-primary hover:text-accent-strong">
+                  Clear all
+                </Link>
+              ) : null
+            }
+          >
+            <div className="grid gap-5 rounded-xl border border-border bg-surface-subtle p-4 sm:grid-cols-2 xl:grid-cols-4">
+              {group("Who", (
+                <>
+                  {select("sdi", "POC (SDI)")}
+                  {select("senior", "Senior SDI")}
+                </>
+              ))}
+              {group("Status", (
+                <>
+                  {select("status", "Status")}
+                  {select("outcome", "SDI outcome")}
+                  {select("approval", "Approval")}
+                  {select("response", "Staff response")}
+                  {select("feedback", "Feedback")}
+                </>
+              ))}
+              {group("Topic", (
+                <>
+                  {select("level", "Level")}
+                  <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                    Module / topic
+                    <input type="search" name="topic" defaultValue={values.topic} placeholder="e.g. Arrays" className={cn(FIELD, "w-full", values.topic && PICKED)} />
+                  </label>
+                </>
+              ))}
+              {group("Raised between (IST)", (
+                <>
+                  <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                    From
+                    <input type="datetime-local" name="from" defaultValue={values.from} className={cn(FIELD, "w-full", values.from && PICKED)} />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                    To
+                    <input type="datetime-local" name="to" defaultValue={values.to} className={cn(FIELD, "w-full", values.to && PICKED)} />
+                  </label>
+                </>
+              ))}
+            </div>
+          </FilterPanel>
         </SyncedLiveForm>
+        {applied.length ? (
+          <ul aria-label="Applied filters" className="flex flex-wrap gap-1.5">
+            {applied.map((a) => (
+              <li key={a.key}>
+                <Link
+                  href={a.href}
+                  scroll={false}
+                  aria-label={`Remove filter ${a.text}`}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 pr-2 pl-3 text-[13px] font-medium hover:border-primary"
+                >
+                  {a.text}
+                  <X aria-hidden="true" className="size-3.5" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <p className="text-xs text-muted-foreground" aria-live="polite">
           {result.total} request{result.total === 1 ? "" : "s"}
           {result.pageCount > 1 ? ` · page ${result.page} of ${result.pageCount}` : ""} · raised times are IST
