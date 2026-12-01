@@ -9,7 +9,7 @@ Date : 30 Nov 2026
 import { getOptionalSessionUser } from "@/common/auth/session";
 import { listQueue, pendingApprovalCount, type QueueQuery } from "@nxtone/interactions-ui/requests/data";
 
-const TABS: QueueQuery["tab"][] = ["upcoming", "ongoing", "fulfilled", "approvals", "team", "closed"];
+const TABS: QueueQuery["tab"][] = ["upcoming", "ongoing", "fulfilled", "approvals", "team", "closed", "inprogress", "nottaken", "history", "inactive"];
 
 /** One staff queue tab, scoped to the signed-in person (the queue page polls this every 10 s). */
 export async function GET(request: Request) {

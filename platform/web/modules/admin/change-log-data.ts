@@ -19,7 +19,7 @@ import { searchWords } from "@/common/lib/search";
  */
 
 export const SOURCES = ["ui", "excel", "interactions-api", "attendance-api", "contest-api", "database", "migration"] as const;
-export const ENTITIES = ["student_assignment", "student", "attendance_student", "staff_role", "staff", "student_account", "curriculum", "student_clearance", "interaction_request", "interaction_slot", "interaction_feedback"] as const;
+export const ENTITIES = ["student_assignment", "student", "attendance_student", "staff_role", "staff", "student_account", "curriculum", "student_clearance", "interaction_request", "interaction_slot", "interaction_feedback", "interaction_cooldown"] as const;
 export type Source = (typeof SOURCES)[number];
 export type Entity = (typeof ENTITIES)[number];
 
@@ -44,6 +44,7 @@ export const ENTITY_LABEL: Record<string, string> = {
   interaction_request: "Interaction request",
   interaction_slot: "Interaction slot",
   interaction_feedback: "Interaction feedback",
+  interaction_cooldown: "Cooldown exception",
 };
 
 // Curriculum rows (platform/db/core/migrations/20261118000005): field = kind of item, action = what happened.

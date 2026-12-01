@@ -22,6 +22,13 @@ import { slotDay } from "./format";
 
 const field = "h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
+/** The end of a one-hour slot starting at HH:MM, or null if it would run past midnight. */
+function oneHourLater(start: string): string | null {
+  const m = /^(\d{2}):(\d{2})$/.exec(start);
+  if (!m || Number(m[1]) >= 23) return null;
+  return `${String(Number(m[1]) + 1).padStart(2, "0")}:${m[2]}`;
+}
+
 /** Slots: open one (for yourself; Senior SDIs also for their team; admins for anyone), close or cancel it. */
 export function SlotsPanel({ slots, hosts, today, me }: { slots: Slot[]; hosts: { id: string; name: string }[]; today: string; me: string }) {
   const router = useRouter();
@@ -33,7 +40,7 @@ export function SlotsPanel({ slots, hosts, today, me }: { slots: Slot[]; hosts: 
   function add(e: React.FormEvent) {
     e.preventDefault();
     startTransition(async () => {
-      const r = await createSlotAction({ ...form, capacity: Number(form.capacity) });
+      const r = await createSlotAction({ ...form, end: oneHourLater(form.start) ?? "", capacity: Number(form.capacity) });
       if (r.ok) {
         toast.success(r.message);
         router.refresh();
@@ -82,10 +89,10 @@ export function SlotsPanel({ slots, hosts, today, me }: { slots: Slot[]; hosts: 
             From
             <input type="time" required value={form.start} onChange={set("start")} className={field} />
           </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+          <p className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
             To
-            <input type="time" required value={form.end} onChange={set("end")} className={field} />
-          </label>
+            <span className="flex h-10 items-center text-sm text-foreground tabular">{oneHourLater(form.start) ?? "—"} (1 hour)</span>
+          </p>
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
             Seats
             <input type="number" required min={1} max={50} value={form.capacity} onChange={set("capacity")} className={`${field} w-20`} />

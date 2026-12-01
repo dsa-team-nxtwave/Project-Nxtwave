@@ -12,6 +12,7 @@ import { StatusPill } from "@/common/components/chips";
 import type { StudentUser } from "@/common/auth/student/session";
 import { studentView } from "../data";
 import { STUDENT_STATUS } from "../lib/types";
+import { at } from "./format";
 
 /** On the student's own page: their open request's status (or how to raise one), linking to Interaction requests. */
 export async function StudentRequestsCard({ student }: { student: StudentUser }) {
@@ -20,10 +21,20 @@ export async function StudentRequestsCard({ student }: { student: StudentUser })
   const open = v.open;
   const cleared = v.cleared.feePaid && v.cleared.approved;
   const line = open
-    ? `${open.topics.map((t) => t.subtopic).join(", ")} · with ${open.pocName}${open.position && (open.status === "requested" || open.status === "ready") ? ` · #${open.position} in the queue` : ""}`
+    ? `${open.topics.map((t) => t.subtopic).join(", ")} · with ${open.pocName}${
+        open.status === "postponed" && open.postponedUntil
+          ? ` · postponed to ${at(open.postponedUntil)}`
+          : open.slotPassed
+            ? " · your slot has passed, open to update"
+            : open.position && (open.status === "requested" || open.status === "ready")
+              ? ` · #${open.position} in the queue`
+              : ""
+      }`
     : cleared
       ? v.poc
-        ? `Book a slot with ${v.poc.name} or join the open queue.`
+        ? v.cooldownUntil
+          ? `Next request from ${at(v.cooldownUntil)} · POC ${v.poc.name}`
+          : `Book a slot with ${v.poc.name} or join the open queue.`
         : "You don't have a POC yet."
       : "Locked until your fee is marked paid and an admin approves you.";
   return (

@@ -7,7 +7,7 @@ Date : 30 Nov 2026
 */
 
 import { DatabaseZap } from "lucide-react";
-import { REQUESTS_MIGRATION, type RequestsSetup } from "../data";
+import { REQUESTS_MIGRATIONS, type RequestsSetup } from "../data";
 
 /**
  * Shown instead of the requests pages when the database isn't ready for them. Admins see exactly
@@ -27,8 +27,15 @@ export function SetupNotice({ setup, details }: { setup: Exclude<RequestsSetup, 
               The database this app uses is missing {setup.missingTables.length} of its tables: <b>{setup.missingTables.join(", ")}</b>.
             </p>
             <p>
-              Fix: run the migration <code className="rounded bg-card px-1 py-0.5 text-xs">{REQUESTS_MIGRATION}</code> on this database as its owner (for
-              example in the Supabase SQL editor of the project this app connects to). Nothing else in NxtOne is affected meanwhile.
+              Fix: run the migrations this database doesn&apos;t have yet, in this order, as its owner (for example in the Supabase SQL editor of the
+              project this app connects to):{" "}
+              {REQUESTS_MIGRATIONS.map((m, i) => (
+                <span key={m}>
+                  {i ? " then " : ""}
+                  <code className="rounded bg-card px-1 py-0.5 text-xs break-all">{m}</code>
+                </span>
+              ))}
+              . Nothing else in NxtOne is affected meanwhile.
             </p>
           </>
         ) : (

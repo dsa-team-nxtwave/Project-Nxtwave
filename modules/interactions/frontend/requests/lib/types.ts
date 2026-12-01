@@ -11,9 +11,9 @@ Date : 30 Nov 2026
  * in ../data.ts (server only); see platform/db/core/migrations/20261130000001_interaction_requests.sql.
  */
 
-export const REQUEST_STATUSES = ["requested", "ready", "in_progress", "pending_approval", "completed", "not_taken", "no_show", "cancelled"] as const;
+export const REQUEST_STATUSES = ["requested", "ready", "in_progress", "pending_approval", "completed", "not_taken", "no_show", "postponed", "cancelled"] as const;
 export type RequestStatus = (typeof REQUEST_STATUSES)[number];
-export const OPEN_STATUSES: readonly RequestStatus[] = ["requested", "ready", "in_progress", "pending_approval"];
+export const OPEN_STATUSES: readonly RequestStatus[] = ["requested", "ready", "in_progress", "pending_approval", "postponed"];
 
 export type Outcome = "taken" | "not_taken";
 export type ApprovalStatus = "pending" | "approved" | "rejected";
@@ -29,6 +29,7 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
   completed: "Completed",
   not_taken: "Not taken",
   no_show: "No-show",
+  postponed: "Postponed",
   cancelled: "Cancelled",
 };
 
@@ -41,6 +42,7 @@ export const STUDENT_STATUS: Record<RequestStatus, { label: string; tone: "accen
   completed: { label: "Completed", tone: "accent" },
   not_taken: { label: "Not taken", tone: "neutral" },
   no_show: { label: "Missed", tone: "danger" },
+  postponed: { label: "Postponed", tone: "warning" },
   cancelled: { label: "Cancelled", tone: "neutral" },
 };
 
@@ -106,6 +108,13 @@ export type QueueItem = {
   position: number | null;
   hasFeedback: boolean;
   events: number;
+  /** Still waiting although its booked slot has ended (nobody started it). */
+  slotPassed: boolean;
+  /** POSTPONED: the new time (ISO) and why. */
+  postponedUntil: string | null;
+  postponeReason: string | null;
+  /** Inactive (no action for 48 hours): since when. Filled on the Inactive list and in the details. */
+  inactiveSince: string | null;
 };
 
 export type RequestEvent = {
@@ -128,10 +137,54 @@ export type Allowed = {
   decide: boolean;
   feedback: boolean;
   note: boolean;
+  postpone: boolean;
+  /** Senior SDI / admin: send the SDI a reminder. */
+  remind: boolean;
   reassignTo: { id: string; name: string }[];
 };
 
-export type RequestDetail = { item: QueueItem; events: RequestEvent[]; feedback: Feedback[]; allowed: Allowed };
+/** One row of a Senior SDI's team overview. */
+export type TeamRow = {
+  sdiId: string;
+  sdiName: string;
+  self: boolean;
+  waiting: number;
+  inProgress: number;
+  pendingApproval: number;
+  inactive: number;
+  completed7d: number;
+  notTaken7d: number;
+};
+
+/** The student's own rating of a completed interaction. */
+export type StudentRating = { rating: number; comment: string; at: string };
+
+/** Every responsible SDI, oldest first (current = ended null). */
+export type AssignmentRecord = { sdiId: string; sdiName: string; seniorName: string | null; assignedAt: string; endedAt: string | null; by: string | null; reason: string };
+/** Every status change, oldest first. */
+export type StatusChange = { from: RequestStatus | null; to: RequestStatus; at: string; by: string | null; reason: string };
+/** Every Not taken and its decision. */
+export type RefusalRecord = {
+  kind: NotTakenKind;
+  reason: string;
+  requestedAt: string;
+  decision: ApprovalStatus;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  remark: string | null;
+  handedTo: string | null;
+};
+
+export type RequestDetail = {
+  item: QueueItem;
+  events: RequestEvent[];
+  feedback: Feedback[];
+  allowed: Allowed;
+  assignments: AssignmentRecord[];
+  statusHistory: StatusChange[];
+  refusals: RefusalRecord[];
+  studentRating: StudentRating | null;
+};
 
 // ---------------------------------------------------------------- the student's side (never any staff-only field)
 
@@ -146,6 +199,10 @@ export type StudentRequest = {
   readyAt: string | null;
   closedAt: string | null;
   position: number | null;
+  /** Still waiting although the booked slot has ended. */
+  slotPassed: boolean;
+  postponedUntil: string | null;
+  myRating: StudentRating | null;
   feedback: { at: string; author: string; tag: PerformanceTag; message: string }[];
 };
 
@@ -161,9 +218,11 @@ export type StudentView = {
   topics: TopicChoice[];
   slots: Slot[];
   readOnly: boolean;
+  /** After a completed interaction: when the next request may be raised (ISO), unless an exception was granted. */
+  cooldownUntil: string | null;
 };
 
-export type ErrorCode = "CLEARANCE_REQUIRED" | "NO_POC" | "BAD_TOPICS" | "BAD_SLOT" | "SLOT_FULL" | "ALREADY_OPEN" | "NOT_FOUND" | "BAD_STATE" | "FORBIDDEN" | "INVALID" | "NO_DATABASE";
+export type ErrorCode = "CLEARANCE_REQUIRED" | "COOLDOWN" | "NO_POC" | "BAD_TOPICS" | "BAD_SLOT" | "SLOT_FULL" | "ALREADY_OPEN" | "NOT_FOUND" | "BAD_STATE" | "FORBIDDEN" | "INVALID" | "NO_DATABASE";
 export type Fail = { ok: false; code: ErrorCode; error: string };
 export type Done<T = object> = ({ ok: true; message: string } & T) | Fail;
 
@@ -177,6 +236,7 @@ export const ERROR_STATUS: Record<ErrorCode, number> = {
   INVALID: 400,
   SLOT_FULL: 409,
   ALREADY_OPEN: 409,
+  COOLDOWN: 409,
   BAD_STATE: 409,
   NOT_FOUND: 404,
   NO_DATABASE: 503,

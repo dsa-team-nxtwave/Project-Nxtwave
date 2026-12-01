@@ -75,6 +75,15 @@ GRANT SELECT ON ALL TABLES IN SCHEMA attendance, contest TO web_svc;
 -- core.write_change() and the core triggers, which run as the owner; no app role may edit the log.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON core.change_log FROM web_svc, attendance_svc, contest_svc, interactions_svc;
 GRANT SELECT ON core.change_log TO web_svc;
+-- Interaction request histories (migration 20261201000001): append-only too, written only by the
+-- triggers on core.interaction_requests.
+DO $$
+BEGIN
+  IF to_regclass('core.interaction_request_status_history') IS NOT NULL THEN
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON core.interaction_request_status_history, core.interaction_request_assignments,
+      core.interaction_refusal_approvals FROM web_svc, attendance_svc, contest_svc, interactions_svc;
+  END IF;
+END $$;
 -- The web app changes assignments only through core.assign_staff (history + log in one place).
 GRANT EXECUTE ON FUNCTION core.assign_staff(text, text, bigint) TO web_svc;
 -- Interactions keeps core in step when it moves a student (trigger in its db/schema.sql); the web

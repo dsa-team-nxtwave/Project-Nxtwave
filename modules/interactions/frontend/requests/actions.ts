@@ -81,6 +81,13 @@ export async function reassignAction(requestId: string, to: string): Promise<Don
   return after(data.reassign(s.user, requestId, to));
 }
 
+export async function remindAction(requestId: string): Promise<Done> {
+  const s = await staff();
+  if (s.blocked) return s.blocked;
+  if (!id.safeParse(requestId).success) return bad();
+  return after(data.remindSdi(s.user, requestId));
+}
+
 export async function noteAction(requestId: string, message: string): Promise<Done> {
   const s = await staff();
   if (s.blocked) return s.blocked;

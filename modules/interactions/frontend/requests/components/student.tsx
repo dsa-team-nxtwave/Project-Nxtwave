@@ -9,7 +9,7 @@ Date : 30 Nov 2026
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, CheckCircle2, Inbox, Lock, MessageSquareQuote } from "lucide-react";
+import { CalendarClock, CheckCircle2, Clock, Inbox, Lock, MessageSquareQuote } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { StatusPill } from "@/common/components/chips";
@@ -20,6 +20,7 @@ import { Skeleton } from "@/common/ui/skeleton";
 import { Textarea } from "@/common/ui/textarea";
 import { cn } from "@/common/lib/utils";
 import { cancelRequestAction, markReadyAction, raiseRequestAction } from "../actions";
+import { COOLDOWN_DAYS } from "../lib/lifecycle";
 import { MAX_TOPICS, STUDENT_STATUS, TAG_LABEL, TAGS, type Done, type StudentRequest, type StudentView } from "../lib/types";
 import { at, slotLabel } from "./format";
 
@@ -75,6 +76,11 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
   return (
     <div className="flex flex-col gap-5">
       {v.readOnly ? <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">You&apos;re viewing this portal as an admin: read-only.</p> : null}
+      {v.poc ? (
+        <p className="text-sm text-muted-foreground">
+          Your POC (SDI): <b className="text-foreground">{v.poc.name}</b>
+        </p>
+      ) : null}
 
       {v.open ? (
         <OpenRequest
@@ -109,6 +115,18 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
         </section>
       ) : !v.poc ? (
         <p className="rounded-xl border border-border bg-card px-4 py-3.5 text-sm">You don&apos;t have a POC yet, so there&apos;s no one to send a request to. Please ask your admin.</p>
+      ) : v.cooldownUntil ? (
+        <section aria-labelledby="cooldown-h" className="flex gap-3 rounded-xl border border-border bg-card px-4 py-3.5">
+          <Clock aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+          <div className="flex flex-col gap-1 text-sm">
+            <h2 id="cooldown-h" className="font-semibold">
+              Next request from {at(v.cooldownUntil)}
+            </h2>
+            <p className="text-[13px] text-muted-foreground">
+              After a completed interaction there&apos;s a {COOLDOWN_DAYS}-day gap before the next request. If you need one sooner, ask your Senior SDI.
+            </p>
+          </div>
+        </section>
       ) : v.readOnly ? null : (
         <RaiseForm view={v} pending={pending} onRaise={(input) => run(() => raiseRequestAction(input))} />
       )}
@@ -178,6 +196,7 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
 }
 
 function OpenRequest({ r, pending, readOnly, onReady, onCancel }: { r: StudentRequest; pending: boolean; readOnly: boolean; onReady: () => void; onCancel: () => void }) {
+  const postponed = r.status === "postponed";
   const waiting = r.status === "requested" || r.status === "ready";
   return (
     <section aria-labelledby="open-h" className="flex flex-col gap-3 rounded-xl border border-primary/40 bg-card p-4">
@@ -194,11 +213,21 @@ function OpenRequest({ r, pending, readOnly, onReady, onCancel }: { r: StudentRe
       </div>
       <Topics r={r} />
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-        <span className="inline-flex items-center gap-1.5">
-          {r.slot ? <CalendarClock aria-hidden="true" className="size-4 text-muted-foreground" /> : <Inbox aria-hidden="true" className="size-4 text-muted-foreground" />}
-          {r.slot ? slotLabel(r.slot) : "Open queue (no fixed time)"}
-        </span>
-        {waiting && r.position ? (
+        {postponed ? (
+          // Only the new time: why it was postponed is staff-side.
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            <CalendarClock aria-hidden="true" className="size-4 text-muted-foreground" />
+            Postponed to {r.postponedUntil ? at(r.postponedUntil) : "a later time"}. It goes back to {r.pocName}&apos;s queue then.
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            {r.slot ? <CalendarClock aria-hidden="true" className="size-4 text-muted-foreground" /> : <Inbox aria-hidden="true" className="size-4 text-muted-foreground" />}
+            {r.slot ? slotLabel(r.slot) : "Open queue (no fixed time)"}
+          </span>
+        )}
+        {r.slotPassed ? (
+          <span className="font-semibold text-destructive">Your slot has passed. Your POC will update you, or you can cancel and raise a new request.</span>
+        ) : waiting && r.position ? (
           <span aria-live="polite">
             You&apos;re <b>#{r.position}</b> in {r.pocName}&apos;s queue
           </span>
@@ -208,10 +237,10 @@ function OpenRequest({ r, pending, readOnly, onReady, onCancel }: { r: StudentRe
             <CheckCircle2 aria-hidden="true" className="size-4" /> You&apos;re marked ready
           </span>
         ) : null}
-        {!waiting ? <span>Your POC has started this interaction.</span> : null}
+        {!waiting && !postponed ? <span>Your POC has started this interaction.</span> : null}
       </div>
       {r.note ? <p className="text-[13px] text-muted-foreground">Your note: {r.note}</p> : null}
-      {waiting && !readOnly ? (
+      {(waiting || postponed) && !readOnly ? (
         <div className="flex flex-wrap gap-2">
           {r.status === "requested" ? (
             <Button disabled={pending} onClick={onReady}>

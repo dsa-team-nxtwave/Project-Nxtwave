@@ -24,7 +24,10 @@ import { Skeleton } from "@/common/ui/skeleton";
 import {
   adminList,
   listSlots,
+  inactiveCount,
   pendingApprovalCount,
+  teamOverview,
+  slotPassedCount,
   requestsAvailable,
   requestsSetup,
   slotHosts,
@@ -39,32 +42,39 @@ import { REQUEST_STATUSES, STATUS_LABEL } from "@nxtone/interactions-ui/requests
 
 export const metadata = { title: "Interaction requests" };
 
-type TabDef = { key: string; label: string; intro: string; empty: string; queue?: string; allClosed?: boolean };
+type TabDef = { key: string; label: string; intro: string; empty: string; queue?: string; allClosed?: boolean; filters?: boolean };
 
 /** Each role's tabs (the spec's SDI, Senior SDI, coach and admin views). */
-function tabsFor(user: SessionUser, approvals: number): TabDef[] {
+function tabsFor(user: SessionUser, approvals: number, inactive: number): TabDef[] {
   const pend = approvals ? ` (${approvals})` : "";
+  const idle = inactive ? ` (${inactive})` : "";
+  const inactiveIntro = "Open requests with no action for 48 hours (for a booked slot, counted from its time). You get a message for each; nothing is reassigned or closed automatically.";
   if (isAdminRole(user.role))
     return [
       { key: "all", label: "All requests", intro: "Every request, filtered on the server. Open one for its full history and feedback.", empty: "" },
       { key: "approvals", label: `Pending approvals${pend}`, intro: "Every outcome waiting for approval, including POCs with no Senior SDI (only admins approve those).", empty: "Nothing is waiting for approval.", queue: "approvals" },
+      { key: "inactive", label: `Inactive requests${idle}`, intro: inactiveIntro, empty: "No inactive requests.", queue: "inactive" },
       { key: "slots", label: "Slots", intro: "Every POC's slots.", empty: "" },
     ];
   if (user.role === "senior_instructor")
     return [
-      { key: "team", label: "Team queue", intro: "Live requests of your team's students (and your own students), nearest first.", empty: "No open requests in your team.", queue: "team" },
-      { key: "approvals", label: `Pending approvals${pend}`, intro: "Taken and Not taken outcomes from your team, waiting for you.", empty: "Nothing is waiting for your approval.", queue: "approvals" },
-      { key: "ongoing", label: "Ongoing", intro: "Being taken now, or waiting for approval.", empty: "Nothing is ongoing.", queue: "ongoing" },
-      { key: "fulfilled", label: "Fulfilled / closed", intro: "Completed, not taken, missed and cancelled requests.", empty: "No closed requests yet.", queue: "fulfilled", allClosed: true },
+      { key: "overview", label: "Team overview", intro: "Each SDI in your team (and you) at a glance: open work now, and the last 7 days.", empty: "" },
+      { key: "team", label: "Team queue", intro: "Open requests of your team's students (and your own students), nearest first.", empty: "No open requests in your team.", queue: "team", filters: true },
+      { key: "approvals", label: `Pending refusal approvals${pend}`, intro: "Not taken outcomes from your team, waiting for you. Approve to close it, or reject (with a reason) to send it back, to the same SDI or anyone else.", empty: "Nothing is waiting for your approval.", queue: "approvals" },
+      { key: "ongoing", label: "Ongoing", intro: "Interactions your team has started.", empty: "Nothing is ongoing.", queue: "inprogress" },
+      { key: "completed", label: "Completed", intro: "Taken and logged.", empty: "No completed requests yet.", queue: "fulfilled" },
+      { key: "inactive", label: `Inactive requests${idle}`, intro: inactiveIntro, empty: "No inactive requests in your team.", queue: "inactive" },
       { key: "slots", label: "Team slots", intro: "Your slots and your team's.", empty: "" },
+      { key: "fulfilled", label: "History", intro: "Closed requests: completed, not taken, missed and cancelled.", empty: "No closed requests yet.", queue: "fulfilled", allClosed: true },
     ];
   if (user.role === "instructor")
     return [
-      { key: "upcoming", label: "Upcoming", intro: "Your students' requests waiting to be picked up: Ready first, then by slot time.", empty: "No requests waiting. They appear here as students raise them.", queue: "upcoming" },
-      { key: "ongoing", label: "Ongoing", intro: "Started by you, or waiting for your Senior SDI's approval.", empty: "Nothing is ongoing.", queue: "ongoing" },
-      { key: "fulfilled", label: "Fulfilled", intro: "Completed requests.", empty: "No completed requests yet.", queue: "fulfilled" },
-      { key: "closed", label: "Not taken & history", intro: "Approved Not taken and No-show requests, and cancelled ones.", empty: "Nothing here yet.", queue: "fulfilled", allClosed: true },
-      { key: "slots", label: "My slots", intro: "Times students can book with you.", empty: "" },
+      { key: "upcoming", label: "Upcoming / My queue", intro: "Your students' requests waiting to be picked up: Ready first, then by slot time. Postponed ones come back at their new time.", empty: "No requests waiting. They appear here as students raise them.", queue: "upcoming" },
+      { key: "inprogress", label: "In progress", intro: "Interactions you've started. Log it (Mark taken) or mark it not taken.", empty: "Nothing in progress.", queue: "inprogress" },
+      { key: "completed", label: "Completed", intro: "Taken and logged. No approval needed; the student's 5-day gap starts here.", empty: "No completed requests yet.", queue: "fulfilled" },
+      { key: "nottaken", label: "Not taken", intro: "Your refusals: waiting for your Senior SDI's approval, or approved (Not taken / No-show).", empty: "Nothing here.", queue: "nottaken" },
+      { key: "history", label: "History", intro: "Every request of your students, newest first.", empty: "No requests yet.", queue: "history" },
+      { key: "slots", label: "My slots", intro: "One-hour times students can book with you (IST).", empty: "" },
     ];
   return [
     { key: "team", label: "Open requests", intro: "Open requests of the students you coach (read-only).", empty: "None of your students has an open request.", queue: "team" },
@@ -118,8 +128,12 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     );
   }
   let approvals = 0;
+  let passed = 0;
+  let inactive = 0;
   try {
     approvals = await pendingApprovalCount(user);
+    passed = await slotPassedCount(user);
+    inactive = await inactiveCount(user);
   } catch (error) {
     return (
       <>
@@ -128,14 +142,36 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
       </>
     );
   }
-  const tabs = tabsFor(user, approvals);
+  const tabs = tabsFor(user, approvals, inactive);
   const tab = tabs.find((t) => t.key === one(params.tab)) ?? tabs[0];
 
   return (
     <>
       <PageHeader
         title="Interaction requests"
-        actions={approvals ? <StatusPill tone="warning">{approvals} waiting for approval</StatusPill> : null}
+        actions={
+          approvals || passed || inactive ? (
+            <span className="flex flex-wrap items-center gap-2">
+              {inactive ? (
+                <Link
+                  href={withParams("/interaction-requests", {}, { tab: "inactive" })}
+                  className="rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <StatusPill tone="danger">{inactive} inactive for 48 h</StatusPill>
+                </Link>
+              ) : null}
+              {passed ? (
+                <Link
+                  href={isAdminRole(user.role) ? withParams("/interaction-requests", {}, { tab: "all", status: "slot_passed" }) : withParams("/interaction-requests", {}, { tab: "team" })}
+                  className="rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <StatusPill tone="danger">{passed} slot{passed === 1 ? "" : "s"} passed, not started</StatusPill>
+                </Link>
+              ) : null}
+              {approvals ? <StatusPill tone="warning">{approvals} waiting for approval</StatusPill> : null}
+            </span>
+          ) : null
+        }
       />
       <nav aria-label="Request views" className="flex gap-1 overflow-x-auto border-b border-border [scrollbar-width:none]">
         {tabs.map((t) => (
@@ -153,14 +189,87 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
         ))}
       </nav>
       <p className="-mt-2 text-[13px] text-muted-foreground">{tab.intro}</p>
-      {tab.key === "slots" ? (
+      {tab.key === "overview" ? (
+        <TeamOverview user={user} />
+      ) : tab.key === "slots" ? (
         <Slots user={user} />
       ) : tab.key === "all" ? (
         <AdminTable user={user} params={params} />
       ) : (
-        <QueueTab key={tab.key} tab={tab.queue!} allClosed={tab.allClosed} empty={tab.empty} showPoc={user.role !== "instructor"} />
+        <QueueTab key={tab.key} tab={tab.queue!} allClosed={tab.allClosed} empty={tab.empty} showPoc={user.role !== "instructor"} filters={tab.filters} />
       )}
     </>
+  );
+}
+
+/** One row per SDI in the Senior SDI's team: open work now and the last 7 days, linking to the lists. */
+async function TeamOverview({ user }: { user: SessionUser }) {
+  let rows: Awaited<ReturnType<typeof teamOverview>>;
+  try {
+    rows = await teamOverview(user);
+  } catch (error) {
+    return <LoadFailed user={user} error={error} what="the team overview" />;
+  }
+  if (!rows.length) return <EmptyState title="Nobody reports to you yet" description="SDIs appear here once an admin sets you as their Senior SDI." />;
+  const sum = (k: "waiting" | "inProgress" | "pendingApproval" | "inactive" | "completed7d" | "notTaken7d") => rows.reduce((n, r) => n + r[k], 0);
+  const cols: { key: "waiting" | "inProgress" | "pendingApproval" | "inactive" | "completed7d" | "notTaken7d"; label: string; tab: string }[] = [
+    { key: "waiting", label: "Waiting", tab: "team" },
+    { key: "inProgress", label: "In progress", tab: "ongoing" },
+    { key: "pendingApproval", label: "Refusals to approve", tab: "approvals" },
+    { key: "inactive", label: "Inactive 48 h", tab: "inactive" },
+    { key: "completed7d", label: "Completed (7 days)", tab: "completed" },
+    { key: "notTaken7d", label: "Not taken (7 days)", tab: "fulfilled" },
+  ];
+  return (
+    <SectionCard title="Team overview" bodyClassName="px-0 pb-0">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] border-separate border-spacing-0 text-sm">
+          <thead>
+            <tr className="bg-surface-subtle text-left text-xs text-muted-foreground">
+              <th scope="col" className="border-b border-border py-2.5 pr-3 pl-5 font-semibold">
+                SDI
+              </th>
+              {cols.map((c) => (
+                <th key={c.key} scope="col" className="border-b border-border px-3 py-2.5 text-right font-semibold last:pr-5">
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.sdiId} className="hover:bg-surface-subtle">
+                <th scope="row" className="border-b border-muted py-2.5 pr-3 pl-5 text-left font-semibold">
+                  {r.sdiName}
+                  {r.self ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span> : null}
+                </th>
+                {cols.map((c) => (
+                  <td key={c.key} className={cn("border-b border-muted px-3 py-2.5 text-right tabular last:pr-5", r[c.key] && c.key === "inactive" ? "font-bold text-destructive" : r[c.key] ? "font-semibold" : "text-muted-foreground")}>
+                    {r[c.key]}
+                  </td>
+                ))}
+              </tr>
+            ))}
+            <tr className="bg-surface-subtle">
+              <th scope="row" className="py-2.5 pr-3 pl-5 text-left font-semibold">
+                Team total
+              </th>
+              {cols.map((c) => (
+                <td key={c.key} className="px-3 py-2.5 text-right font-semibold tabular last:pr-5">
+                  {sum(c.key) ? (
+                    <Link href={withParams("/interaction-requests", {}, { tab: c.tab })} className="text-primary hover:text-accent-strong">
+                      {sum(c.key)}
+                    </Link>
+                  ) : (
+                    0
+                  )}
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </SectionCard>
   );
 }
 
@@ -232,7 +341,7 @@ async function AdminTable({ user, params }: { user: SessionUser; params: SearchP
           </label>
           {select("sdi", "POC (SDI)", choices.pocs.map((p) => ({ value: p.id, label: p.name })))}
           {select("senior", "Senior SDI", [{ value: "none", label: "No Senior SDI" }, ...choices.seniors.map((p) => ({ value: p.id, label: p.name }))])}
-          {select("status", "Status", REQUEST_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] })), "w-40")}
+          {select("status", "Status", [...REQUEST_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] })), { value: "slot_passed", label: "Slot passed, not started" }], "w-40")}
           {select("outcome", "SDI outcome", [{ value: "taken", label: "Taken" }, { value: "not_taken", label: "Not taken" }, { value: "none", label: "None yet" }], "w-36")}
           {select("approval", "Approval", [{ value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Rejected" }], "w-36")}
           {select("response", "Staff response", [{ value: "yes", label: "Has a response" }, { value: "no", label: "No response yet" }], "w-40")}
@@ -290,7 +399,10 @@ async function AdminTable({ user, params }: { user: SessionUser; params: SearchP
                   <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap">{r.seniorName ?? <span className="text-muted-foreground">None</span>}</td>
                   <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap">{r.slot ? slotLabel(r.slot) : <span className="text-muted-foreground">Open queue</span>}</td>
                   <td className="border-b border-muted px-3 py-2.5">
-                    <RequestStatusPill status={r.status} />
+                    <span className="flex flex-wrap gap-1">
+                      <RequestStatusPill status={r.status} />
+                      {r.slotPassed ? <StatusPill tone="danger">Slot passed</StatusPill> : null}
+                    </span>
                   </td>
                   <td className="max-w-56 border-b border-muted px-3 py-2.5">
                     {r.outcome ? (

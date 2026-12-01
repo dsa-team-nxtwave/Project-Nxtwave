@@ -9,7 +9,7 @@ Date : 30 Nov 2026
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Clock, Inbox, Lock, NotebookPen, Play, UserRoundCog } from "lucide-react";
+import { BellRing, CalendarClock, Clock, Inbox, Lock, NotebookPen, Play, UserRoundCog } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
@@ -21,7 +21,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Skeleton } from "@/common/ui/skeleton";
 import { Textarea } from "@/common/ui/textarea";
 import { cn } from "@/common/lib/utils";
-import { decideAction, feedbackAction, notTakenAction, noteAction, reassignAction, startRequestAction } from "../actions";
+import { decideAction, feedbackAction, notTakenAction, noteAction, reassignAction, remindAction, startRequestAction } from "../actions";
 import {
   MIN_REASON,
   NOT_TAKEN_KINDS,
@@ -51,6 +51,7 @@ const STATUS_TONE: Record<RequestStatus, "accent" | "warning" | "danger" | "neut
   completed: "accent",
   not_taken: "neutral",
   no_show: "danger",
+  postponed: "warning",
   cancelled: "neutral",
 };
 
@@ -62,6 +63,8 @@ export function RequestStatusPill({ status }: { status: RequestStatus }) {
 function OutcomeBadge({ item }: { item: QueueItem }) {
   if (!item.outcome && item.approval !== "rejected") return null;
   const what = item.outcome === "taken" ? "Taken" : item.outcome === "not_taken" ? (item.notTakenKind === "no_show" ? "No-show" : "Not taken") : "Outcome";
+  // No approval at all: a Taken interaction completes without one (since 1 Dec 2026).
+  if (!item.approval) return <StatusPill tone="accent">{what}</StatusPill>;
   const tone = item.approval === "approved" ? "accent" : item.approval === "rejected" ? "danger" : "warning";
   const label = item.approval === "rejected" ? "Rejected · back with the POC" : `${what} · ${item.approval === "approved" ? "approved" : "pending approval"}`;
   return <StatusPill tone={tone}>{label}</StatusPill>;
@@ -95,6 +98,7 @@ export function QueueCard({ item, onOpen, showPoc, now }: { item: QueueItem; onO
             <span className="text-xs text-muted-foreground tabular">{item.niatId}</span>
           </span>
           <span className="flex flex-wrap items-center gap-1.5">
+            {item.slotPassed ? <StatusPill tone="danger">Slot passed</StatusPill> : null}
             {item.level !== null ? <StatusPill>Level {item.level}</StatusPill> : null}
             <RequestStatusPill status={item.status} />
           </span>
@@ -121,24 +125,101 @@ export function QueueCard({ item, onOpen, showPoc, now }: { item: QueueItem; onO
               <Inbox aria-hidden="true" className="size-3.5" /> Open queue
             </span>
           )}
+          {item.status === "postponed" && item.postponedUntil ? (
+            <span className="inline-flex items-center gap-1 font-semibold text-foreground">
+              <CalendarClock aria-hidden="true" className="size-3.5" /> Postponed to {at(item.postponedUntil)}
+            </span>
+          ) : null}
+          {item.inactiveSince ? (
+            <span className="inline-flex items-center gap-1 font-semibold text-destructive">
+              <Clock aria-hidden="true" className="size-3.5" /> No action since {at(item.inactiveSince)}
+            </span>
+          ) : null}
+          <span>Raised {at(item.requestedAt)}</span>
           {waiting ? (
             <span className="inline-flex items-center gap-1">
               <Clock aria-hidden="true" className="size-3.5" />
-              {item.status === "ready" ? `Ready for ${waited(item.readyAt ?? item.requestedAt, now)}` : `Raised ${waited(item.requestedAt, now)} ago`}
+              {item.status === "ready" ? `Ready for ${waited(item.readyAt ?? item.requestedAt, now)}` : `Waiting ${waited(item.requestedAt, now)}`}
             </span>
           ) : null}
           <OutcomeBadge item={item} />
           {item.hasFeedback ? <StatusPill tone="accent">Feedback sent</StatusPill> : null}
         </span>
+        {item.note ? <span className="line-clamp-2 text-xs text-muted-foreground">Student&apos;s note: {item.note}</span> : null}
       </button>
     </li>
   );
 }
 
 /** One tab of a queue, polled every 10 s. Clicking a card opens its details. */
-export function QueueTab({ tab, empty, showPoc, allClosed }: { tab: string; empty: string; showPoc: boolean; allClosed?: boolean }) {
+/** Team queue filters (applied in the browser to the polled list, which is already scoped on the server). */
+type Filters = { sdi: string; student: string; from: string; status: string };
+const NO_FILTERS: Filters = { sdi: "", student: "", from: "", status: "" };
+
+function applyFilters(items: QueueItem[], f: Filters): QueueItem[] {
+  const text = f.student.trim().toLowerCase();
+  // "from" is an IST date: raised on or after its start.
+  const since = f.from ? new Date(`${f.from}T00:00:00+05:30`).getTime() : null;
+  return items.filter(
+    (i) =>
+      (!f.sdi || i.sdiId === f.sdi) &&
+      (!text || i.studentName.toLowerCase().includes(text) || i.niatId.toLowerCase().includes(text)) &&
+      (since === null || new Date(i.requestedAt).getTime() >= since) &&
+      (!f.status || i.status === f.status),
+  );
+}
+
+function FilterBar({ items, f, set }: { items: QueueItem[]; f: Filters; set: (f: Filters) => void }) {
+  const sdis = [...new Map(items.map((i) => [i.sdiId, i.sdiName])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const statuses = [...new Set(items.map((i) => i.status))];
+  const box = "h-10 rounded-lg border border-input bg-card px-3 text-sm focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
+  const label = "flex flex-col gap-1 text-xs font-medium text-muted-foreground";
+  const on = f.sdi || f.student || f.from || f.status;
+  return (
+    <div role="search" aria-label="Filter the team queue" className="flex flex-wrap items-end gap-3">
+      <label className={label}>
+        SDI
+        <select value={f.sdi} onChange={(e) => set({ ...f, sdi: e.target.value })} className={cn(box, "w-44")}>
+          <option value="">Everyone</option>
+          {sdis.map(([sid, name]) => (
+            <option key={sid} value={sid}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={label}>
+        Student
+        <input value={f.student} onChange={(e) => set({ ...f, student: e.target.value })} placeholder="Name or NIAT ID" className={cn(box, "w-48")} />
+      </label>
+      <label className={label}>
+        Raised from
+        <input type="date" value={f.from} onChange={(e) => set({ ...f, from: e.target.value })} className={box} />
+      </label>
+      <label className={label}>
+        Status
+        <select value={f.status} onChange={(e) => set({ ...f, status: e.target.value })} className={cn(box, "w-40")}>
+          <option value="">Any</option>
+          {statuses.map((st) => (
+            <option key={st} value={st}>
+              {STATUS_LABEL[st]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {on ? (
+        <Button variant="ghost" className="h-10" onClick={() => set(NO_FILTERS)}>
+          Clear filters
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+export function QueueTab({ tab, empty, showPoc, allClosed, filters }: { tab: string; empty: string; showPoc: boolean; allClosed?: boolean; filters?: boolean }) {
   const now = useNow();
   const [open, setOpen] = useState<string | null>(null);
+  const [f, setF] = useState<Filters>(NO_FILTERS);
   const q = useQuery({
     queryKey: ["requests", "queue", tab, !!allClosed],
     queryFn: async () => {
@@ -159,14 +240,18 @@ export function QueueTab({ tab, empty, showPoc, allClosed }: { tab: string; empt
       </p>
     );
   }
-  const items = q.data?.items ?? [];
+  const all = q.data?.items ?? [];
+  const items = filters ? applyFilters(all, f) : all;
   return (
     <>
+      {filters && all.length ? <FilterBar items={all} f={f} set={setF} /> : null}
       <p className="text-xs text-muted-foreground" aria-live="polite">
-        {items.length} request{items.length === 1 ? "" : "s"} · updates every 10 seconds
+        {items.length !== all.length ? `${items.length} of ${all.length} requests` : `${items.length} request${items.length === 1 ? "" : "s"}`} · updates every 10 seconds
         {q.isError ? " · couldn't refresh just now" : ""}
       </p>
-      {items.length ? (
+      {!items.length && all.length ? (
+        <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">No request matches these filters.</p>
+      ) : items.length ? (
         <ul className="grid gap-2.5 md:grid-cols-2 2xl:grid-cols-3">
           {items.map((item) => (
             <QueueCard key={item.id} item={item} onOpen={setOpen} showPoc={showPoc} now={now} />
@@ -274,6 +359,16 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
           <Row label="Topics">{item.topics.map((t) => `${t.topic} › ${t.subtopic}`).join(", ") || "—"}</Row>
           <Row label="Slot">{item.slot ? slotLabel(item.slot) : "Open queue"}</Row>
           {item.position ? <Row label="Queue position">#{item.position} with {item.sdiName}</Row> : null}
+          {item.slotPassed ? (
+            <Row label="Slot passed">
+              <span className="font-semibold text-destructive">The slot ended and nobody started it.</span> Start it now, or mark it not taken with the reason.
+            </Row>
+          ) : null}
+          {item.inactiveSince ? (
+            <Row label="Inactive">
+              <span className="font-semibold text-destructive">No action since {at(item.inactiveSince)}.</span> Remind the SDI or hand it to someone else.
+            </Row>
+          ) : null}
           <Row label="POC (SDI)">{item.sdiName}</Row>
           <Row label="Senior SDI">{item.seniorName ?? "None (an admin approves)"}</Row>
           <Row label="Raised">{at(item.requestedAt)}</Row>
@@ -323,7 +418,12 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
               Approve or reject
             </Button>
           ) : null}
-          {allowed.reassignTo.length && (item.status === "requested" || item.status === "ready") ? (
+          {allowed.remind ? (
+            <Button variant="outline" disabled={pending} onClick={() => run(() => remindAction(item.id))}>
+              <BellRing /> Remind {item.sdiName}
+            </Button>
+          ) : null}
+          {allowed.reassignTo.length && (item.status === "requested" || item.status === "ready" || item.status === "postponed") ? (
             <Button variant="outline" aria-expanded={panel === "reassign"} onClick={() => setPanel(panel === "reassign" ? "" : "reassign")}>
               <UserRoundCog /> Hand to someone else
             </Button>
@@ -375,6 +475,54 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
                 ) : null}
               </div>
             ))}
+          </section>
+        ) : null}
+
+        {detail.refusals.length ? (
+          <section aria-labelledby="req-refusals-h" className="flex flex-col gap-2">
+            <h3 id="req-refusals-h" className="text-sm font-semibold">
+              Refusals and decisions
+            </h3>
+            {detail.refusals.map((x, i) => (
+              <div key={i} className="rounded-lg border border-border bg-card px-3 py-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <StatusPill tone={x.decision === "approved" ? "neutral" : x.decision === "rejected" ? "danger" : "warning"}>
+                    {x.decision === "pending" ? "Waiting" : x.decision === "approved" ? "Approved" : "Rejected"}
+                  </StatusPill>
+                  {NOT_TAKEN_LABEL[x.kind]} · {at(x.requestedAt)}
+                </div>
+                <p className="mt-1">“{x.reason}”</p>
+                {x.decidedBy ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {x.decidedBy} · {at(x.decidedAt)}
+                    {x.remark ? ` · “${x.remark}”` : ""}
+                    {x.handedTo ? ` · handed to ${x.handedTo}` : ""}
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </section>
+        ) : null}
+
+        {detail.assignments.length > 1 ? (
+          <section aria-labelledby="req-assign-h" className="flex flex-col gap-1.5">
+            <h3 id="req-assign-h" className="text-sm font-semibold">
+              Who had it
+            </h3>
+            <ol className="flex flex-col gap-1">
+              {detail.assignments.map((a, i) => (
+                <li key={i} className="text-xs">
+                  <b className="font-semibold">{a.sdiName}</b>
+                  {a.seniorName ? <span className="text-muted-foreground"> (Senior SDI {a.seniorName})</span> : null}
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {at(a.assignedAt)}
+                    {a.endedAt ? ` to ${at(a.endedAt)}` : " · now"}
+                    {a.reason ? ` · ${a.reason}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ol>
           </section>
         ) : null}
 
@@ -465,9 +613,9 @@ function DecideForm({
       </label>
       {notTaken && targets.length ? (
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-          On approval, hand it to (optional)
+          Hand it to (optional; any active SDI)
           <select value={to} onChange={(e) => setTo(e.target.value)} className={cn(field, "h-10 py-0")}>
-            <option value="">No one: close it as {item.notTakenKind === "no_show" ? "no-show" : "not taken"}</option>
+            <option value="">No one: approve closes it as {item.notTakenKind === "no_show" ? "missed" : "not taken"}; reject returns it to {item.sdiName}</option>
             {targets.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -480,15 +628,17 @@ function DecideForm({
         <Button disabled={pending || (notTaken && reason.trim().length < 3)} onClick={() => onSubmit("approve", reason, to || null)}>
           {to ? "Approve and hand over" : "Approve"}
         </Button>
-        <Button variant="outline" className="text-destructive" disabled={pending || reason.trim().length < 3} onClick={() => onSubmit("reject", reason, null)}>
-          Reject
+        <Button variant="outline" className="text-destructive" disabled={pending || reason.trim().length < 3} onClick={() => onSubmit("reject", reason, notTaken ? to || null : null)}>
+          {to ? "Reject and hand over" : "Reject"}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Rejecting sends it back: {item.outcome === "taken" ? "to In progress with the POC" : "to the POC's queue as Ready"}.
+        Rejecting needs a reason and sends it back to Raised:{" "}
+        {item.outcome === "taken" ? "to In progress with the POC" : to ? "in the chosen SDI's queue, who gets a message" : `in ${item.sdiName}'s queue as Ready`}. Earlier SDIs and
+        refusals stay in the history.
       </p>
     </FormBox>
   );

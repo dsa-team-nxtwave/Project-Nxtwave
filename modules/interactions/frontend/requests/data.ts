@@ -14,10 +14,16 @@ import { platformRole } from "@/common/auth/core/sessions";
 import { isAdminRole, type SessionUser } from "@/common/auth/roles";
 import type { StudentUser } from "@/common/auth/student/session";
 import { getDb } from "@/common/db/pool";
+import { can, COOLDOWN_DAYS, MAX_POSTPONE_DAYS } from "./lib/lifecycle";
 import {
   MAX_TOPICS,
   MIN_REASON,
+  OPEN_STATUSES,
   type Allowed,
+  type AssignmentRecord,
+  type RefusalRecord,
+  type StatusChange,
+  type StudentRating,
   type Done,
   type ErrorCode,
   type Fail,
@@ -25,6 +31,7 @@ import {
   type NotTakenKind,
   type PerformanceTag,
   type QueueItem,
+  type TeamRow,
   type RequestDetail,
   type RequestEvent,
   type RequestStatus,
@@ -63,15 +70,27 @@ const stop = (code: ErrorCode, error: string): never => {
 const noDb = () => fail("NO_DATABASE", "Interaction requests need the database.");
 export const requestsAvailable = () => authMode() === "database";
 
-export const REQUEST_TABLES = [
-  "student_clearance",
-  "interaction_slots",
-  "interaction_requests",
-  "interaction_request_topics",
-  "interaction_request_events",
-  "interaction_feedback",
-] as const;
-export const REQUESTS_MIGRATION = "platform/db/core/migrations/20261130000001_interaction_requests.sql";
+/** The tables the feature needs; histories are read-only for the app (the database writes them). */
+export const REQUEST_TABLES: { name: string; write: boolean }[] = [
+  { name: "student_clearance", write: true },
+  { name: "interaction_slots", write: true },
+  { name: "interaction_requests", write: true },
+  { name: "interaction_request_topics", write: true },
+  { name: "interaction_request_events", write: true },
+  { name: "interaction_feedback", write: true },
+  { name: "interaction_request_status_history", write: false },
+  { name: "interaction_request_assignments", write: false },
+  { name: "interaction_refusal_approvals", write: false },
+  { name: "interaction_cooldown_exceptions", write: true },
+  { name: "interaction_student_ratings", write: true },
+  { name: "interaction_request_escalations", write: false },
+];
+/** Run in this order on a database that has neither. */
+export const REQUESTS_MIGRATIONS = [
+  "platform/db/core/migrations/20261130000001_interaction_requests.sql",
+  "platform/db/core/migrations/20261201000001_interaction_request_lifecycle.sql",
+  "platform/db/core/migrations/20261202000001_interaction_request_escalations.sql",
+];
 
 /**
  * Whether this database is ready for interaction requests: the migration's tables exist, and the
@@ -85,18 +104,20 @@ export async function requestsSetup(): Promise<RequestsSetup> {
             CASE WHEN to_regclass('core.' || t.name) IS NULL THEN NULL
                  -- each one separately: with a list, has_table_privilege is true when ANY of them is held
                  ELSE has_table_privilege(current_user, 'core.' || t.name, 'SELECT')
-                      AND has_table_privilege(current_user, 'core.' || t.name, 'INSERT')
-                      AND has_table_privilege(current_user, 'core.' || t.name, 'UPDATE') END AS usable,
+                      AND (NOT t.write OR (has_table_privilege(current_user, 'core.' || t.name, 'INSERT')
+                                           AND has_table_privilege(current_user, 'core.' || t.name, 'UPDATE'))) END AS usable,
             current_user AS role
-     FROM unnest($1::text[]) AS t(name)`,
-    [[...REQUEST_TABLES]],
+     FROM unnest($1::text[], $2::boolean[]) AS t(name, write)`,
+    [REQUEST_TABLES.map((t) => t.name), REQUEST_TABLES.map((t) => t.write)],
   );
   const missingTables = rows.filter((r) => !r.present).map((r) => r.name);
   const noAccess = rows.filter((r) => r.present && !r.usable).map((r) => r.name);
   return missingTables.length || noAccess.length ? { ready: false, role: rows[0]?.role ?? "", missingTables, noAccess } : { ready: true };
 }
 
-type Actor = { kind: "staff"; user: SessionUser } | { kind: "student"; student: StudentUser };
+type Person = { kind: "staff"; user: SessionUser } | { kind: "student"; student: StudentUser };
+/** "system": changes nobody made by hand (a postponed time coming round). */
+type Actor = Person | { kind: "system" };
 
 /** One transaction that tells the change log who is acting. Errors thrown as RequestError come back as a Fail. */
 async function tx<T>(actor: Actor, work: (db: Db) => Promise<T>): Promise<T | Fail> {
@@ -105,12 +126,15 @@ async function tx<T>(actor: Actor, work: (db: Db) => Promise<T>): Promise<T | Fa
     await client.query("BEGIN");
     const who =
       actor.kind === "staff"
-        ? { id: /^\d+$/.test(actor.user.id) ? actor.user.id : "", name: actor.user.name, email: actor.user.email, role: actor.user.role, detail: "interaction requests" }
-        : { id: "", name: actor.student.name, email: "", role: "student", detail: `student portal · ${actor.student.niatId}` };
+        ? { id: /^\d+$/.test(actor.user.id) ? actor.user.id : "", niat: "", name: actor.user.name, email: actor.user.email, role: actor.user.role, detail: "interaction requests" }
+        : actor.kind === "student"
+          ? { id: "", niat: actor.student.niatId, name: actor.student.name, email: "", role: "student", detail: `student portal · ${actor.student.niatId}` }
+          : { id: "", niat: "", name: "System", email: "", role: "system", detail: "interaction requests (automatic)" };
     await client.query(
       `SELECT set_config('app.source', 'ui', true), set_config('app.source_detail', $1, true), set_config('app.actor_staff_id', $2, true),
-              set_config('app.actor_name', $3, true), set_config('app.actor_email', $4, true), set_config('app.actor_role', $5, true)`,
-      [who.detail, who.id, who.name, who.email, who.role],
+              set_config('app.actor_name', $3, true), set_config('app.actor_email', $4, true), set_config('app.actor_role', $5, true),
+              set_config('app.actor_niat_id', $6, true), set_config('app.request_reason', '', true)`,
+      [who.detail, who.id, who.name, who.email, who.role, who.niat],
     );
     const result = await work(client as unknown as Db);
     await client.query("COMMIT");
@@ -121,6 +145,8 @@ async function tx<T>(actor: Actor, work: (db: Db) => Promise<T>): Promise<T | Fa
     const pg = err as { code?: string; constraint?: string };
     if (pg.code === "23505" && pg.constraint === "interaction_requests_one_open") return fail("ALREADY_OPEN", "You already have an open request. Cancel it or wait until it's done.");
     if (pg.code === "23P01") return fail("INVALID", "That time overlaps another slot of the same person.");
+    // The database's lifecycle check (core.check_interaction_transition): someone else moved it first.
+    if (pg.code === "23514" && /is not allowed/.test(String((err as Error).message))) return fail("BAD_STATE", "This request has moved on. Refresh and try again.");
     throw err;
   } finally {
     client.release();
@@ -128,6 +154,26 @@ async function tx<T>(actor: Actor, work: (db: Db) => Promise<T>): Promise<T | Fa
 }
 
 const staffId = (user: SessionUser) => (/^\d+$/.test(user.id) ? user.id : null);
+
+/** Why the next status change or handover happens (kept in the status / assignment history). */
+async function because(db: Db, reason: string) {
+  await db.query("SELECT set_config('app.request_reason', $1, true)", [reason.slice(0, 1000)]);
+}
+
+/**
+ * Postponed requests whose time has come go back to RAISED. There is no background job: this runs
+ * before the queues and the student's page are read (a cheap check first, a write only when needed).
+ */
+async function resumeDue() {
+  const { rows } = await getDb().query<{ due: boolean }>(
+    "SELECT EXISTS (SELECT 1 FROM core.interaction_requests WHERE status = 'postponed' AND postponed_until <= now()) AS due",
+  );
+  if (!rows[0]?.due) return;
+  await tx({ kind: "system" }, async (db) => {
+    await because(db, "The postponed time was reached");
+    await db.query("UPDATE core.interaction_requests SET status = 'requested' WHERE status = 'postponed' AND postponed_until <= now()");
+  });
+}
 
 /** The WHERE condition limiting requests (alias) to the ones this staff member may see. */
 function scopeSql(user: SessionUser, alias: string, params: unknown[]): string {
@@ -145,16 +191,24 @@ function scopeSql(user: SessionUser, alias: string, params: unknown[]): string {
 
 // ---------------------------------------------------------------- reading requests
 
+/**
+ * Still waiting (nobody pressed Start) although its booked slot has ended (IST). Nothing closes it
+ * automatically: staff see it flagged, the student is told, and the POC records the outcome as usual.
+ */
+const SLOT_PASSED_SQL = `(q.status IN ('requested', 'ready') AND q.slot_id IS NOT NULL AND EXISTS (
+  SELECT 1 FROM core.interaction_slots ps WHERE ps.id = q.slot_id AND (ps.slot_date + ps.end_time) < ${IST_NOW}))`;
+
 /** One row per request with everything a queue card needs (the queue position is among the POC's waiting requests). */
 const ITEM_SQL = `
 SELECT q.id::text, q.niat_id, s.full_name AS student_name, q.level, q.sdi_id::text, sdi.name AS sdi_name, q.senior_id::text, sen.name AS senior_name,
        q.slot_id::text, sl.slot_date::text AS slot_date, to_char(sl.start_time, 'HH24:MI') AS slot_start, to_char(sl.end_time, 'HH24:MI') AS slot_end,
        q.status, q.sdi_outcome, q.not_taken_kind, q.sdi_reason, q.interaction_id, q.approval_status, q.approval_reason, q.student_note,
-       q.requested_at, q.ready_at, q.started_at, q.outcome_at, q.closed_at,
+       q.requested_at, q.ready_at, q.started_at, q.outcome_at, q.closed_at, q.postponed_until, q.postpone_reason,
        COALESCE((SELECT json_agg(json_build_object('subtopicId', t.subtopic_id, 'level', t.level, 'topic', t.topic, 'subtopic', t.subtopic) ORDER BY t.position)
                  FROM core.interaction_request_topics t WHERE t.request_id = q.id), '[]') AS topics,
        EXISTS (SELECT 1 FROM core.interaction_feedback f WHERE f.request_id = q.id) AS has_feedback,
        (SELECT count(*)::int FROM core.interaction_request_events e WHERE e.request_id = q.id) AS events,
+       ${SLOT_PASSED_SQL} AS slot_passed,
        CASE WHEN q.status IN ('requested', 'ready') THEN (
          SELECT count(*)::int + 1 FROM core.interaction_requests o LEFT JOIN core.interaction_slots os ON os.id = o.slot_id
          WHERE o.sdi_id = q.sdi_id AND o.status IN ('requested', 'ready') AND o.id <> q.id
@@ -193,9 +247,12 @@ type ItemRow = {
   started_at: Date | null;
   outcome_at: Date | null;
   closed_at: Date | null;
+  postponed_until: Date | null;
+  postpone_reason: string | null;
   topics: QueueItem["topics"];
   has_feedback: boolean;
   events: number;
+  slot_passed: boolean;
   position: number | null;
 };
 
@@ -229,29 +286,54 @@ function toItem(r: ItemRow): QueueItem {
     position: r.position,
     hasFeedback: r.has_feedback,
     events: r.events,
+    slotPassed: r.slot_passed,
+    postponedUntil: iso(r.postponed_until),
+    postponeReason: r.postpone_reason,
+    inactiveSince: null,
   };
 }
 
 /** Staff queues. Each tab is a fixed set of states; scope always applies. */
 export type QueueQuery = {
-  tab: "upcoming" | "ongoing" | "fulfilled" | "approvals" | "team" | "closed";
+  tab: "upcoming" | "ongoing" | "fulfilled" | "approvals" | "team" | "closed" | "inprogress" | "nottaken" | "history" | "inactive";
   /** Fulfilled tab: also approved Not taken / No-show (and cancelled). */
   allClosed?: boolean;
 };
 
 const TAB_STATUSES: Record<QueueQuery["tab"], RequestStatus[]> = {
-  upcoming: ["requested", "ready"],
+  upcoming: ["requested", "ready", "postponed"],
   ongoing: ["in_progress", "pending_approval"],
   fulfilled: ["completed"],
   approvals: ["pending_approval"],
-  team: ["requested", "ready", "in_progress", "pending_approval"],
+  team: ["requested", "ready", "in_progress", "pending_approval", "postponed"],
   closed: ["completed", "not_taken", "no_show", "cancelled"],
+  /** SDI sections: being taken now; refusals (waiting for approval, or approved); everything. */
+  inprogress: ["in_progress"],
+  nottaken: ["pending_approval", "not_taken", "no_show"],
+  history: ["requested", "ready", "in_progress", "pending_approval", "completed", "not_taken", "no_show", "postponed", "cancelled"],
+  /** Open requests with no action for INACTIVE_HOURS (see core.interaction_inactive_requests). */
+  inactive: ["requested", "ready", "in_progress", "pending_approval", "postponed"],
 };
+
+/** No action on an open request for this long: the Senior SDI is told (core.escalate_inactive_interaction_requests, run by pg_cron). */
+export const INACTIVE_HOURS = 48;
+
+/** Inactive requests (all of them; callers apply scope): id → since when. */
+async function inactiveSince(db: Db): Promise<Map<string, string>> {
+  const { rows } = await db.query<{ request_id: string; anchor_at: Date }>("SELECT request_id::text, anchor_at FROM core.interaction_inactive_requests($1)", [INACTIVE_HOURS]);
+  return new Map(rows.map((r) => [r.request_id, iso(r.anchor_at)!]));
+}
 
 export async function listQueue(user: SessionUser, query: QueueQuery): Promise<QueueItem[]> {
   if (!requestsAvailable()) return [];
+  await resumeDue();
   const params: unknown[] = [];
   const where = [scopeSql(user, "q", params)];
+  const inactive = query.tab === "inactive" ? await inactiveSince(getDb()) : null;
+  if (inactive) {
+    params.push([...inactive.keys()]);
+    where.push(`q.id = ANY($${params.length}::bigint[])`);
+  }
   const statuses = query.tab === "fulfilled" && query.allClosed ? TAB_STATUSES.closed : TAB_STATUSES[query.tab];
   params.push(statuses);
   where.push(`q.status = ANY($${params.length}::text[])`);
@@ -262,12 +344,72 @@ export async function listQueue(user: SessionUser, query: QueueQuery): Promise<Q
   }
   const order =
     query.tab === "upcoming" || query.tab === "team"
-      ? "ORDER BY q.sdi_id, position NULLS LAST, q.requested_at"
-      : query.tab === "fulfilled" || query.tab === "closed"
+      ? "ORDER BY slot_passed DESC, q.sdi_id, position NULLS LAST, q.requested_at"
+      : query.tab === "fulfilled" || query.tab === "closed" || query.tab === "nottaken" || query.tab === "history"
         ? "ORDER BY COALESCE(q.closed_at, q.updated_at) DESC LIMIT 200"
         : "ORDER BY COALESCE(q.outcome_at, q.started_at, q.requested_at)";
   const { rows } = await getDb().query<ItemRow>(`${ITEM_SQL} WHERE ${where.join(" AND ")} ${order}`, params);
-  return rows.map(toItem);
+  const items = rows.map(toItem);
+  if (!inactive) return items;
+  // Longest without action first.
+  return items.map((i) => ({ ...i, inactiveSince: inactive.get(i.id) ?? null })).sort((a, b) => (a.inactiveSince ?? "").localeCompare(b.inactiveSince ?? ""));
+}
+
+/** Inactive requests in this person's scope (Senior SDIs and admins). */
+export async function inactiveCount(user: SessionUser): Promise<number> {
+  if (!requestsAvailable() || !(isAdminRole(user.role) || user.role === "senior_instructor")) return 0;
+  const params: unknown[] = [INACTIVE_HOURS];
+  const { rows } = await getDb().query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM core.interaction_requests q JOIN core.interaction_inactive_requests($1) ia ON ia.request_id = q.id WHERE ${scopeSql(user, "q", params)}`,
+    params,
+  );
+  return rows[0]?.n ?? 0;
+}
+
+/**
+ * A Senior SDI's team at a glance: one row per SDI who reports to them (and themselves), with their
+ * open work, inactive requests and the last 7 days' outcomes. Admins see every POC.
+ */
+export async function teamOverview(user: SessionUser): Promise<TeamRow[]> {
+  if (!requestsAvailable() || !(isAdminRole(user.role) || user.role === "senior_instructor")) return [];
+  const admin = isAdminRole(user.role);
+  const { rows } = await getDb().query<{
+    id: string;
+    name: string;
+    waiting: number;
+    in_progress: number;
+    pending: number;
+    inactive: number;
+    completed: number;
+    not_taken: number;
+  }>(
+    `WITH team AS (
+       SELECT s.id, s.name FROM core.staff s
+       WHERE s.active AND s.left_on IS NULL AND s.deleted_at IS NULL
+         AND (${admin ? "EXISTS (SELECT 1 FROM core.staff_roles r WHERE r.staff_id = s.id AND r.module = 'platform' AND r.role IN ('instructor', 'senior_instructor'))" : "s.senior_id = $1::bigint OR s.id = $1::bigint"})
+     ), ia AS (SELECT request_id FROM core.interaction_inactive_requests($2))
+     SELECT t.id::text, t.name,
+            count(*) FILTER (WHERE q.status IN ('requested', 'ready', 'postponed'))::int AS waiting,
+            count(*) FILTER (WHERE q.status = 'in_progress')::int AS in_progress,
+            count(*) FILTER (WHERE q.status = 'pending_approval')::int AS pending,
+            count(*) FILTER (WHERE q.id IN (SELECT request_id FROM ia))::int AS inactive,
+            count(*) FILTER (WHERE q.status = 'completed' AND q.closed_at > now() - interval '7 days')::int AS completed,
+            count(*) FILTER (WHERE q.status IN ('not_taken', 'no_show') AND q.closed_at > now() - interval '7 days')::int AS not_taken
+     FROM team t LEFT JOIN core.interaction_requests q ON q.sdi_id = t.id
+     GROUP BY t.id, t.name ORDER BY t.name`,
+    admin ? [null, INACTIVE_HOURS] : [staffId(user), INACTIVE_HOURS],
+  );
+  return rows.map((r) => ({
+    sdiId: r.id,
+    sdiName: r.name,
+    self: r.id === user.id,
+    waiting: r.waiting,
+    inProgress: r.in_progress,
+    pendingApproval: r.pending,
+    inactive: r.inactive,
+    completed7d: r.completed,
+    notTaken7d: r.not_taken,
+  }));
 }
 
 /** How many requests wait for this person's approval (the tab badge). */
@@ -276,6 +418,17 @@ export async function pendingApprovalCount(user: SessionUser): Promise<number> {
   const params: unknown[] = [];
   const mine = isAdminRole(user.role) ? "TRUE" : (params.push(staffId(user)), `senior_id = $1::bigint`);
   const { rows } = await getDb().query<{ n: number }>(`SELECT count(*)::int AS n FROM core.interaction_requests WHERE status = 'pending_approval' AND ${mine}`, params);
+  return rows[0]?.n ?? 0;
+}
+
+/** Waiting requests in this person's scope whose slot ended without being started (Senior SDIs and admins). */
+export async function slotPassedCount(user: SessionUser): Promise<number> {
+  if (!requestsAvailable() || !(isAdminRole(user.role) || user.role === "senior_instructor")) return 0;
+  const params: unknown[] = [];
+  const { rows } = await getDb().query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM core.interaction_requests q WHERE ${scopeSql(user, "q", params)} AND ${SLOT_PASSED_SQL}`,
+    params,
+  );
   return rows[0]?.n ?? 0;
 }
 
@@ -299,6 +452,7 @@ export const ADMIN_PAGE = 25;
 
 export async function adminList(user: SessionUser, f: AdminFilter): Promise<{ rows: QueueItem[]; total: number; page: number; pageCount: number }> {
   if (!requestsAvailable() || !isAdminRole(user.role)) return { rows: [], total: 0, page: 1, pageCount: 1 };
+  await resumeDue();
   const params: unknown[] = [];
   const where: string[] = ["TRUE"];
   const add = (sql: (p: string) => string, value: unknown) => {
@@ -311,7 +465,8 @@ export async function adminList(user: SessionUser, f: AdminFilter): Promise<{ ro
   if (f.from && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(f.from)) add((p) => `q.requested_at >= (${p}::timestamp AT TIME ZONE 'Asia/Kolkata')`, f.from);
   if (f.to && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(f.to))
     add((p) => (f.to!.includes("T") ? `q.requested_at <= (${p}::timestamp AT TIME ZONE 'Asia/Kolkata')` : `q.requested_at < ((${p}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`), f.to);
-  if (f.status) add((p) => `q.status = ${p}`, f.status);
+  if (f.status === "slot_passed") where.push(SLOT_PASSED_SQL);
+  else if (f.status) add((p) => `q.status = ${p}`, f.status);
   if (f.outcome === "taken" || f.outcome === "not_taken") add((p) => `q.sdi_outcome = ${p}`, f.outcome);
   else if (f.outcome === "none") where.push("q.sdi_outcome IS NULL");
   if (f.approval === "pending" || f.approval === "approved" || f.approval === "rejected") add((p) => `q.approval_status = ${p}`, f.approval);
@@ -364,24 +519,31 @@ const isApprover = (user: SessionUser, r: { senior_id: string | null }) => isAdm
 const canWork = (user: SessionUser, r: { sdi_id: string; senior_id: string | null }) =>
   user.role !== "success_coach" && (r.sdi_id === user.id || isApprover(user, r));
 
-/** People a request can be handed to: a Senior SDI's team (and themselves); for admins every POC. */
+/**
+ * People a request can be handed to: any active POC (SDI or Senior SDI), also outside the team. For a
+ * Senior SDI their own team (and themselves) comes first; others are marked "other team".
+ */
 async function reassignTargets(db: Db, user: SessionUser, r: { sdi_id: string }): Promise<{ id: string; name: string }[]> {
-  const staff = await activeStaff(db);
-  const list = isAdminRole(user.role)
-    ? staff.filter((s) => s.role === "instructor" || s.role === "senior_instructor")
-    : staff.filter((s) => s.id === user.id || (s.role === "instructor" && s.seniorId === user.id));
-  return list.filter((s) => s.id !== r.sdi_id).map(({ id, name }) => ({ id, name }));
+  const staff = (await activeStaff(db)).filter((s) => (s.role === "instructor" || s.role === "senior_instructor") && s.id !== r.sdi_id);
+  if (isAdminRole(user.role)) return staff.map(({ id, name }) => ({ id, name }));
+  const mine = (s: { id: string; seniorId: string | null }) => s.id === user.id || s.seniorId === user.id;
+  return [
+    ...staff.filter(mine).map(({ id, name }) => ({ id, name })),
+    ...staff.filter((s) => !mine(s)).map(({ id, name }) => ({ id, name: `${name} (other team)` })),
+  ];
 }
 
 /** One request with its history and feedback (staff only; internal entries included). */
 export async function getRequest(user: SessionUser, id: string): Promise<RequestDetail | null> {
   if (!requestsAvailable() || !/^\d+$/.test(id)) return null;
+  await resumeDue();
   const params: unknown[] = [id];
   const { rows } = await getDb().query<ItemRow>(`${ITEM_SQL} WHERE q.id = $1::bigint AND ${scopeSql(user, "q", params)}`, params);
   if (!rows[0]) return null;
-  const item = toItem(rows[0]);
   const db = getDb();
-  const [{ rows: ev }, { rows: fb }] = await Promise.all([
+  const { rows: idle } = await db.query<{ anchor_at: Date }>("SELECT anchor_at FROM core.interaction_inactive_requests($1) WHERE request_id = $2::bigint", [INACTIVE_HOURS, id]);
+  const item = { ...toItem(rows[0]), inactiveSince: iso(idle[0]?.anchor_at ?? null) };
+  const [{ rows: ev }, { rows: fb }, { rows: asg }, { rows: hist }, { rows: ref }, { rows: rating }] = await Promise.all([
     db.query<{ id: string; created_at: Date; author_name: string; author_role: string; kind: RequestEvent["kind"]; message: string; internal: boolean }>(
       "SELECT id::text, created_at, author_name, author_role, kind, message, internal FROM core.interaction_request_events WHERE request_id = $1::bigint ORDER BY created_at, id",
       [id],
@@ -391,24 +553,57 @@ export async function getRequest(user: SessionUser, id: string): Promise<Request
        FROM core.interaction_feedback f JOIN core.staff st ON st.id = f.author_staff_id WHERE f.request_id = $1::bigint ORDER BY f.created_at`,
       [id],
     ),
+    db.query<{ sdi_id: string; sdi_name: string; senior_name: string | null; assigned_at: Date; ended_at: Date | null; by: string | null; reason: string }>(
+      `SELECT a.sdi_id::text, sdi.name AS sdi_name, sen.name AS senior_name, a.assigned_at, a.ended_at, a.assigned_by_name AS by, a.reason
+       FROM core.interaction_request_assignments a JOIN core.staff sdi ON sdi.id = a.sdi_id LEFT JOIN core.staff sen ON sen.id = a.senior_id
+       WHERE a.request_id = $1::bigint ORDER BY a.assigned_at, a.id`,
+      [id],
+    ),
+    db.query<{ from_status: RequestStatus | null; to_status: RequestStatus; changed_at: Date; by: string | null; reason: string }>(
+      `SELECT from_status, to_status, changed_at, actor_name AS by, reason FROM core.interaction_request_status_history
+       WHERE request_id = $1::bigint ORDER BY changed_at, id`,
+      [id],
+    ),
+    db.query<{ not_taken_kind: NotTakenKind; reason: string; requested_at: Date; decision: RefusalRecord["decision"]; decided_by: string | null; decided_at: Date | null; remark: string | null; handed_to: string | null }>(
+      `SELECT r.not_taken_kind, r.reason, r.requested_at, r.decision, d.name AS decided_by, r.decided_at, r.remark, h.name AS handed_to
+       FROM core.interaction_refusal_approvals r LEFT JOIN core.staff d ON d.id = r.decided_by LEFT JOIN core.staff h ON h.id = r.handed_to
+       WHERE r.request_id = $1::bigint ORDER BY r.requested_at, r.id`,
+      [id],
+    ),
+    db.query<{ rating: number; comment: string; created_at: Date }>("SELECT rating, comment, created_at FROM core.interaction_student_ratings WHERE request_id = $1::bigint", [id]),
   ]);
   const r = { sdi_id: item.sdiId, senior_id: item.seniorId };
   const work = canWork(user, r) && !user.viewedBy;
   const approver = isApprover(user, r) && !user.viewedBy;
   const allowed: Allowed = {
-    start: work && (item.status === "requested" || item.status === "ready"),
-    markTaken: work && ["requested", "ready", "in_progress"].includes(item.status),
-    markNotTaken: work && ["requested", "ready", "in_progress"].includes(item.status),
+    start: work && can("start", item.status),
+    markTaken: work && can("taken", item.status),
+    markNotTaken: work && can("refuse", item.status),
     decide: approver && item.status === "pending_approval",
     feedback: approver && (item.status === "completed" || (item.status === "pending_approval" && item.outcome === "taken")),
     note: user.role !== "success_coach" && !user.viewedBy,
-    reassignTo: approver && (item.status === "pending_approval" || item.status === "requested" || item.status === "ready") ? await reassignTargets(db, user, r) : [],
+    postpone: work && can("postpone", item.status),
+    remind: approver && (OPEN_STATUSES as RequestStatus[]).includes(item.status) && item.sdiId !== user.id,
+    reassignTo: approver && (item.status === "pending_approval" || can("reassign", item.status)) ? await reassignTargets(db, user, r) : [],
   };
   return {
     item,
     events: ev.map((e) => ({ id: e.id, at: iso(e.created_at)!, author: e.author_name, role: e.author_role, kind: e.kind, message: e.message, internal: e.internal })),
     feedback: fb.map((f): Feedback => ({ id: f.id, at: iso(f.created_at)!, author: f.author, tag: f.tag, studentMessage: f.student_message, internalNote: f.internal_note })),
     allowed,
+    assignments: asg.map((a): AssignmentRecord => ({ sdiId: a.sdi_id, sdiName: a.sdi_name, seniorName: a.senior_name, assignedAt: iso(a.assigned_at)!, endedAt: iso(a.ended_at), by: a.by, reason: a.reason })),
+    statusHistory: hist.map((h): StatusChange => ({ from: h.from_status, to: h.to_status, at: iso(h.changed_at)!, by: h.by, reason: h.reason })),
+    refusals: ref.map((x): RefusalRecord => ({
+      kind: x.not_taken_kind,
+      reason: x.reason,
+      requestedAt: iso(x.requested_at)!,
+      decision: x.decision,
+      decidedBy: x.decided_by,
+      decidedAt: iso(x.decided_at),
+      remark: x.remark,
+      handedTo: x.handed_to,
+    })),
+    studentRating: rating[0] ? { rating: rating[0].rating, comment: rating[0].comment, at: iso(rating[0].created_at)! } : null,
   };
 }
 
@@ -428,7 +623,7 @@ async function lock(db: Db, user: SessionUser, id: string): Promise<Locked> {
   return rows[0] ?? stop("NOT_FOUND", "That request doesn't exist (or isn't yours to see).");
 }
 
-async function event(db: Db, requestId: string, who: Actor, kind: RequestEvent["kind"], message: string, internal: boolean) {
+async function event(db: Db, requestId: string, who: Person, kind: RequestEvent["kind"], message: string, internal: boolean) {
   const staff = who.kind === "staff";
   await db.query(
     `INSERT INTO core.interaction_request_events (request_id, author_staff_id, author_niat_id, author_name, author_role, kind, message, internal)
@@ -445,6 +640,42 @@ async function event(db: Db, requestId: string, who: Actor, kind: RequestEvent["
     ],
   );
 }
+
+/**
+ * An in-app message (the existing Messages inbox and bell) from "Interaction requests" to staff. Never to
+ * the person acting, never to anyone inactive. It sits in a savepoint: if it fails, the action itself
+ * still goes through and the error is only logged.
+ */
+async function notify(db: Db, to: (string | null)[], actor: Actor, subject: string, body: string) {
+  const self = actor.kind === "staff" ? staffId(actor.user) : null;
+  const ids = [...new Set(to.filter((id): id is string => !!id && /^\d+$/.test(id) && id !== self))];
+  if (!ids.length) return;
+  await db.query("SAVEPOINT notify");
+  try {
+    await db.query(
+      `WITH r AS (
+         SELECT s.id FROM core.staff s WHERE s.id = ANY($1::bigint[]) AND s.active AND s.left_on IS NULL AND s.deleted_at IS NULL
+       ), m AS (
+         INSERT INTO core.messages (sender_staff_id, sender_name, subject, body, priority, require_ack, also_email, audience, audience_label)
+         SELECT NULL, 'Interaction requests', $2, $3, 'normal', false, false, $4::jsonb, 'Interaction requests (automatic)'
+         WHERE EXISTS (SELECT 1 FROM r) RETURNING id
+       )
+       INSERT INTO core.message_recipients (message_id, staff_id) SELECT m.id, r.id FROM m CROSS JOIN r`,
+      [ids, subject.slice(0, 200), body.slice(0, 4000), JSON.stringify({ mode: "people", ids, source: "interaction_requests" })],
+    );
+    await db.query("RELEASE SAVEPOINT notify");
+  } catch (err) {
+    await db.query("ROLLBACK TO SAVEPOINT notify");
+    console.error("interaction requests: notification not sent", err);
+  }
+}
+
+async function studentLabel(db: Db, niatId: string) {
+  const { rows } = await db.query<{ full_name: string }>("SELECT full_name FROM core.students WHERE niat_id = $1", [niatId]);
+  return `${rows[0]?.full_name ?? "A student"} (${niatId})`;
+}
+
+const OPEN_PAGE = "Open Interaction requests in NxtOne";
 
 /** Gives a slot's seat back (a full slot opens again). */
 async function releaseSeat(db: Db, slotId: string | null) {
@@ -470,7 +701,7 @@ export async function startRequest(user: SessionUser, id: string): Promise<Done>
   return tx({ kind: "staff", user }, async (db) => {
     const r = await lock(db, user, id);
     if (!canWork(user, r)) stop("FORBIDDEN", "Only the student's POC or their Senior SDI can start this.");
-    if (r.status !== "requested" && r.status !== "ready") stop("BAD_STATE", r.status === "in_progress" ? "Someone already started this request." : "This request can't be started any more.");
+    if (!can("start", r.status)) stop("BAD_STATE", r.status === "in_progress" ? "Someone already started this request." : "This request can't be started any more.");
     await db.query(
       "UPDATE core.interaction_requests SET status = 'in_progress', started_by = $2::bigint, started_at = now(), approval_status = NULL, approval_reason = NULL WHERE id = $1::bigint",
       [id, user.id],
@@ -481,8 +712,9 @@ export async function startRequest(user: SessionUser, id: string): Promise<Done>
 }
 
 /**
- * Records the outcome. From the POC it waits for the Senior SDI; from the approver (Senior SDI or an
- * admin) it is approved at once, since nobody approves their own work twice.
+ * Records the outcome. Taken (the interaction log is saved) completes the request at once. A refusal
+ * (Not taken) from the POC waits for the Senior SDI; from the approver (Senior SDI or an admin) it is
+ * approved at once, since nobody approves their own work.
  */
 async function recordOutcome(
   db: Db,
@@ -490,8 +722,10 @@ async function recordOutcome(
   r: Locked,
   outcome: { kind: "taken"; interactionId: string } | { kind: "not_taken"; reason: string; notTaken: NotTakenKind },
 ): Promise<string> {
-  const direct = isApprover(user, r);
-  const finalStatus: RequestStatus = outcome.kind === "taken" ? "completed" : outcome.notTaken === "no_show" ? "no_show" : "not_taken";
+  const taken = outcome.kind === "taken";
+  const direct = taken || isApprover(user, r);
+  const finalStatus: RequestStatus = taken ? "completed" : outcome.notTaken === "no_show" ? "no_show" : "not_taken";
+  await because(db, taken ? "Interaction logged" : outcome.reason);
   await db.query(
     `UPDATE core.interaction_requests
      SET sdi_outcome = $2, interaction_id = COALESCE($3, interaction_id), sdi_reason = $4, not_taken_kind = $5,
@@ -507,16 +741,27 @@ async function recordOutcome(
       outcome.kind === "not_taken" ? outcome.notTaken : null,
       user.id,
       direct ? finalStatus : "pending_approval",
-      direct ? "approved" : "pending",
-      direct ? `Recorded by ${user.name}` : null,
-      direct ? user.id : null,
-      direct ? new Date().toISOString() : null,
+      taken ? null : direct ? "approved" : "pending",
+      taken || !direct ? null : `Recorded by ${user.name}`,
+      taken || !direct ? null : user.id,
+      taken || !direct ? null : new Date().toISOString(),
     ],
   );
   const what = outcome.kind === "taken" ? "Taken (interaction logged)" : `Not taken: ${outcome.reason}`;
   await event(db, r.id, { kind: "staff", user }, "sdi_outcome", what, true);
+  // Only a refusal waits for approval now (Taken completes at once).
+  if (!direct && outcome.kind === "not_taken" && r.senior_id) {
+    const who = await studentLabel(db, r.niat_id);
+    await notify(
+      db,
+      [r.senior_id],
+      { kind: "staff", user },
+      `Waiting for your approval: ${who}`,
+      `${user.name} marked the interaction request of ${who} as Not taken.\nReason: ${outcome.reason}\n\n${OPEN_PAGE} → Pending approvals to approve or reject it.`,
+    );
+  }
   if (direct) await event(db, r.id, { kind: "staff", user }, "status", outcome.kind === "taken" ? "Completed" : finalStatus === "no_show" ? "Missed (no-show)" : "Not taken", false);
-  return direct ? "Recorded and approved." : "Recorded. It now waits for the Senior SDI's approval.";
+  return taken ? "Recorded. The request is completed." : direct ? "Recorded and approved." : "Recorded. It now waits for the Senior SDI's approval.";
 }
 
 export async function markNotTaken(user: SessionUser, id: string, notTaken: NotTakenKind, reason: string): Promise<Done> {
@@ -528,7 +773,7 @@ export async function markNotTaken(user: SessionUser, id: string, notTaken: NotT
   return tx({ kind: "staff", user }, async (db) => {
     const r = await lock(db, user, id);
     if (!canWork(user, r)) stop("FORBIDDEN", "Only the student's POC or their Senior SDI can record this.");
-    if (!["requested", "ready", "in_progress"].includes(r.status)) stop("BAD_STATE", "This request already has an outcome.");
+    if (!can("refuse", r.status)) stop("BAD_STATE", "This request already has an outcome.");
     return { ok: true as const, message: await recordOutcome(db, user, r, { kind: "not_taken", reason: text.slice(0, 1000), notTaken }) };
   });
 }
@@ -542,7 +787,7 @@ export async function markTaken(user: SessionUser, id: string, interactionId: st
     const r = await lock(db, user, id);
     if (r.niat_id !== niatId.toUpperCase()) stop("INVALID", "That interaction is for a different student.");
     if (!canWork(user, r)) stop("FORBIDDEN", "Only the student's POC or their Senior SDI can record this.");
-    if (!["requested", "ready", "in_progress"].includes(r.status)) stop("BAD_STATE", "This request already has an outcome.");
+    if (!can("taken", r.status)) stop("BAD_STATE", "This request already has an outcome.");
     return { ok: true as const, message: await recordOutcome(db, user, r, { kind: "taken", interactionId }) };
   });
 }
@@ -567,7 +812,28 @@ export async function decide(user: SessionUser, id: string, decision: "approve" 
     const r = await lock(db, user, id);
     if (!isApprover(user, r)) stop("FORBIDDEN", r.senior_id ? "Only this POC's Senior SDI (or an admin) can approve." : "This POC has no Senior SDI, so an admin approves.");
     if (r.status !== "pending_approval") stop("BAD_STATE", "This request isn't waiting for approval.");
-    const actor: Actor = { kind: "staff", user };
+    const actor: Person = { kind: "staff", user };
+    await because(db, text);
+    if (decision === "reject" && reassignTo) {
+      if (text.length < 3) stop("INVALID", "Say why you're rejecting it.");
+      if (r.sdi_outcome !== "not_taken") stop("INVALID", "Only a refusal can be handed to someone else.");
+      const target = (await reassignTargets(db, user, r)).find((t) => t.id === reassignTo) ?? stop("INVALID", "Pick an active SDI.");
+      const t = (await activeStaff(db)).find((s) => s.id === target.id)!;
+      const senior = t.role === "senior_instructor" ? t.id : (t.seniorId ?? null);
+      await db.query(
+        `UPDATE core.interaction_requests
+         SET sdi_id = $2::bigint, senior_id = $3::bigint, status = 'ready', ready_at = now(), slot_id = NULL,
+             approval_status = 'rejected', approval_reason = $4, approved_by = $5::bigint, approved_at = now(),
+             sdi_outcome = NULL, sdi_reason = NULL, not_taken_kind = NULL, started_by = NULL, started_at = NULL, outcome_by = NULL, outcome_at = NULL
+         WHERE id = $1::bigint`,
+        [id, t.id, senior, text, user.id],
+      );
+      await releaseSeat(db, r.slot_id);
+      await event(db, id, actor, "approval", `Rejected Not taken: ${text}`, true);
+      await event(db, id, actor, "reassignment", `Handed to ${t.name}`, false);
+      await notifyHandover(db, t.id, actor, r.niat_id);
+      return { ok: true as const, message: `Rejected and handed to ${t.name}. It's in their queue as Ready.` };
+    }
     if (decision === "reject") {
       if (text.length < 3) stop("INVALID", "Say why you're rejecting it.");
       const back = r.sdi_outcome === "taken" ? "in_progress" : "ready";
@@ -578,6 +844,14 @@ export async function decide(user: SessionUser, id: string, decision: "approve" 
         [id, back, text, user.id],
       );
       await event(db, id, actor, "approval", `Rejected ${r.sdi_outcome === "taken" ? "Taken" : "Not taken"}: ${text}`, true);
+      const who = await studentLabel(db, r.niat_id);
+      await notify(
+        db,
+        [r.sdi_id],
+        actor,
+        `Outcome rejected: ${who}`,
+        `${user.name} rejected your ${r.sdi_outcome === "taken" ? "Taken" : "Not taken"} outcome for ${who}.\nReason: ${text}\n\n${back === "ready" ? "It's back in your queue as Ready." : "It's back with you as In progress."} ${OPEN_PAGE} to resolve it.`,
+      );
       return { ok: true as const, message: back === "ready" ? "Rejected. It's back in the POC's queue." : "Rejected. It's back with the POC to resolve." };
     }
     if (r.sdi_outcome === "taken") {
@@ -608,6 +882,7 @@ export async function decide(user: SessionUser, id: string, decision: "approve" 
       await releaseSeat(db, r.slot_id);
       await event(db, id, actor, "approval", `Approved Not taken: ${text}`, true);
       await event(db, id, actor, "reassignment", `Handed to ${t.name}`, false);
+      await notifyHandover(db, t.id, actor, r.niat_id);
       return { ok: true as const, message: `Approved and handed to ${t.name}. It's in their queue as Ready.` };
     }
     const final: RequestStatus = r.not_taken_kind === "no_show" ? "no_show" : "not_taken";
@@ -621,6 +896,35 @@ export async function decide(user: SessionUser, id: string, decision: "approve" 
   });
 }
 
+async function notifyHandover(db: Db, to: string, actor: Person, niatId: string) {
+  if (actor.kind !== "staff") return;
+  const who = await studentLabel(db, niatId);
+  await notify(db, [to], actor, `Request handed to you: ${who}`, `${actor.user.name} handed the interaction request of ${who} to you. It's in your queue as Ready.\n\n${OPEN_PAGE} → Upcoming to pick it up.`);
+}
+
+/** A Senior SDI (or an admin) nudges the responsible SDI: an in-app message, and a line in the request's history. */
+export async function remindSdi(user: SessionUser, id: string): Promise<Done> {
+  const blocked = staffGuard(user);
+  if (blocked) return blocked;
+  return tx({ kind: "staff", user }, async (db) => {
+    const r = await lock(db, user, id);
+    if (!isApprover(user, r)) stop("FORBIDDEN", "Only the Senior SDI or an admin can send a reminder.");
+    if (!(OPEN_STATUSES as RequestStatus[]).includes(r.status)) stop("BAD_STATE", "This request is already closed.");
+    if (r.sdi_id === user.id) stop("INVALID", "This request is yours.");
+    const { rows } = await db.query<{ name: string }>("SELECT name FROM core.staff WHERE id = $1::bigint", [r.sdi_id]);
+    const who = await studentLabel(db, r.niat_id);
+    await notify(
+      db,
+      [r.sdi_id],
+      { kind: "staff", user },
+      `Reminder: ${who} is waiting`,
+      `${user.name} is reminding you about the interaction request of ${who}. Please pick it up, or record why it can't be taken.\n\n${OPEN_PAGE} to act on it.`,
+    );
+    await event(db, id, { kind: "staff", user }, "note", `Reminder sent to ${rows[0]?.name ?? "the SDI"}`, true);
+    return { ok: true as const, message: `Reminder sent to ${rows[0]?.name ?? "the SDI"}.` };
+  });
+}
+
 /** Hands a waiting request to someone else in the team (Senior SDI or admin), before anyone starts it. */
 export async function reassign(user: SessionUser, id: string, to: string): Promise<Done> {
   const blocked = staffGuard(user);
@@ -628,7 +932,8 @@ export async function reassign(user: SessionUser, id: string, to: string): Promi
   return tx({ kind: "staff", user }, async (db) => {
     const r = await lock(db, user, id);
     if (!isApprover(user, r)) stop("FORBIDDEN", "Only the Senior SDI or an admin can hand a request over.");
-    if (r.status !== "requested" && r.status !== "ready") stop("BAD_STATE", "Only waiting requests can be handed over.");
+    if (!can("reassign", r.status)) stop("BAD_STATE", "Only waiting requests can be handed over.");
+    await because(db, `Handed over by ${user.name}`);
     const targets = await reassignTargets(db, user, r);
     const target = targets.find((t) => t.id === to) ?? stop("INVALID", "Pick someone from your team.");
     const t = (await activeStaff(db)).find((s) => s.id === target.id)!;
@@ -636,7 +941,72 @@ export async function reassign(user: SessionUser, id: string, to: string): Promi
     await db.query("UPDATE core.interaction_requests SET sdi_id = $2::bigint, senior_id = $3::bigint, slot_id = NULL WHERE id = $1::bigint", [id, t.id, senior]);
     await releaseSeat(db, r.slot_id);
     await event(db, id, { kind: "staff", user }, "reassignment", `Handed to ${t.name}`, false);
+    await notifyHandover(db, t.id, { kind: "staff", user }, r.niat_id);
     return { ok: true as const, message: `Handed to ${t.name}.` };
+  });
+}
+
+/** Checks a postponed time: in the future, at most MAX_POSTPONE_DAYS ahead. */
+function postponeTime(untilIso: string, reason: string): { until: Date; reason: string } {
+  const until = new Date(untilIso);
+  const text = reason.trim();
+  if (Number.isNaN(until.getTime())) stop("INVALID", "Pick the new date and time.");
+  if (until.getTime() <= Date.now()) stop("INVALID", "Pick a time in the future.");
+  if (until.getTime() > Date.now() + MAX_POSTPONE_DAYS * 86400_000) stop("INVALID", `Postpone by at most ${MAX_POSTPONE_DAYS} days.`);
+  if (text.length < 3) stop("INVALID", "Say why it's being postponed.");
+  if (text.length > 500) stop("INVALID", "Keep the reason under 500 characters.");
+  return { until, reason: text };
+}
+
+/** Writes POSTPONED: the new time and reason; a booked slot's seat is given back (the time has changed). */
+async function writePostpone(db: Db, r: { id: string; slot_id: string | null }, until: Date, reason: string) {
+  await because(db, reason);
+  await db.query(
+    "UPDATE core.interaction_requests SET status = 'postponed', postponed_until = $2::timestamptz, postpone_reason = $3, slot_id = NULL, ready_at = NULL WHERE id = $1::bigint",
+    [r.id, until.toISOString(), reason],
+  );
+  if (r.slot_id) {
+    await db.query("SELECT 1 FROM core.interaction_slots WHERE id = $1::bigint FOR UPDATE", [r.slot_id]);
+    await releaseSeat(db, r.slot_id);
+  }
+}
+
+/** The POC (or their Senior SDI / an admin) moves a request to a later time. No approval. */
+export async function postponeRequest(user: SessionUser, id: string, untilIso: string, reason: string): Promise<Done> {
+  const blocked = staffGuard(user);
+  if (blocked) return blocked;
+  return tx({ kind: "staff", user }, async (db) => {
+    const when = postponeTime(untilIso, reason);
+    const r = await lock(db, user, id);
+    if (!canWork(user, r)) stop("FORBIDDEN", "Only the student's POC or their Senior SDI can postpone this.");
+    if (!can("postpone", r.status)) stop("BAD_STATE", "This request can't be postponed now.");
+    await writePostpone(db, r, when.until, when.reason);
+    await event(db, id, { kind: "staff", user }, "status", `Postponed: ${when.reason}`, false);
+    return { ok: true as const, message: "Postponed. It comes back to the queue at the new time." };
+  });
+}
+
+/** A Senior SDI (for their team's students) or an admin lets a student raise a request inside the cooldown, once. */
+export async function grantCooldownException(user: SessionUser, niatId: string, reason: string, validDays = COOLDOWN_DAYS): Promise<Done> {
+  const blocked = staffGuard(user);
+  if (blocked) return blocked;
+  const text = reason.trim();
+  if (text.length < 3 || text.length > 1000) return fail("INVALID", "Say why (3 to 1,000 characters).");
+  if (!Number.isInteger(validDays) || validDays < 1 || validDays > 30) return fail("INVALID", "An exception lasts 1 to 30 days.");
+  if (!isAdminRole(user.role) && user.role !== "senior_instructor") return fail("FORBIDDEN", "Only a Senior SDI or an admin can grant an exception.");
+  const niat = niatId.trim().toUpperCase();
+  return tx({ kind: "staff", user }, async (db) => {
+    const basics = await studentBasics(db, niat);
+    const { rows: exists } = await db.query("SELECT 1 FROM core.students WHERE niat_id = $1", [niat]);
+    if (!exists.length) stop("NOT_FOUND", "No student with that NIAT ID.");
+    // A Senior SDI only for their own team's students (or their own).
+    if (!isAdminRole(user.role) && !(basics.poc && (basics.poc.id === user.id || basics.poc.senior_id === user.id)))
+      stop("NOT_FOUND", "No student with that NIAT ID in your team.");
+    await db.query(
+      "INSERT INTO core.interaction_cooldown_exceptions (niat_id, granted_by, reason, valid_until) VALUES ($1, $2::bigint, $3, now() + make_interval(days => $4))",
+      [niat, user.id, text, validDays],
+    );
+    return { ok: true as const, message: `Exception granted for ${validDays} day${validDays === 1 ? "" : "s"}. The student can raise one request now.` };
   });
 }
 
@@ -724,11 +1094,17 @@ export async function slotHosts(user: SessionUser): Promise<{ id: string; name: 
   return [];
 }
 
+/** Every new slot lasts one hour. */
+export const SLOT_MINUTES = 60;
+
 export async function createSlot(user: SessionUser, input: { hostId: string; date: string; start: string; end: string; capacity: number }): Promise<Done> {
   const blocked = staffGuard(user);
   if (blocked) return blocked;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || !/^\d{2}:\d{2}$/.test(input.start) || !/^\d{2}:\d{2}$/.test(input.end)) return fail("INVALID", "Pick a date, a start and an end time.");
   if (input.end <= input.start) return fail("INVALID", "The end time must be after the start.");
+  // Slots are one hour (SLOT_MINUTES); existing slots of other lengths are left as they are.
+  const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  if (minutes(input.end) - minutes(input.start) !== SLOT_MINUTES) return fail("INVALID", "A slot is one hour: pick a start time before 23:00.");
   if (!Number.isInteger(input.capacity) || input.capacity < 1 || input.capacity > 50) return fail("INVALID", "Seats must be between 1 and 50.");
   const hosts = await slotHosts(user);
   if (!hosts.some((h) => h.id === input.hostId)) return fail("FORBIDDEN", "You can open slots for yourself (Senior SDIs: also their team).");
@@ -788,7 +1164,7 @@ async function studentBasics(db: Db, niatId: string) {
   };
 }
 
-function toStudentRequest(r: ItemRow, feedback: Map<string, StudentRequest["feedback"]>): StudentRequest {
+function toStudentRequest(r: ItemRow, feedback: Map<string, StudentRequest["feedback"]>, ratings: Map<string, StudentRating>): StudentRequest {
   // Only what the student may see: never reasons, approval remarks or internal notes.
   return {
     id: r.id,
@@ -801,15 +1177,45 @@ function toStudentRequest(r: ItemRow, feedback: Map<string, StudentRequest["feed
     readyAt: iso(r.ready_at),
     closedAt: iso(r.closed_at),
     position: r.position,
+    slotPassed: r.slot_passed,
+    postponedUntil: iso(r.postponed_until),
+    myRating: ratings.get(r.id) ?? null,
     feedback: feedback.get(r.id) ?? [],
   };
+}
+
+/**
+ * COOLDOWN_DAYS after the last completed interaction: the time the next request may be raised, or null
+ * when it may be raised now (no recent completion, or an unused exception). With lockException, the
+ * exception that lets it through is locked and returned so the caller can use it up.
+ */
+async function cooldown(db: Db, niatId: string, lockException = false): Promise<{ until: Date | null; exceptionId: string | null }> {
+  const { rows } = await db.query<{ until: Date | null }>(
+    `SELECT max(closed_at) + make_interval(days => $2) AS until FROM core.interaction_requests WHERE niat_id = $1 AND status = 'completed'`,
+    [niatId, COOLDOWN_DAYS],
+  );
+  const until = rows[0]?.until ? new Date(rows[0].until) : null;
+  if (!until || until.getTime() <= Date.now()) return { until: null, exceptionId: null };
+  const { rows: ex } = await db.query<{ id: string }>(
+    `SELECT id::text FROM core.interaction_cooldown_exceptions WHERE niat_id = $1 AND used_at IS NULL AND valid_until > now()
+     ORDER BY granted_at LIMIT 1${lockException ? " FOR UPDATE" : ""}`,
+    [niatId],
+  );
+  return ex[0] ? { until: null, exceptionId: ex[0].id } : { until, exceptionId: null };
 }
 
 /** Everything the student's page shows, from their own session only. */
 export async function studentView(student: StudentUser): Promise<StudentView | null> {
   if (!requestsAvailable()) return null;
+  await resumeDue();
   const db = getDb();
   const basics = await studentBasics(db, student.niatId);
+  const wait = await cooldown(db, student.niatId);
+  const { rows: rated } = await db.query<{ request_id: string; rating: number; comment: string; created_at: Date }>(
+    "SELECT request_id::text, rating, comment, created_at FROM core.interaction_student_ratings WHERE niat_id = $1",
+    [student.niatId],
+  );
+  const ratings = new Map(rated.map((x) => [x.request_id, { rating: x.rating, comment: x.comment, at: iso(x.created_at)! }]));
   const [{ rows }, { rows: fb }, { rows: topics }, slots] = await Promise.all([
     db.query<ItemRow>(`${ITEM_SQL} WHERE q.niat_id = $1 ORDER BY q.requested_at DESC LIMIT 50`, [student.niatId]),
     db.query<{ request_id: string; created_at: Date; author: string; tag: PerformanceTag; student_message: string }>(
@@ -834,17 +1240,18 @@ export async function studentView(student: StudentUser): Promise<StudentView | n
   ]);
   const feedback = new Map<string, StudentRequest["feedback"]>();
   for (const f of fb) feedback.set(f.request_id, [...(feedback.get(f.request_id) ?? []), { at: iso(f.created_at)!, author: f.author, tag: f.tag, message: f.student_message }]);
-  const all = rows.map((r) => toStudentRequest(r, feedback));
+  const all = rows.map((r) => toStudentRequest(r, feedback, ratings));
   return {
     name: student.name,
     cleared: basics.cleared,
     poc: basics.poc ? { id: basics.poc.id, name: basics.poc.name } : null,
     level: basics.level,
-    open: all.find((r) => ["requested", "ready", "in_progress", "pending_approval"].includes(r.status)) ?? null,
+    open: all.find((r) => OPEN_STATUSES.includes(r.status)) ?? null,
     history: all,
     topics: topics.map((t): TopicChoice => ({ id: t.id, topic: t.topic, subtopic: t.subtopic })),
     slots,
     readOnly: !!student.viewedBy,
+    cooldownUntil: iso(wait.until),
   };
 }
 
@@ -867,6 +1274,12 @@ export async function raiseRequest(student: StudentUser, input: { subtopicIds: s
     if (!basics.cleared.feePaid || !basics.cleared.approved)
       stop("CLEARANCE_REQUIRED", "You can raise requests once your fee is marked paid and an admin has approved you for interactions.");
     const poc = basics.poc ?? stop("NO_POC", "You don't have a POC yet, so there's no one to send a request to. Ask your admin.");
+    const wait = await cooldown(db, student.niatId, true);
+    if (wait.until)
+      stop(
+        "COOLDOWN",
+        `You had an interaction recently. You can raise the next request from ${wait.until.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.`,
+      );
     const { rows: picked } = await db.query<{ id: string; level: number; topic: string; subtopic: string }>(
       `SELECT su.id, t.level, t.name AS topic, su.name AS subtopic FROM core.curriculum_subtopics su JOIN core.curriculum_topics t ON t.id = su.topic_id
        WHERE su.id = ANY($1::text[]) AND t.level = $2 AND NOT su.archived AND NOT t.archived`,
@@ -874,9 +1287,11 @@ export async function raiseRequest(student: StudentUser, input: { subtopicIds: s
     );
     if (picked.length !== ids.length) stop("BAD_TOPICS", "Some topics aren't available for your level any more. Pick again.");
     let slotId: string | null = null;
+    let slotLabel = "";
     if (input.slotId) {
-      const { rows } = await db.query<{ id: string; host: string; status: string; capacity: number; booked_count: number; future: boolean }>(
-        `SELECT id::text, host_staff_id::text AS host, status, capacity, booked_count, (slot_date + start_time) > ${IST_NOW} AS future
+      const { rows } = await db.query<{ id: string; host: string; status: string; capacity: number; booked_count: number; future: boolean; label: string }>(
+        `SELECT id::text, host_staff_id::text AS host, status, capacity, booked_count, (slot_date + start_time) > ${IST_NOW} AS future,
+                to_char(slot_date, 'Dy DD Mon') || ', ' || to_char(start_time, 'HH24:MI') || '–' || to_char(end_time, 'HH24:MI') AS label
          FROM core.interaction_slots WHERE id = $1::bigint FOR UPDATE`,
         [input.slotId],
       );
@@ -884,13 +1299,18 @@ export async function raiseRequest(student: StudentUser, input: { subtopicIds: s
       if (!slot || slot.host !== poc.id || slot.status === "cancelled" || slot.status === "closed" || !slot.future) stop("BAD_SLOT", "That slot isn't available. Pick another or join the open queue.");
       if (slot!.status === "full" || slot!.booked_count >= slot!.capacity) stop("SLOT_FULL", "That slot just filled up. Pick another or join the open queue.");
       slotId = slot!.id;
+      slotLabel = slot!.label;
     }
+    await because(db, wait.exceptionId ? "Raised by the student (cooldown exception)" : "Raised by the student");
     const { rows: made } = await db.query<{ id: string }>(
       `INSERT INTO core.interaction_requests (niat_id, slot_id, sdi_id, senior_id, level, student_note)
        VALUES ($1, $2::bigint, $3::bigint, $4::bigint, $5, $6) RETURNING id::text`,
       [student.niatId, slotId, poc.id, poc.senior_id, basics.level, note],
     );
     const id = made[0].id;
+    if (wait.exceptionId) {
+      await db.query("UPDATE core.interaction_cooldown_exceptions SET used_by_request_id = $2::bigint, used_at = now() WHERE id = $1::bigint", [wait.exceptionId, id]);
+    }
     // Topics in the order the student picked them.
     const ordered = ids.map((sid) => picked.find((p) => p.id === sid)!);
     await db.query(
@@ -905,6 +1325,14 @@ export async function raiseRequest(student: StudentUser, input: { subtopicIds: s
       );
     }
     await event(db, id, { kind: "student", student }, "status", "Raised the request", false);
+    const who = await studentLabel(db, student.niatId);
+    await notify(
+      db,
+      [poc.id],
+      { kind: "student", student },
+      `New interaction request: ${who}`,
+      `${who} raised an interaction request ${slotId ? `for your slot on ${slotLabel} (IST)` : "in your open queue"}.\nTopics: ${ordered.map((t) => t.subtopic).join(", ")}${note ? `\nNote: ${note}` : ""}\n\n${OPEN_PAGE} → Upcoming to pick it up.`,
+    );
     return { ok: true as const, message: `Request raised. ${poc.name} will pick it up${slotId ? " in your slot" : " from the open queue"}.`, id };
   });
 }
@@ -923,7 +1351,8 @@ export async function markReady(student: StudentUser, id: string): Promise<Done>
   if (blocked) return blocked;
   return tx({ kind: "student", student }, async (db) => {
     const r = await lockOwn(db, student, id);
-    if (r.status !== "requested") stop("BAD_STATE", r.status === "ready" ? "You're already marked ready." : "This request has moved on.");
+    if (!can("ready", r.status)) stop("BAD_STATE", r.status === "ready" ? "You're already marked ready." : "This request has moved on.");
+    await because(db, "The student checked in");
     await db.query("UPDATE core.interaction_requests SET status = 'ready', ready_at = now() WHERE id = $1::bigint", [id]);
     await event(db, id, { kind: "student", student }, "status", "Marked ready", false);
     return { ok: true as const, message: "You're marked ready. Your POC sees you in their queue." };
@@ -935,7 +1364,8 @@ export async function cancelRequest(student: StudentUser, id: string): Promise<D
   if (blocked) return blocked;
   return tx({ kind: "student", student }, async (db) => {
     const r = await lockOwn(db, student, id);
-    if (r.status !== "requested" && r.status !== "ready") stop("BAD_STATE", "Your POC has already started this request, so it can't be cancelled.");
+    if (!can("cancel", r.status)) stop("BAD_STATE", "Your POC has already started this request, so it can't be cancelled.");
+    await because(db, "Cancelled by the student");
     await db.query("UPDATE core.interaction_requests SET status = 'cancelled', closed_at = now() WHERE id = $1::bigint", [id]);
     if (r.slot_id) {
       await db.query("SELECT 1 FROM core.interaction_slots WHERE id = $1::bigint FOR UPDATE", [r.slot_id]);
@@ -943,5 +1373,38 @@ export async function cancelRequest(student: StudentUser, id: string): Promise<D
     }
     await event(db, id, { kind: "student", student }, "status", "Cancelled the request", false);
     return { ok: true as const, message: "Request cancelled." };
+  });
+}
+
+/** The student moves their request to a later time, before their POC starts it. */
+export async function postponeOwnRequest(student: StudentUser, id: string, untilIso: string, reason: string): Promise<Done> {
+  const blocked = studentGuard(student);
+  if (blocked) return blocked;
+  return tx({ kind: "student", student }, async (db) => {
+    const when = postponeTime(untilIso, reason);
+    const r = await lockOwn(db, student, id);
+    if (!can("postponeByStudent", r.status)) stop("BAD_STATE", "Your POC has already started this request, so it can't be postponed.");
+    await writePostpone(db, r, when.until, when.reason);
+    await event(db, id, { kind: "student", student }, "status", `Postponed: ${when.reason}`, false);
+    return { ok: true as const, message: "Postponed. Your request comes back to your POC's queue at the new time." };
+  });
+}
+
+/** The student rates a completed interaction once: 1 to 5, with an optional comment. */
+export async function rateInteraction(student: StudentUser, id: string, rating: number, comment: string): Promise<Done> {
+  const blocked = studentGuard(student);
+  if (blocked) return blocked;
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return fail("INVALID", "Pick 1 to 5 stars.");
+  const text = comment.trim();
+  if (text.length > 1000) return fail("INVALID", "Keep the comment under 1,000 characters.");
+  return tx({ kind: "student", student }, async (db) => {
+    const r = await lockOwn(db, student, id);
+    if (r.status !== "completed") stop("BAD_STATE", "You can rate an interaction once it's completed.");
+    const { rows } = await db.query(
+      "INSERT INTO core.interaction_student_ratings (request_id, niat_id, rating, comment) VALUES ($1::bigint, $2, $3, $4) ON CONFLICT (request_id) DO NOTHING RETURNING request_id",
+      [id, student.niatId, rating, text],
+    );
+    if (!rows.length) stop("BAD_STATE", "You've already rated this interaction.");
+    return { ok: true as const, message: "Thanks for rating your interaction." };
   });
 }

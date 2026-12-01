@@ -314,7 +314,7 @@ export async function sentMessages(user: SessionUser): Promise<SentItem[] | null
      FROM core.messages m
      LEFT JOIN core.message_recipients r ON r.message_id = m.id
      LEFT JOIN core.staff st ON st.id = r.staff_id
-     WHERE $1::bigint IS NULL OR m.sender_staff_id = $1
+     WHERE ($1::bigint IS NULL OR m.sender_staff_id = $1) AND m.audience->>'source' IS NULL
      GROUP BY m.id ORDER BY m.created_at DESC LIMIT 100`,
     [own ? user.id : null],
   );

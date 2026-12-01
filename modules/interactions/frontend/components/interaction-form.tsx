@@ -360,7 +360,7 @@ export function InteractionForm({
   defaultTakenBy,
   request,
 }: {
-  /** Logging for an interaction request: saving also marks that request Taken (it then goes for approval). */
+  /** Logging for an interaction request: saving also marks that request Taken (it is then completed). */
   request?: { id: string; topic: string | null; subtopics: string[]; label: string };
   /** Interaction-sheet blocks (Question Bank): each step shows its rules above its questions. */
   blocks?: Block[];
@@ -567,7 +567,7 @@ export function InteractionForm({
       if (request) {
         if (result.request?.ok) toast.success(`Interaction request: ${result.request.message}`);
         else if (result.request) toast.error(`The log is saved, but the interaction request wasn't updated: ${result.request.message}`);
-        router.push("/interaction-requests?tab=ongoing");
+        router.push("/interaction-requests?tab=completed");
         return;
       }
       router.refresh();
@@ -644,7 +644,7 @@ export function InteractionForm({
         <>
           {request ? (
             <p className="rounded-lg border border-primary/40 bg-primary/5 px-3 py-2 text-[13px]">
-              <b>Logging an interaction request</b> · {request.label}. Saving marks the request <b>Taken</b>; it then goes to the Senior SDI for approval.
+              <b>Logging an interaction request</b> · {request.label}. Saving marks the request <b>Taken</b> and completes it (no approval needed).
             </p>
           ) : null}
           {draftNotice ? (
