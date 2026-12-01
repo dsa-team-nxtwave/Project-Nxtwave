@@ -387,6 +387,16 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
               {item.approvalReason ? <span className="block font-normal text-sidebar-foreground">“{item.approvalReason}”</span> : null}
             </Row>
           ) : null}
+          {detail.studentRating ? (
+            <Row label="Student's rating">
+              <span aria-hidden="true">
+                {"★".repeat(detail.studentRating.rating)}
+                <span className="text-muted-foreground">{"★".repeat(5 - detail.studentRating.rating)}</span>
+              </span>{" "}
+              {detail.studentRating.rating}/5
+              {detail.studentRating.comment ? <span className="block font-normal text-sidebar-foreground">“{detail.studentRating.comment}”</span> : null}
+            </Row>
+          ) : null}
           {item.interactionId ? (
             <Row label="Interaction log">
               <Link href={`/students/${item.niatId}#interactions`} className="font-semibold text-primary hover:text-accent-strong" onClick={onClose}>

@@ -9,7 +9,7 @@ Date : 30 Nov 2026
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, CheckCircle2, Clock, Inbox, Lock, MessageSquareQuote } from "lucide-react";
+import { CalendarClock, CheckCircle2, Clock, Inbox, Lock, MessageSquareQuote, Star } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { StatusPill } from "@/common/components/chips";
@@ -19,8 +19,8 @@ import { Button } from "@/common/ui/button";
 import { Skeleton } from "@/common/ui/skeleton";
 import { Textarea } from "@/common/ui/textarea";
 import { cn } from "@/common/lib/utils";
-import { cancelRequestAction, markReadyAction, raiseRequestAction } from "../actions";
-import { COOLDOWN_DAYS } from "../lib/lifecycle";
+import { cancelRequestAction, markReadyAction, postponeOwnAction, raiseRequestAction, rateAction } from "../actions";
+import { COOLDOWN_DAYS, MAX_POSTPONE_DAYS } from "../lib/lifecycle";
 import { MAX_TOPICS, STUDENT_STATUS, TAG_LABEL, TAGS, type Done, type StudentRequest, type StudentView } from "../lib/types";
 import { at, slotLabel } from "./format";
 
@@ -62,11 +62,14 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
   const v = q.data;
   const [pending, startTransition] = useTransition();
   const { ask, dialog } = useConfirm();
-  const run = (work: () => Promise<Done>) =>
+  /** Runs an action; `done` runs only when it worked (e.g. to close the form). */
+  const run = (work: () => Promise<Done>, done?: () => void) =>
     startTransition(async () => {
       const r = await work();
-      if (r.ok) toast.success(r.message);
-      else toast.error(r.error);
+      if (r.ok) {
+        toast.success(r.message);
+        done?.();
+      } else toast.error(r.error);
       await qc.invalidateQueries({ queryKey: ["requests", "me"] });
     });
 
@@ -88,6 +91,7 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
           pending={pending}
           readOnly={v.readOnly}
           onReady={() => run(() => markReadyAction(v.open!.id))}
+          onPostpone={(until, reason, done) => run(() => postponeOwnAction(v.open!.id, until, reason), done)}
           onCancel={() =>
             ask({
               title: "Cancel this request?",
@@ -155,6 +159,16 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
                     {r.feedback.length} feedback message{r.feedback.length === 1 ? "" : "s"} below
                   </span>
                 ) : null}
+                {r.status === "completed" ? (
+                  r.myRating ? (
+                    <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      Your rating <Stars value={r.myRating.rating} />
+                      {r.myRating.comment ? <span>“{r.myRating.comment}”</span> : null}
+                    </span>
+                  ) : v.readOnly ? null : (
+                    <RateBox pending={pending} onRate={(rating, comment, done) => run(() => rateAction(r.id, rating, comment), done)} />
+                  )
+                ) : null}
               </li>
             ))}
           </ul>
@@ -195,7 +209,130 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
   );
 }
 
-function OpenRequest({ r, pending, readOnly, onReady, onCancel }: { r: StudentRequest; pending: boolean; readOnly: boolean; onReady: () => void; onCancel: () => void }) {
+/** Read-only stars, e.g. the student's own rating. */
+function Stars({ value }: { value: number }) {
+  return (
+    <span className="inline-flex items-center gap-0.5" aria-label={`${value} out of 5`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star key={n} aria-hidden="true" className={cn("size-3.5", n <= value ? "fill-warning text-warning" : "text-muted-foreground/50")} />
+      ))}
+    </span>
+  );
+}
+
+/** Rate a completed interaction once: 1 to 5 stars and an optional comment. */
+function RateBox({ pending, onRate }: { pending: boolean; onRate: (rating: number, comment: string, done: () => void) => void }) {
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState("");
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <div>
+        <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+          <Star /> Rate this interaction
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-primary/40 bg-primary/5 p-3">
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1 text-[13px] font-semibold">How useful was this interaction?</legend>
+        <div className="flex gap-1">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button
+              key={n}
+              type="button"
+              aria-pressed={rating === n}
+              aria-label={`${n} star${n === 1 ? "" : "s"}`}
+              onClick={() => setRating(n)}
+              className="rounded-md p-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <Star aria-hidden="true" className={cn("size-6", n <= rating ? "fill-warning text-warning" : "text-muted-foreground")} />
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <label className="flex flex-col gap-1 text-[13px] font-semibold">
+        <span>
+          Comment <span className="font-normal text-muted-foreground">(optional; your POC and their Senior SDI see it)</span>
+        </span>
+        <Textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={1000} rows={2} className="font-normal" />
+      </label>
+      <p className="text-xs text-muted-foreground">You can rate each interaction once.</p>
+      <div className="flex gap-2">
+        <Button disabled={pending || rating === 0} onClick={() => onRate(rating, comment, () => setOpen(false))}>
+          {pending ? "Sending…" : "Send rating"}
+        </Button>
+        <Button variant="outline" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** "YYYY-MM-DDTHH:MM" for a datetime-local input, in IST, `plusMinutes` from now. */
+function istLocal(plusMinutes: number) {
+  return new Date(Date.now() + plusMinutes * 60_000 + 5.5 * 3_600_000).toISOString().slice(0, 16);
+}
+
+/** Move the open request to a later time (before the POC starts it): IST date and time, and why. */
+function PostponeForm({ pending, hasSlot, onSubmit, onCancel }: { pending: boolean; hasSlot: boolean; onSubmit: (untilIso: string, reason: string) => void; onCancel: () => void }) {
+  // Limits fixed when the form opens: from 30 minutes ahead to 30 days ahead (the server checks too).
+  const [limits] = useState(() => ({ min: istLocal(30), max: istLocal(MAX_POSTPONE_DAYS * 24 * 60) }));
+  const [when, setWhen] = useState("");
+  const [reason, setReason] = useState("");
+  const ok = when && reason.trim().length >= 3;
+  return (
+    <div className="flex flex-col gap-2.5 rounded-lg border border-primary/40 bg-primary/5 p-3">
+      <h3 className="text-sm font-semibold">Postpone this request</h3>
+      <label className="flex flex-col gap-1 text-[13px] font-semibold">
+        New date and time (IST)
+        <input
+          type="datetime-local"
+          value={when}
+          min={limits.min}
+          max={limits.max}
+          onChange={(e) => setWhen(e.target.value)}
+          className="h-10 w-fit rounded-lg border border-input bg-card px-3 text-sm font-normal focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-[13px] font-semibold">
+        Why
+        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} rows={2} placeholder="e.g. I have an exam that day" className="font-normal" />
+      </label>
+      <p className="text-xs text-muted-foreground">
+        It goes back to your POC&apos;s queue at the new time.{hasSlot ? " Your seat in the slot is given back." : ""} Up to {MAX_POSTPONE_DAYS} days ahead.
+      </p>
+      <div className="flex gap-2">
+        <Button disabled={pending || !ok} onClick={() => onSubmit(new Date(`${when}:00+05:30`).toISOString(), reason)}>
+          {pending ? "Saving…" : "Postpone"}
+        </Button>
+        <Button variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function OpenRequest({
+  r,
+  pending,
+  readOnly,
+  onReady,
+  onCancel,
+  onPostpone,
+}: {
+  r: StudentRequest;
+  pending: boolean;
+  readOnly: boolean;
+  onReady: () => void;
+  onCancel: () => void;
+  onPostpone: (untilIso: string, reason: string, done: () => void) => void;
+}) {
+  const [postponing, setPostponing] = useState(false);
   const postponed = r.status === "postponed";
   const waiting = r.status === "requested" || r.status === "ready";
   return (
@@ -247,10 +384,18 @@ function OpenRequest({ r, pending, readOnly, onReady, onCancel }: { r: StudentRe
               I&apos;m ready
             </Button>
           ) : null}
+          {waiting ? (
+            <Button variant="outline" disabled={pending} aria-expanded={postponing} onClick={() => setPostponing((p) => !p)}>
+              <CalendarClock /> Postpone
+            </Button>
+          ) : null}
           <Button variant="outline" disabled={pending} onClick={onCancel}>
             Cancel request
           </Button>
         </div>
+      ) : null}
+      {postponing && waiting && !readOnly ? (
+        <PostponeForm pending={pending} hasSlot={!!r.slot} onSubmit={(until, reason) => onPostpone(until, reason, () => setPostponing(false))} onCancel={() => setPostponing(false)} />
       ) : null}
     </section>
   );

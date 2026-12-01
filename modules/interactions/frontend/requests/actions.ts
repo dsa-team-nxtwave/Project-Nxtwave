@@ -154,3 +154,21 @@ export async function cancelRequestAction(requestId: string): Promise<Done> {
   if (!id.safeParse(requestId).success) return bad();
   return after(data.cancelRequest(me, requestId));
 }
+
+/** The student moves their own waiting request to a later time (ISO), with a reason. */
+export async function postponeOwnAction(requestId: string, untilIso: string, reason: string): Promise<Done> {
+  const me = await student();
+  if (!me) return { ok: false, code: "FORBIDDEN", error: "Sign in again." };
+  const parsed = z.object({ id, until: z.string().min(10).max(40), reason: z.string().max(500) }).safeParse({ id: requestId, until: untilIso, reason });
+  if (!parsed.success) return bad("Pick the new date and time, and say why.");
+  return after(data.postponeOwnRequest(me, parsed.data.id, parsed.data.until, parsed.data.reason));
+}
+
+/** The student rates their own completed interaction, once (1 to 5, optional comment). */
+export async function rateAction(requestId: string, rating: number, comment: string): Promise<Done> {
+  const me = await student();
+  if (!me) return { ok: false, code: "FORBIDDEN", error: "Sign in again." };
+  const parsed = z.object({ id, rating: z.number().int().min(1).max(5), comment: z.string().max(1000) }).safeParse({ id: requestId, rating, comment });
+  if (!parsed.success) return bad("Pick 1 to 5 stars.");
+  return after(data.rateInteraction(me, parsed.data.id, parsed.data.rating, parsed.data.comment));
+}
