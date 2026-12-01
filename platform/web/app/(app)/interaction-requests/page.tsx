@@ -14,6 +14,8 @@ import { Dropdown } from "@/common/components/dropdown";
 import { EmptyState } from "@/common/components/empty-state";
 import { PageHeader } from "@/common/components/page-header";
 import { SectionCard } from "@/common/components/section-card";
+import { StatCard } from "@/common/components/stat-card";
+import { DailyBars } from "@/common/components/charts";
 import { SyncedLiveForm } from "@/common/components/synced-live-form";
 import { requireAccess } from "@/common/auth/guard";
 import { isAdminRole, type SessionUser } from "@/common/auth/roles";
@@ -27,6 +29,8 @@ import {
   inactiveCount,
   pendingApprovalCount,
   teamOverview,
+  performance,
+  PERFORMANCE_PERIODS,
   cooldownList,
   exceptionList,
   slotPassedCount,
@@ -55,6 +59,7 @@ function tabsFor(user: SessionUser, approvals: number, inactive: number): TabDef
   if (isAdminRole(user.role))
     return [
       { key: "all", label: "All requests", intro: "Every request, filtered on the server. Open one for its full history and feedback.", empty: "" },
+      { key: "performance", label: "Performance", intro: "How the team is doing: interactions completed, how long students wait, refusals, 48-hour escalations and students' ratings. Each closed request counts for the SDI who had it when it closed.", empty: "" },
       { key: "approvals", label: `Pending approvals${pend}`, intro: "Every outcome waiting for approval, including POCs with no Senior SDI (only admins approve those).", empty: "Nothing is waiting for approval.", queue: "approvals" },
       { key: "inactive", label: `Inactive requests${idle}`, intro: inactiveIntro, empty: "No inactive requests.", queue: "inactive" },
       { key: "slots", label: "Slots", intro: "Every POC's slots.", empty: "" },
@@ -63,6 +68,7 @@ function tabsFor(user: SessionUser, approvals: number, inactive: number): TabDef
   if (user.role === "senior_instructor")
     return [
       { key: "overview", label: "Team overview", intro: "Each SDI in your team (and you) at a glance: open work now, and the last 7 days.", empty: "" },
+      { key: "performance", label: "Performance", intro: "How the team is doing: interactions completed, how long students wait, refusals, 48-hour escalations and students' ratings. Each closed request counts for the SDI who had it when it closed.", empty: "" },
       { key: "team", label: "Team queue", intro: "Open requests of your team's students (and your own students), nearest first.", empty: "No open requests in your team.", queue: "team", filters: true },
       { key: "approvals", label: `Pending refusal approvals${pend}`, intro: "Not taken outcomes from your team, waiting for you. Approve to close it, or reject (with a reason) to send it back, to the same SDI or anyone else.", empty: "Nothing is waiting for your approval.", queue: "approvals" },
       { key: "ongoing", label: "Ongoing", intro: "Interactions your team has started.", empty: "Nothing is ongoing.", queue: "inprogress" },
@@ -194,7 +200,9 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
         ))}
       </nav>
       <p className="-mt-2 text-[13px] text-muted-foreground">{tab.intro}</p>
-      {tab.key === "overview" ? (
+      {tab.key === "performance" ? (
+        <Performance user={user} period={Number(one(params.period)) || 30} />
+      ) : tab.key === "overview" ? (
         <TeamOverview user={user} />
       ) : tab.key === "cooldowns" ? (
         <Cooldowns user={user} />
@@ -206,6 +214,119 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
         <QueueTab key={tab.key} tab={tab.queue!} allClosed={tab.allClosed} empty={tab.empty} showPoc={user.role !== "instructor"} filters={tab.filters} />
       )}
     </>
+  );
+}
+
+/** Minutes as "45 min", "3 h 10 min" or "2.5 days". */
+function duration(min: number | null): string {
+  if (min === null) return "—";
+  if (min < 60) return `${min} min`;
+  if (min < 48 * 60) return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}`;
+  return `${(min / 1440).toFixed(1)} days`;
+}
+/** Refusals not yet decided. */
+const waiting = (r: { refusals: number; refusalsApproved: number; refusalsRejected: number }) => r.refusals - r.refusalsApproved - r.refusalsRejected;
+const refusalLine = (r: { refusals: number; refusalsApproved: number; refusalsRejected: number }) =>
+  r.refusals ? `${r.refusals} (${r.refusalsApproved} ✓ · ${r.refusalsRejected} ✗${waiting(r) ? ` · ${waiting(r)} waiting` : ""})` : "0";
+const pct = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}%`);
+const dayLabel = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** The team's results over 7 / 30 / 90 days: headline tiles, completed per day, and one row per SDI. */
+async function Performance({ user, period }: { user: SessionUser; period: number }) {
+  let perf: Awaited<ReturnType<typeof performance>>;
+  try {
+    perf = await performance(user, period);
+  } catch (error) {
+    return <LoadFailed user={user} error={error} what="performance" />;
+  }
+  if (!perf) return null;
+  const t = perf.team;
+  const closed = t.completed + t.notTaken + t.missed;
+  const cols: { label: string; value: (r: typeof t) => string; hint?: string; bad?: (r: typeof t) => boolean }[] = [
+    { label: "Completed", value: (r) => String(r.completed) },
+    { label: "Not taken", value: (r) => String(r.notTaken) },
+    { label: "Missed", value: (r) => String(r.missed), hint: "Approved no-shows" },
+    { label: "Completion", value: (r) => pct(r.completionRate), hint: "Completed out of all closed" },
+    { label: "Wait to start", value: (r) => duration(r.medianWaitMin), hint: "Median, from raised (or the slot's time)" },
+    { label: "Start to done", value: (r) => duration(r.medianTakeMin), hint: "Median, from Start to the log saved" },
+    { label: "Refusals", value: (r) => refusalLine(r), hint: "Submitted (approved ✓ · rejected ✗ · still waiting)" },
+    { label: "48 h escalations", value: (r) => String(r.escalations), bad: (r) => r.escalations > 0 },
+    { label: "Rating", value: (r) => (r.ratingAvg === null ? "—" : `${r.ratingAvg.toFixed(1)} (${r.ratings})`), hint: "Students' average out of 5" },
+  ];
+  return (
+    <div className="flex flex-col gap-4">
+      <nav aria-label="Period" className="flex flex-wrap items-center gap-1.5 text-[13px]">
+        <span className="mr-1 text-muted-foreground">Last</span>
+        {PERFORMANCE_PERIODS.map((d) => (
+          <Link
+            key={d}
+            href={withParams("/interaction-requests", {}, { tab: "performance", period: String(d) })}
+            aria-current={d === perf.days ? "page" : undefined}
+            className={cn(
+              "rounded-full border px-3 py-1 font-semibold",
+              d === perf.days ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {d} days
+          </Link>
+        ))}
+      </nav>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard label="Interactions completed" value={String(t.completed)} sub={closed ? `${pct(t.completionRate)} of ${closed} closed requests` : "No closed requests yet"} />
+        <StatCard label="Median wait to start" value={duration(t.medianWaitMin)} sub="From raised, or from a booked slot's time" />
+        <StatCard
+          label="Refusals"
+          value={String(t.refusals)}
+          sub={`${t.refusalsApproved} approved · ${t.refusalsRejected} rejected${waiting(t) ? ` · ${waiting(t)} waiting` : ""} · decided in ${duration(perf.medianDecisionMin)} (median)`}
+        />
+        <StatCard
+          label="Students' rating"
+          value={t.ratingAvg === null ? "—" : `${t.ratingAvg.toFixed(1)} / 5`}
+          sub={`${t.ratings} rating${t.ratings === 1 ? "" : "s"} · ${t.escalations} 48-hour escalation${t.escalations === 1 ? "" : "s"}`}
+          trend={t.escalations ? "bad" : "neutral"}
+        />
+      </div>
+      <SectionCard title="Interactions completed per day">
+        <DailyBars data={perf.daily.map((d) => ({ day: d.day, label: dayLabel.format(new Date(`${d.day}T00:00:00Z`)), value: d.value }))} valueLabel="Completed" height={200} />
+      </SectionCard>
+      <SectionCard title="By SDI" bodyClassName="px-0 pb-0">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[980px] border-separate border-spacing-0 text-sm">
+            <thead>
+              <tr className="bg-surface-subtle text-left text-xs text-muted-foreground">
+                <th scope="col" className="border-b border-border py-2.5 pr-3 pl-5 font-semibold">
+                  SDI
+                </th>
+                {cols.map((c) => (
+                  <th key={c.label} scope="col" title={c.hint} className="border-b border-border px-3 py-2.5 text-right font-semibold last:pr-5">
+                    {c.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {[...perf.rows, t].map((r) => (
+                <tr key={r.sdiId ?? "team"} className={r.sdiId ? "hover:bg-surface-subtle" : "bg-surface-subtle"}>
+                  <th scope="row" className="border-b border-muted py-2.5 pr-3 pl-5 text-left font-semibold">
+                    {r.sdiId ? r.sdiName : isAdminRole(user.role) ? "Everyone" : "Team"}
+                    {r.self ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span> : null}
+                  </th>
+                  {cols.map((c) => (
+                    <td key={c.label} className={cn("border-b border-muted px-3 py-2.5 text-right whitespace-nowrap tabular last:pr-5", c.bad?.(r) ? "font-bold text-destructive" : r.sdiId ? "" : "font-semibold")}>
+                      {c.value(r)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="px-5 py-3 text-xs text-muted-foreground">
+          Column headings explain each figure on hover. Times are medians, so one long wait doesn&apos;t skew them. The team is who reports to you today; a request
+          counts for the SDI who had it when it closed.
+        </p>
+      </SectionCard>
+    </div>
   );
 }
 

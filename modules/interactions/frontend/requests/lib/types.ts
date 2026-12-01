@@ -144,6 +144,38 @@ export type Allowed = {
 };
 
 /** One row of a Senior SDI's team overview. */
+/** One SDI's (or the whole team's) results over a period. Durations in minutes; null = nothing to measure. */
+export type PerfRow = {
+  sdiId: string | null; // null = team total
+  sdiName: string;
+  self: boolean;
+  completed: number;
+  notTaken: number;
+  missed: number;
+  /** completed / (completed + not taken + missed), 0–1; null when none closed. */
+  completionRate: number | null;
+  /** Median wait from raised (or the booked slot's time) to Start. */
+  medianWaitMin: number | null;
+  /** Median from Start to completed (the log saved). */
+  medianTakeMin: number | null;
+  refusals: number;
+  refusalsApproved: number;
+  refusalsRejected: number;
+  escalations: number;
+  ratingAvg: number | null;
+  ratings: number;
+};
+
+export type Performance = {
+  days: number;
+  rows: PerfRow[];
+  team: PerfRow;
+  /** How long refusals waited for the Senior SDI's (or an admin's) decision, median. */
+  medianDecisionMin: number | null;
+  /** Completed per IST day, oldest first. */
+  daily: { day: string; value: number }[];
+};
+
 /** A student in their cooldown (after a completed interaction), with any unused exception. */
 export type CooldownRow = {
   niatId: string;

@@ -33,6 +33,8 @@ import {
   type QueueItem,
   type TeamRow,
   type CooldownRow,
+  type Performance,
+  type PerfRow,
   type ExceptionRow,
   type RequestDetail,
   type RequestEvent,
@@ -986,6 +988,145 @@ export async function postponeRequest(user: SessionUser, id: string, untilIso: s
     await event(db, id, { kind: "staff", user }, "status", `Postponed: ${when.reason}`, false);
     return { ok: true as const, message: "Postponed. It comes back to the queue at the new time." };
   });
+}
+
+export const PERFORMANCE_PERIODS = [7, 30, 90] as const;
+
+/**
+ * The team's results over the last `days` days (Senior SDI: their team and themselves; admins: every
+ * POC), computed from the requests and their histories when the page loads. Each closed request counts
+ * for the SDI who had it when it closed; refusals and escalations for the SDI who had it at the time.
+ */
+export async function performance(user: SessionUser, days: number): Promise<Performance | null> {
+  if (!requestsAvailable() || !(isAdminRole(user.role) || user.role === "senior_instructor")) return null;
+  const period = (PERFORMANCE_PERIODS as readonly number[]).includes(days) ? days : 30;
+  const admin = isAdminRole(user.role);
+  const params: unknown[] = [period, admin ? null : staffId(user)];
+  const team = `team AS (
+    SELECT s.id, s.name FROM core.staff s
+    WHERE s.active AND s.left_on IS NULL AND s.deleted_at IS NULL
+      AND (${
+        // admins: every POC ($2 is null; it is still referenced so every query here takes the same two parameters)
+        admin
+          ? "$2::bigint IS NULL AND EXISTS (SELECT 1 FROM core.staff_roles r WHERE r.staff_id = s.id AND r.module = 'platform' AND r.role IN ('instructor', 'senior_instructor'))"
+          : "s.senior_id = $2::bigint OR s.id = $2::bigint"
+      })
+  )`;
+  const db = getDb();
+  type Raw = {
+    sdi_id: string | null;
+    name: string | null;
+    completed: number;
+    not_taken: number;
+    missed: number;
+    wait_min: number | null;
+    take_min: number | null;
+    refusals: number;
+    approved: number;
+    rejected: number;
+    escalations: number;
+    rating_avg: number | null;
+    ratings: number;
+  };
+  // One row per SDI plus the team total (GROUPING SETS), so medians are true team medians.
+  const { rows } = await db.query<Raw>(
+    `WITH ${team},
+     since AS (SELECT now() - make_interval(days => $1) AS t),
+     closed AS (
+       SELECT q.sdi_id, q.status, q.started_at, q.closed_at,
+              GREATEST(q.requested_at, (sl.slot_date + sl.start_time) AT TIME ZONE 'Asia/Kolkata') AS due_at
+       FROM core.interaction_requests q LEFT JOIN core.interaction_slots sl ON sl.id = q.slot_id
+       WHERE q.sdi_id IN (SELECT id FROM team) AND q.closed_at > (SELECT t FROM since) AND q.status IN ('completed', 'not_taken', 'no_show')
+     ),
+     started AS (
+       SELECT q.sdi_id, EXTRACT(EPOCH FROM q.started_at - GREATEST(q.requested_at, (sl.slot_date + sl.start_time) AT TIME ZONE 'Asia/Kolkata')) / 60 AS wait_min
+       FROM core.interaction_requests q LEFT JOIN core.interaction_slots sl ON sl.id = q.slot_id
+       WHERE q.sdi_id IN (SELECT id FROM team) AND q.started_at > (SELECT t FROM since)
+         -- really picked up: started (In progress) or taken; a refusal without Start only gets a start time on paper
+         AND (q.status = 'completed' OR EXISTS (SELECT 1 FROM core.interaction_request_status_history h WHERE h.request_id = q.id AND h.to_status = 'in_progress'))
+     ),
+     refusals AS (
+       SELECT r.sdi_id, r.decision FROM core.interaction_refusal_approvals r
+       WHERE r.sdi_id IN (SELECT id FROM team) AND r.requested_at > (SELECT t FROM since)
+     ),
+     escalations AS (
+       SELECT a.sdi_id FROM core.interaction_request_escalations x
+       JOIN core.interaction_request_assignments a ON a.request_id = x.request_id AND a.assigned_at <= x.escalated_at AND (a.ended_at IS NULL OR a.ended_at > x.escalated_at)
+       WHERE a.sdi_id IN (SELECT id FROM team) AND x.escalated_at > (SELECT t FROM since)
+     ),
+     ratings AS (
+       SELECT q.sdi_id, r.rating FROM core.interaction_student_ratings r JOIN core.interaction_requests q ON q.id = r.request_id
+       WHERE q.sdi_id IN (SELECT id FROM team) AND r.created_at > (SELECT t FROM since)
+     ),
+     facts AS (
+       SELECT sdi_id, status, CASE WHEN status = 'completed' THEN EXTRACT(EPOCH FROM closed_at - started_at) / 60 END AS take_min,
+              NULL::numeric AS wait_min, NULL::text AS decision, false AS escalated, NULL::int AS rating FROM closed
+       UNION ALL SELECT sdi_id, NULL, NULL, wait_min, NULL, false, NULL FROM started
+       UNION ALL SELECT sdi_id, NULL, NULL, NULL, COALESCE(decision, 'pending'), false, NULL FROM refusals
+       UNION ALL SELECT sdi_id, NULL, NULL, NULL, NULL, true, NULL FROM escalations
+       UNION ALL SELECT sdi_id, NULL, NULL, NULL, NULL, false, rating FROM ratings
+     )
+     SELECT t.id::text AS sdi_id, t.name,
+            count(*) FILTER (WHERE f.status = 'completed')::int AS completed,
+            count(*) FILTER (WHERE f.status = 'not_taken')::int AS not_taken,
+            count(*) FILTER (WHERE f.status = 'no_show')::int AS missed,
+            round(percentile_cont(0.5) WITHIN GROUP (ORDER BY GREATEST(f.wait_min, 0)) FILTER (WHERE f.wait_min IS NOT NULL))::int AS wait_min,
+            round(percentile_cont(0.5) WITHIN GROUP (ORDER BY GREATEST(f.take_min, 0)) FILTER (WHERE f.take_min IS NOT NULL))::int AS take_min,
+            count(*) FILTER (WHERE f.decision IS NOT NULL)::int AS refusals,
+            count(*) FILTER (WHERE f.decision = 'approved')::int AS approved,
+            count(*) FILTER (WHERE f.decision = 'rejected')::int AS rejected,
+            count(*) FILTER (WHERE f.escalated)::int AS escalations,
+            round(avg(f.rating)::numeric, 1)::float AS rating_avg,
+            count(f.rating)::int AS ratings
+     FROM team t LEFT JOIN facts f ON f.sdi_id = t.id
+     GROUP BY GROUPING SETS ((t.id, t.name), ())
+     ORDER BY t.name NULLS LAST`,
+    params,
+  );
+  const toRow = (r: Raw): PerfRow => {
+    const closed = r.completed + r.not_taken + r.missed;
+    return {
+      sdiId: r.sdi_id,
+      sdiName: r.name ?? "Team",
+      self: r.sdi_id === user.id,
+      completed: r.completed,
+      notTaken: r.not_taken,
+      missed: r.missed,
+      completionRate: closed ? r.completed / closed : null,
+      medianWaitMin: r.wait_min,
+      medianTakeMin: r.take_min,
+      refusals: r.refusals,
+      refusalsApproved: r.approved,
+      refusalsRejected: r.rejected,
+      escalations: r.escalations,
+      ratingAvg: r.rating_avg,
+      ratings: r.ratings,
+    };
+  };
+  const { rows: decision } = await db.query<{ min: number | null }>(
+    `WITH ${team}
+     SELECT round(percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM r.decided_at - r.requested_at) / 60))::int AS min
+     FROM core.interaction_refusal_approvals r
+     WHERE r.sdi_id IN (SELECT id FROM team) AND r.decided_at > now() - make_interval(days => $1) AND r.decided_by IS DISTINCT FROM r.requested_by`,
+    params,
+  );
+  const { rows: daily } = await db.query<{ day: string; value: number }>(
+    `WITH ${team}
+     SELECT d::date::text AS day, count(q.id)::int AS value
+     FROM generate_series((now() AT TIME ZONE 'Asia/Kolkata')::date - ($1 - 1), (now() AT TIME ZONE 'Asia/Kolkata')::date, interval '1 day') d
+     LEFT JOIN core.interaction_requests q ON q.status = 'completed' AND q.sdi_id IN (SELECT id FROM team)
+       AND (q.closed_at AT TIME ZONE 'Asia/Kolkata')::date = d::date
+     GROUP BY d ORDER BY d`,
+    params,
+  );
+  const all = rows.map(toRow);
+  return {
+    days: period,
+    rows: all.filter((r) => r.sdiId !== null),
+    team: all.find((r) => r.sdiId === null) ?? toRow({ sdi_id: null, name: "Team", completed: 0, not_taken: 0, missed: 0, wait_min: null, take_min: null, refusals: 0, approved: 0, rejected: 0, escalations: 0, rating_avg: null, ratings: 0 }),
+    medianDecisionMin: decision[0]?.min ?? null,
+    daily,
+  };
 }
 
 /**
