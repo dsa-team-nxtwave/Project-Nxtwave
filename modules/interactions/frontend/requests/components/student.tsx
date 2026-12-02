@@ -39,7 +39,7 @@ function Topics({ r }: { r: Pick<StudentRequest, "topics"> }) {
   return (
     <span className="flex flex-wrap gap-1">
       {r.topics.map((t, i) => (
-        <span key={i} className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-sidebar-foreground">
+        <span key={i} className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-sidebar-foreground">
           {t.topic} › {t.subtopic}
         </span>
       ))}
@@ -141,7 +141,7 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
                   {r.closedAt ? ` · ${STUDENT_STATUS[r.status].label} ${at(r.closedAt)}` : ""}
                 </span>
                 {r.feedback.length ? (
-                  <span className="text-xs font-semibold text-accent-strong">
+                  <span className="text-xs font-medium text-accent-strong">
                     {r.feedback.length} feedback message{r.feedback.length === 1 ? "" : "s"} below
                   </span>
                 ) : null}
@@ -223,7 +223,7 @@ function RateBox({ pending, onRate }: { pending: boolean; onRate: (rating: numbe
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-primary/40 bg-primary/5 p-3">
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1 text-[13px] font-semibold">How useful was this interaction?</legend>
+        <legend className="mb-1 text-[13px] font-medium">How useful was this interaction?</legend>
         <div className="flex gap-1">
           {[1, 2, 3, 4, 5].map((n) => (
             <button
@@ -239,7 +239,7 @@ function RateBox({ pending, onRate }: { pending: boolean; onRate: (rating: numbe
           ))}
         </div>
       </fieldset>
-      <label className="flex flex-col gap-1 text-[13px] font-semibold">
+      <label className="flex flex-col gap-1 text-[13px] font-medium">
         <span>
           Comment <span className="font-normal text-muted-foreground">(optional; your POC and their Senior SDI see it)</span>
         </span>
@@ -273,7 +273,7 @@ function PostponeForm({ pending, hasSlot, onSubmit, onCancel }: { pending: boole
   return (
     <div className="flex flex-col gap-2.5 rounded-lg border border-primary/40 bg-primary/5 p-3">
       <h3 className="text-sm font-semibold">Postpone this request</h3>
-      <label className="flex flex-col gap-1 text-[13px] font-semibold">
+      <label className="flex flex-col gap-1 text-[13px] font-medium">
         New date and time (IST)
         <input
           type="datetime-local"
@@ -284,7 +284,7 @@ function PostponeForm({ pending, hasSlot, onSubmit, onCancel }: { pending: boole
           className="h-10 w-fit rounded-lg border border-input bg-card px-3 text-sm font-normal focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
         />
       </label>
-      <label className="flex flex-col gap-1 text-[13px] font-semibold">
+      <label className="flex flex-col gap-1 text-[13px] font-medium">
         Why
         <Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} rows={2} placeholder="e.g. I have an exam that day" className="font-normal" />
       </label>
@@ -338,7 +338,7 @@ function OpenRequest({
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
         {postponed ? (
           // Only the new time: why it was postponed is staff-side.
-          <span className="inline-flex items-center gap-1.5 font-semibold">
+          <span className="inline-flex items-center gap-1.5 font-medium">
             <CalendarClock aria-hidden="true" className="size-4 text-muted-foreground" />
             Postponed to {r.postponedUntil ? at(r.postponedUntil) : "a later time"}. It goes back to {r.pocName}&apos;s queue then.
           </span>
@@ -349,14 +349,14 @@ function OpenRequest({
           </span>
         )}
         {r.slotPassed ? (
-          <span className="font-semibold text-destructive">Your slot has passed. Your POC will update you, or you can cancel and raise a new request.</span>
+          <span className="font-medium text-destructive">Your slot has passed. Your POC will update you, or you can cancel and raise a new request.</span>
         ) : waiting && r.position ? (
           <span aria-live="polite">
             You&apos;re <b>#{r.position}</b> in {r.pocName}&apos;s queue
           </span>
         ) : null}
         {r.status === "ready" ? (
-          <span className="inline-flex items-center gap-1.5 font-semibold text-accent-strong">
+          <span className="inline-flex items-center gap-1.5 font-medium text-accent-strong">
             <CheckCircle2 aria-hidden="true" className="size-4" /> You&apos;re marked ready
           </span>
         ) : null}
@@ -419,12 +419,12 @@ function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boo
 
       {levels.length > 1 ? (
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-semibold">Level</legend>
+          <legend className="mb-1 text-sm font-medium">Level</legend>
           <div className="flex flex-wrap gap-1.5">
             {levels.map((l) => (
               <label
                 key={l}
-                className="flex min-h-9 cursor-pointer items-center gap-2 rounded-full border border-input bg-card px-3 text-[13px] font-semibold text-sidebar-foreground hover:bg-muted has-checked:border-primary has-checked:bg-primary/10 has-checked:text-foreground"
+                className="flex min-h-9 cursor-pointer items-center gap-2 rounded-full border border-input bg-card px-3 text-[13px] font-medium text-sidebar-foreground hover:bg-muted has-checked:border-primary has-checked:bg-primary/10 has-checked:text-foreground"
               >
                 <input
                   type="radio"
@@ -446,13 +446,13 @@ function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boo
       ) : null}
 
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-semibold">
+        <legend className="mb-1 text-sm font-medium">
           Topics <span className="font-normal text-muted-foreground">(1 to {MAX_TOPICS} · {picked.length} picked)</span>
         </legend>
         {groups.length ? (
           groups.map((g) => (
             <div key={g.topic} className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold text-muted-foreground">{g.topic}</span>
+              <span className="text-xs font-medium text-muted-foreground">{g.topic}</span>
               <div className="flex flex-wrap gap-1.5">
                 {g.items.map((t) => {
                   const on = picked.includes(t.id);
@@ -461,7 +461,7 @@ function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boo
                     <label
                       key={t.id}
                       className={cn(
-                        "flex min-h-9 cursor-pointer items-center gap-2 rounded-full border px-3 text-[13px] font-semibold",
+                        "flex min-h-9 cursor-pointer items-center gap-2 rounded-full border px-3 text-[13px] font-medium",
                         on ? "border-primary bg-primary/10 text-foreground" : "border-input bg-card text-sidebar-foreground hover:bg-muted",
                         full && "cursor-not-allowed opacity-50",
                       )}
@@ -480,7 +480,7 @@ function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boo
       </fieldset>
 
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1 text-sm font-semibold">When</legend>
+        <legend className="mb-1 text-sm font-medium">When</legend>
         <label className="flex min-h-10 items-center gap-2.5 rounded-lg border border-border px-3 text-sm has-checked:border-primary has-checked:bg-primary/5">
           <input type="radio" name="slot" className="size-4 accent-primary" checked={slot === ""} onChange={() => setSlot("")} />
           <span>
@@ -501,7 +501,7 @@ function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boo
         {view.slots.some((s) => s.status === "full") ? <p className="text-xs text-muted-foreground">Full slots aren&apos;t shown.</p> : null}
       </fieldset>
 
-      <label className="flex flex-col gap-1 text-sm font-semibold">
+      <label className="flex flex-col gap-1 text-sm font-medium">
         <span>
           Note for your POC <span className="font-normal text-muted-foreground">(optional)</span>
         </span>

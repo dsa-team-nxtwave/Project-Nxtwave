@@ -98,7 +98,7 @@ function Rating({ value }: { value: number }) {
           />
         ))}
       </span>
-      <span className="text-[13px] font-bold tabular">
+      <span className="text-[13px] font-medium tabular">
         {value}
         <span className="font-medium text-muted-foreground">/5</span>
         <span className="sr-only"> rating</span>
@@ -128,7 +128,7 @@ function Notes({
           : className,
       )}
     >
-      <span className="flex items-center gap-1.5 text-xs font-bold">
+      <span className="flex items-center gap-1.5 text-xs font-medium">
         <Icon aria-hidden="true" className="size-3.5" />
         {title}
       </span>
@@ -196,22 +196,22 @@ export function InteractionsList({
                 className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1 py-3 pr-4 pl-5 text-left hover:bg-surface-subtle sm:pr-5"
               >
                 <span className="flex size-10 flex-col items-center justify-center rounded-lg bg-surface-subtle leading-none">
-                  <span className="text-[10px] font-semibold text-muted-foreground uppercase">
+                  <span className="text-[10px] font-medium text-muted-foreground uppercase">
                     Rd
                   </span>
-                  <span className="text-[15px] font-bold tabular">
+                  <span className="text-[15px] font-medium tabular">
                     {it.round}
                   </span>
                 </span>
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="flex flex-wrap items-baseline gap-x-2">
-                    <span className="font-semibold">{it.date}</span>
+                    <span className="font-medium">{it.date}</span>
                     <span className="text-[13px] text-muted-foreground">
                       by {it.by}
                     </span>
                   </span>
                   <span className="truncate text-[13px] text-muted-foreground">
-                    <span className="font-semibold text-foreground">
+                    <span className="font-medium text-foreground">
                       {it.level}
                     </span>{" "}
                     · {it.topics}
@@ -220,7 +220,7 @@ export function InteractionsList({
                 <span className="flex items-center gap-3">
                   <span
                     className={cn(
-                      "hidden rounded-full px-2.5 py-1 text-xs font-semibold sm:inline",
+                      "hidden rounded-full px-2.5 py-1 text-xs font-medium sm:inline",
                       t.pill,
                     )}
                   >
@@ -237,7 +237,7 @@ export function InteractionsList({
                 </span>
                 <span
                   className={cn(
-                    "col-start-2 w-fit rounded-full px-2.5 py-0.5 text-[11px] font-semibold sm:hidden",
+                    "col-start-2 w-fit rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:hidden",
                     t.pill,
                   )}
                 >
@@ -252,7 +252,7 @@ export function InteractionsList({
                 >
                   <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                     <div className="flex flex-col gap-2">
-                      <h4 className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground">
+                      <h4 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                         <ListChecks aria-hidden="true" className="size-3.5" />
                         Questions asked
                         {questions.length ? ` · ${questions.length}` : ""}
@@ -273,7 +273,7 @@ export function InteractionsList({
                               {q.tag ? (
                                 <span
                                   className={cn(
-                                    "shrink-0 rounded-md px-1.5 py-px text-[11px] font-bold",
+                                    "shrink-0 rounded-md px-1.5 py-px text-[11px] font-medium",
                                     q.tag === "Off-roadmap"
                                       ? "bg-warning-soft text-warning"
                                       : "bg-accent text-accent-strong",
@@ -292,7 +292,7 @@ export function InteractionsList({
                       )}
                     </div>
                     <div className="flex flex-col gap-2">
-                      <h4 className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground">
+                      <h4 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                         <Target aria-hidden="true" className="size-3.5" />
                         Steps reached
                       </h4>
@@ -303,7 +303,7 @@ export function InteractionsList({
                               key={step}
                               className="flex items-center gap-1.5 rounded-lg border border-border bg-surface-subtle px-2.5 py-1 text-xs"
                             >
-                              <span className="font-bold tabular">{step}</span>
+                              <span className="font-medium tabular">{step}</span>
                               {result ? (
                                 <span className="text-muted-foreground">
                                   {result}
@@ -348,7 +348,7 @@ export function InteractionsList({
                           href={`/room/${it.codeRoom}`}
                           target="_blank"
                           rel="noopener"
-                          className="flex items-center gap-1.5 font-semibold text-primary hover:text-accent-strong"
+                          className="flex items-center gap-1.5 font-medium text-primary hover:text-accent-strong"
                         >
                           <Code2 aria-hidden="true" className="size-4" />
                           View code written
@@ -378,7 +378,7 @@ export function InteractionsList({
           );
         })}
       </ul>
-      <Pager {...pg} label="Interaction pages" prevLabel="Newer rounds" nextLabel="Older rounds" className="pt-1" />
+      <Pager {...pg} label="Interaction pages" prevLabel="Newer interactions" nextLabel="Older interactions" className="pt-1" />
     </div>
   );
 }

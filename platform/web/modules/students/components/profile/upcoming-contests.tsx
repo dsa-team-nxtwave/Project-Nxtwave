@@ -30,7 +30,7 @@ function split(ms: number) {
 function Unit({ value, unit }: { value: number | null; unit: string }) {
   return (
     <span className="flex min-w-11 flex-col items-center rounded-md bg-muted px-2 py-1.5">
-      <span className="text-lg leading-none font-semibold tabular">{value == null ? "--" : String(value).padStart(2, "0")}</span>
+      <span className="text-lg leading-none font-medium tabular">{value == null ? "--" : String(value).padStart(2, "0")}</span>
       <span className="mt-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">{unit}</span>
     </span>
   );
@@ -44,17 +44,17 @@ function Card({ c, next, now }: { c: UpcomingContest; next: boolean; now: number
   return (
     <div className={cn("flex flex-col gap-1 rounded-xl border bg-card px-4 py-3.5", live ? "border-warning-border" : next ? "border-primary ring-1 ring-primary" : "border-border")}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+        <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
           {live ? "Happening now" : next ? "Next up" : c.type === "biweekly" ? "Biweekly" : "Weekly"}
         </span>
         {live ? (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-warning">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-warning">
             <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-warning-strong" />
             LIVE
           </span>
         ) : null}
       </div>
-      <a href={`https://leetcode.com/contest/${c.slug}/`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[15px] font-semibold hover:text-primary">
+      <a href={`https://leetcode.com/contest/${c.slug}/`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[15px] font-medium hover:text-primary">
         {c.title}
         <ExternalLink aria-hidden="true" className="size-3.5 text-muted-foreground" />
       </a>

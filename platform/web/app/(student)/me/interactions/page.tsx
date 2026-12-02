@@ -1,47 +1,33 @@
 /*
 
 Author : Rajveer Sharma
-Date : 30 Nov 2026
+Date : 01 Dec 2026
 @ Nxtwave
 
 */
 
-import Link from "next/link";
-import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { requireStudent } from "@/common/auth/student/session";
-import { QueryProvider } from "@/modules/shell/query-provider";
-import { requestsAvailable, requestsSetup, studentView } from "@nxtone/interactions-ui/requests/data";
-import { SetupNotice } from "@nxtone/interactions-ui/requests/components/setup-notice";
-import { StudentRequests, StudentRequestsSkeleton } from "@nxtone/interactions-ui/requests/components/student";
+import { InteractionCards } from "@/modules/students/components/profile/interaction-cards";
+import { studentInteractions } from "@/modules/students/components/profile/cards-data";
+import { myRecord } from "@/modules/student/portal";
+import { PageSkeleton, PageTitle, RecordUnavailable } from "@/modules/student/components/page-title";
 
-export const metadata = { title: "Interaction requests" };
+export const metadata = { title: "Interactions" };
 
+/** Every interaction with the student's POC, with its feedback and questions. */
 async function Content() {
-  const student = await requireStudent();
-  if (student.mustChangePassword) redirect("/me/password");
-  const setup = requestsAvailable() ? await requestsSetup() : null;
-  if (setup && !setup.ready) return <SetupNotice setup={setup} details={false} />;
-  const view = await studentView(student);
-  if (!view) return <p className="rounded-xl border border-border bg-card px-4 py-3.5 text-sm text-muted-foreground">Interaction requests aren&apos;t available right now.</p>;
-  return (
-    <QueryProvider>
-      <StudentRequests initial={view} />
-    </QueryProvider>
-  );
+  const { d } = await myRecord();
+  if (!d) return <RecordUnavailable />;
+  const s = d.student;
+  const { cards } = await studentInteractions(s.niatId, true);
+  return <InteractionCards items={cards} niatId={s.niatId} studentName={s.name} student />;
 }
 
-/** The student's interaction requests: raise one, follow it live, see every request's status and mentor feedback. */
-export default function MyInteractionRequestsPage() {
+export default function MyInteractionsPage() {
   return (
     <>
-      <div className="flex flex-col gap-1">
-        <Link href="/me" className="text-[13px] font-semibold text-primary hover:text-accent-strong">
-          ← Back to my page
-        </Link>
-        <h1 className="text-[28px] font-semibold tracking-tight">Interaction requests</h1>
-      </div>
-      <Suspense fallback={<StudentRequestsSkeleton />}>
+      <PageTitle title="Interactions" sub="Every interaction with your POC, with their feedback." />
+      <Suspense fallback={<PageSkeleton />}>
         <Content />
       </Suspense>
     </>

@@ -249,6 +249,27 @@ Date : 14 Nov 2026
   --warning-soft: #3B1816;
   --warning-border: #7A2A22;
 }
+/*
+ * Student portal type weights: headings and buttons 600, names / values / titles a touch bolder than
+ * plain text (550, Inter and Space Grotesk are variable fonts), body 400. Nothing heavier than 600.
+ */
+.student-palette .font-medium {
+  font-weight: 550;
+}
+.student-palette .font-bold {
+  font-weight: 600;
+}
+/* The student portal shows no scrollbars: the page, the side panel and any scrolling box still scroll (wheel, touch, keys). */
+:root:has(.student-palette),
+.student-palette,
+.student-palette * {
+  scrollbar-width: none;
+}
+:root:has(.student-palette)::-webkit-scrollbar,
+.student-palette::-webkit-scrollbar,
+.student-palette *::-webkit-scrollbar {
+  display: none;
+}
 html[data-theme-switch]::view-transition-old(root),
 html[data-theme-switch]::view-transition-new(root) {
   animation-duration: 180ms;

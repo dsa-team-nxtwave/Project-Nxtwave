@@ -35,7 +35,7 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
             aria-pressed={filter === key}
             onClick={() => setFilter(key)}
             className={cn(
-              "min-h-9 rounded-full border px-3 text-[13px] font-semibold",
+              "min-h-9 rounded-full border px-3 text-[13px] font-medium",
               filter === key ? "border-foreground bg-foreground text-background" : "border-input bg-card text-sidebar-foreground hover:bg-muted",
             )}
           >
@@ -46,12 +46,12 @@ export function Timeline({ events }: { events: TimelineEvent[] }) {
       <ol className="rounded-xl border border-border bg-card">
         {shown.map((e, i) => (
           <li key={`${e.date}-${i}`} className="flex items-start gap-3.5 border-b border-muted px-5 py-3 last:border-b-0">
-            <span className="w-16 shrink-0 pt-0.5 text-xs font-semibold text-muted-foreground">{e.date}</span>
-            <span className={cn("min-w-[84px] shrink-0 rounded-md px-2 py-0.5 text-center text-[11px] font-bold", MODULES[e.module][1])}>
+            <span className="w-16 shrink-0 pt-0.5 text-xs font-medium text-muted-foreground">{e.date}</span>
+            <span className={cn("min-w-[84px] shrink-0 rounded-md px-2 py-0.5 text-center text-[11px] font-medium", MODULES[e.module][1])}>
               {MODULES[e.module][0]}
             </span>
             <span className="min-w-0 flex-1 text-[13px]">
-              <span className="font-semibold">{e.title}</span>
+              <span className="font-medium">{e.title}</span>
               {e.detail ? <span className="text-muted-foreground"> · {e.detail}</span> : null}
             </span>
           </li>

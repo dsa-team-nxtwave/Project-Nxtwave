@@ -53,7 +53,7 @@ export function ProfileHeader({ d }: { d: StudentDetail }) {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/admin/messages" className="flex min-h-11 items-center rounded-lg border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted">
+          <Link href="/admin/messages" className="flex min-h-11 items-center rounded-lg border border-input bg-card px-3.5 text-sm font-medium hover:bg-muted">
             Message instructor
           </Link>
           <Link
@@ -68,7 +68,7 @@ export function ProfileHeader({ d }: { d: StudentDetail }) {
         {facts.map(([label, value]) => (
           <div key={label}>
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className="mt-0.5 font-semibold">{value}</dd>
+            <dd className="mt-0.5 font-medium">{value}</dd>
           </div>
         ))}
       </dl>
@@ -88,14 +88,14 @@ const FLAG_SECTION: Record<FlagKey, string> = {
 export function FlagsBanner({ d }: { d: StudentDetail }) {
   if (!d.flags.length) {
     return (
-      <p className="rounded-xl border border-accent-border bg-accent px-4 py-3 text-sm font-semibold text-accent-foreground">
+      <p className="rounded-xl border border-accent-border bg-accent px-4 py-3 text-sm font-medium text-accent-foreground">
         On track · no warning signs across attendance, interactions, weekly tests and contests.
       </p>
     );
   }
   return (
     <div role="note" className="flex flex-wrap items-start gap-x-5 gap-y-3 rounded-xl border border-warning-border bg-warning-soft px-4 py-3.5 text-[#7A271A] dark:text-[#FDA29B]">
-      <span className="flex items-center gap-2.5 font-bold">
+      <span className="flex items-center gap-2.5 font-medium">
         <TriangleAlert aria-hidden="true" className="size-5" />
         Needs attention · {d.flags.length} flag{d.flags.length === 1 ? "" : "s"}
       </span>
@@ -105,7 +105,7 @@ export function FlagsBanner({ d }: { d: StudentDetail }) {
             {/* Each flag opens the section it is about. */}
             <a
               href={`#${FLAG_SECTION[flag.key]}`}
-              className="inline-flex rounded-full bg-card px-2.5 py-0.5 text-xs font-semibold underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="inline-flex rounded-full bg-card px-2.5 py-0.5 text-xs font-medium underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               {flag.detail}
             </a>
@@ -158,7 +158,7 @@ export function Snapshot({ d }: { d: StudentDetail }) {
           href={`#${t.id}`}
           className="group flex flex-col gap-0.5 rounded-xl border border-border bg-card px-4 py-3.5 transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
-          <span className="flex items-center justify-between gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          <span className="flex items-center justify-between gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
             {t.label}
             <ChevronDown aria-hidden="true" className="size-3.5 opacity-50 transition-opacity group-hover:opacity-100" />
           </span>
@@ -182,15 +182,17 @@ export function Snapshot({ d }: { d: StudentDetail }) {
 /** The section links, pinned while the page scrolls (a client component). */
 export { JumpBar } from "@/modules/students/components/profile/jump-bar";
 
-export function SectionHeading({ id, title, extra, link }: { id: string; title: string; extra?: React.ReactNode; link?: { href: string; label: string } }) {
+/** A section's heading; `page` makes it the page's own heading (h1), for a section that is a whole page (the student portal). */
+export function SectionHeading({ id, title, extra, link, page = false }: { id: string; title: string; extra?: React.ReactNode; link?: { href: string; label: string }; page?: boolean }) {
+  const H = page ? "h1" : "h2";
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h2 id={`${id}-h`} className="text-[22px] font-semibold">
+      <H id={`${id}-h`} className={page ? "text-[30px] leading-tight font-semibold" : "text-[22px] font-semibold"}>
         {title}
         {extra ? <span className="ml-2 text-[15px] font-medium text-muted-foreground">{extra}</span> : null}
-      </h2>
+      </H>
       {link ? (
-        <Link href={link.href} className="text-[13px] font-semibold text-primary hover:text-accent-strong">
+        <Link href={link.href} className="text-[13px] font-medium text-primary hover:text-accent-strong">
           {link.label} →
         </Link>
       ) : null}

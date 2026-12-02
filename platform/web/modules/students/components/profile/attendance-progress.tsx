@@ -14,11 +14,11 @@ import { SectionHeading } from "@/modules/students/components/profile/overview";
 import { ProgressExplorer } from "@/modules/students/components/profile/progress-explorer";
 import { basicExplore } from "@/common/domain/progress-explore";
 
-export function AttendanceSection({ d, student = false }: { d: StudentDetail; student?: boolean }) {
+export function AttendanceSection({ d, student = false, page = false }: { d: StudentDetail; student?: boolean; page?: boolean }) {
   const a = d.attendance;
   return (
     <section id="attendance" aria-labelledby="attendance-h" className="flex scroll-mt-6 flex-col gap-3.5">
-      <SectionHeading id="attendance" title="DSA attendance" link={student ? undefined : { href: "/attendance", label: "Open attendance sheet" }} />
+      <SectionHeading id="attendance" title="DSA attendance" page={page} link={student ? undefined : { href: "/attendance", label: "Open attendance sheet" }} />
       <div className="flex flex-wrap items-start gap-4">
         <AttendanceCalendar months={a.calendars.length ? a.calendars : [{ key: "now", label: a.monthLabel, cells: a.calendar, present: a.present, absent: a.absent, pct: a.pct }]} />
         <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-4">
@@ -38,10 +38,10 @@ export function AttendanceSection({ d, student = false }: { d: StudentDetail; st
                 <tbody>
                   {a.months.map((m) => (
                     <tr key={m.month}>
-                      <td className="border-b border-muted px-4 py-2.5 font-semibold">{m.month}</td>
+                      <td className="border-b border-muted px-4 py-2.5 font-medium">{m.month}</td>
                       <td className="border-b border-muted px-2 py-2.5 tabular">{m.workingDays}</td>
                       <td className="border-b border-muted px-2 py-2.5 tabular">{m.present} / {m.absent}</td>
-                      <td className={cn("border-b border-muted px-2 py-2.5 font-bold tabular", m.pct < 75 && "text-warning")}>{m.pct}%</td>
+                      <td className={cn("border-b border-muted px-2 py-2.5 font-medium tabular", m.pct < 75 && "text-warning")}>{m.pct}%</td>
                       <td className="border-b border-muted px-4 py-2.5 text-sidebar-foreground">{m.remark ?? "—"}</td>
                     </tr>
                   ))}
@@ -51,12 +51,12 @@ export function AttendanceSection({ d, student = false }: { d: StudentDetail; st
           </div>
           <dl className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
             <div className="rounded-xl border border-border bg-card px-4 py-3.5">
-              <dt className="text-xs font-semibold text-muted-foreground">To reach 75% (30-day)</dt>
-              <dd className="mt-1 font-bold">{a.daysTo75 ? `${a.daysTo75} straight present days` : "Already above 75%"}</dd>
+              <dt className="text-xs font-medium text-muted-foreground">To reach 75% (30-day)</dt>
+              <dd className="mt-1 font-medium">{a.daysTo75 ? `${a.daysTo75} straight present days` : "Already above 75%"}</dd>
             </div>
             <div className="rounded-xl border border-border bg-card px-4 py-3.5">
-              <dt className="text-xs font-semibold text-muted-foreground">Placement target (95% of term)</dt>
-              <dd className={cn("mt-1 font-bold", !a.placementReachable && "text-warning")}>
+              <dt className="text-xs font-medium text-muted-foreground">Placement target (95% of term)</dt>
+              <dd className={cn("mt-1 font-medium", !a.placementReachable && "text-warning")}>
                 {a.placementReachable ? "Still reachable" : "Not reachable this term"}
               </dd>
             </div>
@@ -87,7 +87,7 @@ function PeriodsCard({ periods }: { periods: StudentPeriodView[] }) {
   return (
     <section aria-labelledby="att-periods-h" className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4">
       <div>
-        <h3 id="att-periods-h" className="text-[15px] font-bold">
+        <h3 id="att-periods-h" className="text-[15px] font-semibold">
           Internship and registration
         </h3>
         <p className="text-[13px] text-muted-foreground">Internship days count as Present; days with Term 5 registration pending count as Absent.</p>
@@ -96,8 +96,8 @@ function PeriodsCard({ periods }: { periods: StudentPeriodView[] }) {
         {periods.map((p) => (
           <li key={`${p.kind}${p.from}`} className="flex flex-col gap-1 rounded-lg border border-border p-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className={cn("rounded-md border px-2 py-0.5 text-xs font-semibold", PERIOD_KIND[p.kind])}>{p.kind}</span>
-              <span className="text-xs font-semibold">{PERIOD_STATE[p.state]}</span>
+              <span className={cn("rounded-md border px-2 py-0.5 text-xs font-medium", PERIOD_KIND[p.kind])}>{p.kind}</span>
+              <span className="text-xs font-medium">{PERIOD_STATE[p.state]}</span>
             </div>
             <span className="text-xs text-muted-foreground">
               {periodDate(p.from)} – {periodDate(p.to)} · {p.calendarDays} day{p.calendarDays === 1 ? "" : "s"} ({p.attendanceDays} attendance day
@@ -119,13 +119,13 @@ export function ProgressSection({ d, student = false }: { d: StudentDetail; stud
   const p = d.progress;
   const history = (
     <div className="flex flex-col gap-2">
-      <h3 className="text-[15px] font-bold">Level history</h3>
+      <h3 className="text-[15px] font-semibold">Level history</h3>
       <ol className="flex flex-col gap-2.5">
         {p.levelHistory.map((h, i) => (
           <li key={h.change} className="flex gap-2.5">
             <span className={cn("mt-1.5 size-2.5 shrink-0 rounded-full", i === 0 ? "bg-chart-4" : "bg-[#C9CCD4] dark:bg-[#4A505E]")} aria-hidden="true" />
             <span>
-              <span className="font-semibold">{h.change}</span> <span className="text-[13px] text-muted-foreground">· {h.date}</span>
+              <span className="font-medium">{h.change}</span> <span className="text-[13px] text-muted-foreground">· {h.date}</span>
             </span>
           </li>
         ))}

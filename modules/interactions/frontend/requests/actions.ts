@@ -25,7 +25,7 @@ const bad = (error = "Check the form and try again."): Fail => ({ ok: false, cod
 
 function refresh() {
   revalidatePath("/interaction-requests");
-  revalidatePath("/me/interactions");
+  revalidatePath("/me/requests");
 }
 
 async function staff() {

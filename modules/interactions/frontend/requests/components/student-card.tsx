@@ -36,19 +36,23 @@ export async function StudentRequestsCard({ student }: { student: StudentUser })
       : "You don't have a POC yet.";
   return (
     <Link
-      href="/me/interactions"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 hover:border-primary/50 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      href="/me/requests"
+      className="group flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5 transition-colors hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-6"
     >
-      <span className="flex items-center gap-3">
-        <Ticket aria-hidden="true" className="size-5 text-muted-foreground" />
-        <span className="flex flex-col">
-          <span className="font-semibold">Interaction requests</span>
+      <span className="flex min-w-0 items-center gap-4">
+        <span aria-hidden="true" className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-strong">
+          <Ticket className="size-5" />
+        </span>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{open ? "Your interaction request" : "Interaction requests"}</span>
+            {open ? <StatusPill tone={STUDENT_STATUS[open.status].tone}>{STUDENT_STATUS[open.status].label}</StatusPill> : null}
+          </span>
           <span className="text-[13px] text-muted-foreground">{line}</span>
         </span>
       </span>
-      <span className="flex items-center gap-2 text-[13px] font-semibold text-primary">
-        {open ? <StatusPill tone={STUDENT_STATUS[open.status].tone}>{STUDENT_STATUS[open.status].label}</StatusPill> : null}
-        {open ? "Track it →" : `${v.history.length ? "See my requests" : "Open"} →`}
+      <span className="flex min-h-10 items-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors group-hover:bg-primary/85">
+        {open ? "Track it" : v.poc && !v.cooldownUntil ? "Raise request" : "See my requests"}
       </span>
     </Link>
   );

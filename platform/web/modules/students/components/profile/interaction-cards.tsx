@@ -71,7 +71,7 @@ function Stars({ value }: { value: number }) {
           <Star key={n} className={cn("size-3.5", n <= Math.round(value) ? "fill-primary text-primary" : "text-muted-foreground/40")} />
         ))}
       </span>
-      <span className="text-[13px] font-bold tabular">
+      <span className="text-[13px] font-medium tabular">
         {value}/5<span className="sr-only"> rating</span>
       </span>
     </span>
@@ -83,8 +83,8 @@ function Chip({ icon: Icon, label, value, warn }: { icon: typeof Layers; label: 
     <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-subtle px-2.5 py-1 text-xs">
       <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
       <span className="text-muted-foreground">{label}</span>
-      <span className="font-semibold">{value}</span>
-      {warn ? <span className="rounded bg-warning-soft px-1 text-[10px] font-bold text-warning">support</span> : null}
+      <span className="font-medium">{value}</span>
+      {warn ? <span className="rounded bg-warning-soft px-1 text-[10px] font-medium text-warning">support</span> : null}
     </span>
   );
 }
@@ -92,7 +92,7 @@ function Chip({ icon: Icon, label, value, warn }: { icon: typeof Layers; label: 
 function Notes({ icon: Icon, title, text, cls }: { icon: typeof Sparkles; title: string; text: string; cls: string }) {
   return (
     <div className={cn("flex flex-col gap-1.5 rounded-lg border px-3.5 py-3", blank(text) ? "border-border bg-card" : cls)}>
-      <span className="flex items-center gap-1.5 text-xs font-bold">
+      <span className="flex items-center gap-1.5 text-xs font-medium">
         <Icon aria-hidden="true" className="size-3.5" />
         {title}
       </span>
@@ -156,7 +156,7 @@ export function InteractionCards({
                   setShown(PAGE);
                 }}
                 className={cn(
-                  "min-h-8 rounded-full px-3 text-xs font-semibold",
+                  "min-h-8 rounded-full px-3 text-xs font-medium",
                   filter === f.key ? "bg-foreground text-background" : "text-sidebar-foreground hover:bg-muted",
                 )}
               >
@@ -169,7 +169,7 @@ export function InteractionCards({
             type="button"
             onClick={() => setOpen(allOpen ? new Set() : new Set(visible.map((it) => it.id)))}
             disabled={!visible.length}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-input bg-card px-3 text-xs font-semibold hover:bg-muted disabled:opacity-50"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-input bg-card px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
           >
             <ChevronDown aria-hidden="true" className={cn("size-3.5 transition-transform", allOpen && "rotate-180")} />
             {allOpen ? "Collapse all" : "Expand all"}
@@ -178,7 +178,7 @@ export function InteractionCards({
             aria-label="Order"
             value={oldestFirst ? "oldest" : "latest"}
             onChange={(e) => setOldestFirst(e.target.value === "oldest")}
-            className="h-9 rounded-lg border border-input bg-card px-2.5 text-xs font-semibold text-foreground"
+            className="h-9 rounded-lg border border-input bg-card px-2.5 text-xs font-medium text-foreground"
           >
             <option value="latest">Latest first</option>
             <option value="oldest">Oldest first</option>
@@ -200,12 +200,12 @@ export function InteractionCards({
                 <div className="flex flex-col gap-3 px-5 pt-4 pb-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex min-w-0 items-start gap-3">
-                      <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-bold tabular", BADGE[it.statusKey])}>{it.number}</span>
+                      <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-medium tabular", BADGE[it.statusKey])}>{it.number}</span>
                       <div className="flex min-w-0 flex-col gap-0.5">
                         <span className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold">{it.covered}</span>
+                          <span className="font-medium">{it.covered}</span>
                           <StatusPill tone={tone(it.statusKey)}>{it.statusLabel}</StatusPill>
-                          {it.id === latestId ? <span className="text-xs font-semibold text-primary">Latest</span> : null}
+                          {it.id === latestId ? <span className="text-xs font-medium text-primary">Latest</span> : null}
                           <EditedTag edited={it.edited} />
                         </span>
                         <span className="text-xs text-muted-foreground">
@@ -218,7 +218,7 @@ export function InteractionCards({
                   <div className="flex flex-wrap gap-1.5">
                     <Chip icon={Layers} label="Level" value={`Level ${it.level}`} />
                     {it.steps ? <Chip icon={Target} label="Step" value={it.steps} /> : null}
-                    <Chip icon={RotateCw} label="Round" value={it.round} />
+                    <Chip icon={RotateCw} label="On this topic" value={`#${it.round}`} />
                     <Chip icon={User} label="Taken by" value={it.takenBy} warn={it.support} />
                     <Chip icon={UserCheck} label="Assigned" value={it.poc || "—"} />
                   </div>
@@ -230,7 +230,7 @@ export function InteractionCards({
                     className="flex w-full items-center gap-2 rounded-lg border-t border-muted pt-2.5 text-left text-[13px] hover:text-primary"
                   >
                     <MessageSquareText aria-hidden="true" className="size-4 shrink-0 text-primary" />
-                    <span className="shrink-0 font-semibold">{student ? "Feedback & questions" : "Conversation & notes"}</span>
+                    <span className="shrink-0 font-medium">{student ? "Feedback & questions" : "Conversation & notes"}</span>
                     <span className={cn("min-w-0 flex-1 text-muted-foreground", !expanded && "truncate")}>
                       {expanded ? "" : student ? (blank(it.actionItems) ? (blank(it.performedWell) ? "Open to see the questions" : it.performedWell) : `Next: ${it.actionItems}`) : blank(it.remarks) ? "No remarks" : it.remarks}
                     </span>
@@ -242,13 +242,13 @@ export function InteractionCards({
                   <div id={panelId} className="flex flex-col gap-4 border-t border-muted px-5 py-4">
                     {!blank(it.remarks) ? (
                       <div className="flex flex-col gap-1">
-                        <h4 className="text-xs font-bold text-muted-foreground">Remarks</h4>
+                        <h4 className="text-xs font-medium text-muted-foreground">Remarks</h4>
                         <p className="text-[13px] leading-relaxed whitespace-pre-line">{cleanNote(it.remarks)}</p>
                       </div>
                     ) : null}
                     <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                       <div className="flex flex-col gap-2">
-                        <h4 className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground">
+                        <h4 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                           <ListChecks aria-hidden="true" className="size-3.5" />
                           Questions asked{it.questions.length ? ` · ${it.questions.length}` : ""}
                         </h4>
@@ -261,7 +261,7 @@ export function InteractionCards({
                                   <QuestionText text={q.title} />
                                 </span>
                                 {q.tag ? (
-                                  <span className={cn("shrink-0 rounded-md px-1.5 py-px text-[11px] font-bold", q.tag === "Off-roadmap" ? "bg-warning-soft text-warning" : "bg-accent text-accent-strong")}>
+                                  <span className={cn("shrink-0 rounded-md px-1.5 py-px text-[11px] font-medium", q.tag === "Off-roadmap" ? "bg-warning-soft text-warning" : "bg-accent text-accent-strong")}>
                                     {q.tag}
                                   </span>
                                 ) : null}
@@ -273,7 +273,7 @@ export function InteractionCards({
                         )}
                       </div>
                       <div className="flex flex-col gap-2">
-                        <h4 className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground">
+                        <h4 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                           <Target aria-hidden="true" className="size-3.5" />
                           Steps reached
                         </h4>
@@ -282,7 +282,7 @@ export function InteractionCards({
                             {it.stepList.map(([item, step]) => (
                               <li key={item} className="flex items-center gap-1.5 rounded-lg border border-border bg-surface-subtle px-2.5 py-1 text-xs">
                                 <span className="text-muted-foreground">{item}</span>
-                                <span className="font-bold tabular">{step}</span>
+                                <span className="font-medium tabular">{step}</span>
                               </li>
                             ))}
                           </ul>
@@ -299,7 +299,7 @@ export function InteractionCards({
                     {it.codeRoom || !student ? (
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-muted pt-3 text-[13px]">
                       {it.codeRoom ? (
-                        <a href={`/room/${it.codeRoom}`} target="_blank" rel="noopener" className="flex items-center gap-1.5 font-semibold text-primary hover:text-accent-strong">
+                        <a href={`/room/${it.codeRoom}`} target="_blank" rel="noopener" className="flex items-center gap-1.5 font-medium text-primary hover:text-accent-strong">
                           <Code2 aria-hidden="true" className="size-4" />
                           View code written
                         </a>
@@ -321,7 +321,7 @@ export function InteractionCards({
         <button
           type="button"
           onClick={() => setShown((n) => n + PAGE)}
-          className="self-center rounded-lg border border-input bg-card px-4 py-2 text-[13px] font-semibold hover:bg-muted"
+          className="self-center rounded-lg border border-input bg-card px-4 py-2 text-[13px] font-medium hover:bg-muted"
         >
           Show {Math.min(PAGE, rows.length - visible.length)} more ({rows.length - visible.length} left)
         </button>

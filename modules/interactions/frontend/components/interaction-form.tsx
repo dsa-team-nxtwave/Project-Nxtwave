@@ -8,7 +8,7 @@ Date : 16 Nov 2026
 
 "use client";
 
-import { ChevronDown, ChevronRight, ClipboardPaste, X } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleCheck, ClipboardPaste, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -25,6 +25,7 @@ import { questionsFor, type BankQuestion, type CoveredItem } from "@nxtone/inter
 import { parseSheetRow } from "@nxtone/interactions-ui/lib/sheet-row-parser";
 import { interactionInput, STATUSES, STATUS_LABEL, type InteractionStatus } from "@nxtone/interactions-ui/lib/types";
 import { cn } from "@/common/lib/utils";
+import { clearedDate, clearedOn, nextItem, type ClearedMap } from "@nxtone/interactions-ui/lib/cleared";
 
 export type FormStudent = {
   niatId: string;
@@ -38,6 +39,8 @@ export type FormStudent = {
   lastInteractionLabel: string | null;
   contestAbsentStreak: number;
   latestTest: number | null;
+  /** What they have already cleared (lib/cleared.ts): the form opens on the next item and marks cleared ones. */
+  cleared?: ClearedMap;
 };
 
 type Fields = {
@@ -111,12 +114,26 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   ) : null;
 }
 
-function Chip({ on, onClick, children, tone = "dark" }: { on: boolean; onClick: () => void; children: React.ReactNode; tone?: "dark" | "accent" }) {
+function Chip({
+  on,
+  onClick,
+  children,
+  tone = "dark",
+  cleared = null,
+}: {
+  on: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+  tone?: "dark" | "accent";
+  /** The date the student cleared it (YYYY-MM-DD): a check mark, explained in the tooltip. */
+  cleared?: string | null;
+}) {
   return (
     <button
       type="button"
       aria-pressed={on}
       onClick={onClick}
+      title={cleared ? `Already cleared on ${clearedDate(cleared)}` : undefined}
       className={cn(
         "min-h-10 rounded-full border px-3.5 text-[13px] font-semibold",
         on
@@ -126,7 +143,11 @@ function Chip({ on, onClick, children, tone = "dark" }: { on: boolean; onClick: 
           : "border-input bg-card text-sidebar-foreground hover:bg-muted",
       )}
     >
-      {children}
+      <span className="inline-flex items-center gap-1.5">
+        {cleared ? <CircleCheck aria-hidden="true" className="size-3.5 shrink-0 opacity-80" /> : null}
+        {children}
+        {cleared ? <span className="sr-only"> (already cleared)</span> : null}
+      </span>
     </button>
   );
 }
@@ -394,10 +415,14 @@ export function InteractionForm({
   // student asked about (and its subtopics); otherwise exactly blankFields().
   const requestTopic = request?.topic ?? null;
   const requestSubs = request?.subtopics.join("\n") ?? "";
+  // Without a request they start on the first item the student hasn't cleared yet (just after the last
+  // cleared one), not on a topic they have already cleared.
   const freshFields = useCallback(() => {
     const blank = blankFields(student, today, takenByStart);
-    return requestTopic ? { ...blank, topics: [requestTopic], subtopics: requestSubs ? requestSubs.split("\n") : [] } : blank;
-  }, [student, today, takenByStart, requestTopic, requestSubs]);
+    if (requestTopic) return { ...blank, topics: [requestTopic], subtopics: requestSubs ? requestSubs.split("\n") : [] };
+    const next = student ? nextItem(structure, student.level, student.cleared ?? {}) : null;
+    return next ? { ...blank, level: next.level, topics: [next.topic], subtopics: next.subtopic ? [next.subtopic] : [] } : blank;
+  }, [student, today, takenByStart, requestTopic, requestSubs, structure]);
   const [f, setF] = useState<Fields>(freshFields);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
@@ -445,6 +470,14 @@ export function InteractionForm({
   const whereOf = (c: CoveredItem) => (c.subtopic ? `${c.topic} › ${c.subtopic}` : c.topic);
   const missingSubs = topicsWithSubs.filter((t) => !subsOf(t).some((s) => f.subtopics.includes(s)));
   const stepOptions = reachedSteps(structure, f.level);
+  // Already cleared: marked on its chip, and a notice when it is picked (logging it again is a revisit).
+  const clearedMap = student?.cleared ?? {};
+  const clearedAt = (topic: string, subtopic: string | null) => clearedOn(clearedMap, structure, f.level, topic, subtopic);
+  const pickedCleared = covered.flatMap((c) => {
+    const at = clearedAt(c.topic, c.subtopic);
+    return at ? [{ name: itemName(c), at }] : [];
+  });
+  const nextDue = student ? nextItem(structure, student.level, clearedMap) : null;
   const bank = questionsFor(level, covered, questionBank);
   const blockById = new Map(blocks.map((b) => [b.id, b]));
   // Step reached isn't asked any more (2026-11-19): it is the highest step among the questions ticked for each
@@ -732,7 +765,7 @@ export function InteractionForm({
               <span className="text-[13px] font-medium">Topic<Req /> <span className="font-normal text-muted-foreground">· one per interaction</span></span>
               <div className="flex flex-wrap gap-2">
                 {topicOptions.map((topic) => (
-                  <Chip key={topic} on={f.topics.includes(topic)} onClick={() => selectTopic(topic)}>
+                  <Chip key={topic} on={f.topics.includes(topic)} onClick={() => selectTopic(topic)} cleared={clearedAt(topic, null)}>
                     {topic}
                   </Chip>
                 ))}
@@ -747,7 +780,7 @@ export function InteractionForm({
                     <span className="text-[13px] font-medium">Subtopics of {topic}<Req /></span>
                     <div className="flex flex-wrap gap-2">
                       {subsOf(topic).map((sub) => (
-                        <Chip key={sub} tone="accent" on={f.subtopics.includes(sub)} onClick={() => toggleSubtopic(sub)}>
+                        <Chip key={sub} tone="accent" on={f.subtopics.includes(sub)} onClick={() => toggleSubtopic(sub)} cleared={clearedAt(topic, sub)}>
                           {sub}
                         </Chip>
                       ))}
@@ -756,6 +789,17 @@ export function InteractionForm({
                 ))}
                 <FieldError id="err-subtopics" message={errors.subtopics} />
               </div>
+            ) : null}
+            {pickedCleared.length ? (
+              <p role="status" className="flex items-start gap-2 rounded-lg border border-warning-border bg-warning-soft px-3 py-2.5 text-[13px] text-warning">
+                <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  <b className="font-semibold">Already cleared:</b> {pickedCleared.map((c) => `${c.name} (${clearedDate(c.at)})`).join(", ")}. Logging it again records a revisit.
+                  {nextDue && !(nextDue.level === f.level && f.topics.includes(nextDue.topic) && (!nextDue.subtopic || f.subtopics.includes(nextDue.subtopic)))
+                    ? ` Next due: ${nextDue.subtopic ? `${nextDue.topic} › ${nextDue.subtopic}` : nextDue.topic}${nextDue.level !== f.level ? ` (Level ${nextDue.level})` : ""}.`
+                    : ""}
+                </span>
+              </p>
             ) : null}
           </fieldset>
 

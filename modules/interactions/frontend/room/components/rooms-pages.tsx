@@ -36,11 +36,11 @@ export function RoomsPages({ rooms, title }: { rooms: RoomRow[]; title: string }
               {r.closedAt ? (
                 <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{r.interactionId ? "Saved with interaction" : "Ended"}</span>
               ) : (
-                <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-accent-foreground">Open</span>
+                <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-accent-foreground">Open</span>
               )}
             </span>
             {/* The room opens in a new tab, so this page stays where it was. */}
-            <a href={`/room/${r.id}`} target="_blank" rel="noopener" className="font-semibold text-primary hover:text-accent-strong">
+            <a href={`/room/${r.id}`} target="_blank" rel="noopener" className="font-medium text-primary hover:text-accent-strong">
               {r.closedAt ? "View code →" : "Open room →"}
             </a>
           </li>

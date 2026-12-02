@@ -43,10 +43,10 @@ export function AttendanceCalendar({ months }: { months: AttendanceMonth[] }) {
                 if (i >= 0) setIndex(i);
               }}
               options={[...months].reverse().map((x) => ({ value: x.key, label: x.label }))}
-              className="h-8 w-44 text-[15px] font-bold"
+              className="h-8 w-44 text-[15px] font-medium"
             />
           ) : (
-            <h3 className="px-1 text-[15px] font-bold">{m.label}</h3>
+            <h3 className="px-1 text-[15px] font-semibold">{m.label}</h3>
           )}
           <Button variant="outline" size="icon" className="size-8" aria-label="Next month" disabled={last} onClick={() => setIndex((i) => Math.min(months.length - 1, i + 1))}>
             <ChevronRight />
@@ -58,7 +58,7 @@ export function AttendanceCalendar({ months }: { months: AttendanceMonth[] }) {
       </div>
       <CalendarMonth label={`${m.label} attendance`} cells={m.cells} />
       {!last ? (
-        <button type="button" className="mt-2 text-[13px] font-semibold text-primary hover:text-accent-strong" onClick={() => setIndex(months.length - 1)}>
+        <button type="button" className="mt-2 text-[13px] font-medium text-primary hover:text-accent-strong" onClick={() => setIndex(months.length - 1)}>
           Back to {months[months.length - 1].label}
         </button>
       ) : null}

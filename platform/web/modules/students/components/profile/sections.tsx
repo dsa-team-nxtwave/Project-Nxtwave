@@ -7,7 +7,9 @@ Date : 16 Nov 2026
 */
 
 import { roomsByInteraction } from "@nxtone/interactions-ui/room/data";
+import { ClipboardList } from "lucide-react";
 import { BarList } from "@/common/components/bar-list";
+import { EmptyState } from "@/common/components/empty-state";
 import { LeetCodeLink } from "@/common/components/leetcode-link";
 import { StudentTopics } from "@nxtone/contest-ui/components/topics";
 import type { StudentDetail } from "@/modules/students/data";
@@ -35,20 +37,24 @@ export async function InteractionsSection({ d, student = false }: { d: StudentDe
   );
 }
 
-export function TestsSection({ d, student = false }: { d: StudentDetail; student?: boolean }) {
+export function TestsSection({ d, student = false, page = false }: { d: StudentDetail; student?: boolean; page?: boolean }) {
   const t = d.tests;
   const maxArea = Math.max(1, ...t.recurringAreas.map((a) => a.count));
   return (
     <section id="tests" aria-labelledby="tests-h" className="flex scroll-mt-6 flex-col gap-3.5">
-      <SectionHeading id="tests" title="Weekly tests" link={student ? undefined : { href: "/tests", label: "Weekly tests" }} />
+      <SectionHeading id="tests" title="Weekly tests" page={page} link={student ? undefined : { href: "/tests", label: "Weekly tests" }} />
       {!t.list.length ? (
-        <p className="rounded-xl border border-border bg-card px-4 py-3.5 text-sm text-muted-foreground">{student ? "No weekly test results yet." : "No weekly test results recorded for this student yet."}</p>
+        <EmptyState
+          icon={ClipboardList}
+          title="No weekly test results yet"
+          description={student ? "Your scores, the class average and the pass mark show here after your first weekly test." : "Results show here once this student's weekly tests are marked."}
+        />
       ) : (
       <>
       <div className="flex flex-wrap items-start gap-4">
         <div className="min-w-0 flex-[1_1_380px] rounded-xl border border-border bg-card p-4">
           <div className="mb-2 flex items-baseline justify-between gap-2">
-            <h3 className="text-[15px] font-bold">Score vs class average</h3>
+            <h3 className="text-[15px] font-semibold">Score vs class average</h3>
             <span className="text-xs text-muted-foreground">out of {t.max} · pass {t.passMark}</span>
           </div>
           <TestsChart data={t.list.map((x) => ({ key: x.key, score: x.total, classAvg: x.classAvg }))} passMark={t.passMark} max={t.max} />
@@ -57,7 +63,7 @@ export function TestsSection({ d, student = false }: { d: StudentDetail; student
           </p>
         </div>
         <div className="min-w-0 flex-[1_1_300px] rounded-xl border border-border bg-card p-4">
-          <h3 className="text-[15px] font-bold">Recurring improvement areas</h3>
+          <h3 className="text-[15px] font-semibold">Recurring improvement areas</h3>
           <p className="mb-3 text-xs text-muted-foreground">Across weekly tests</p>
           {t.recurringAreas.length ? (
             <BarList
@@ -87,7 +93,7 @@ export function TestsSection({ d, student = false }: { d: StudentDetail; student
               {[...t.list].reverse().map((x) => (
                 <tr key={x.key}>
                   <td className="border-b border-muted py-2.5 pr-2.5 pl-4">
-                    <span className="font-semibold">{x.name}</span>
+                    <span className="font-medium">{x.name}</span>
                     <div className="text-xs text-muted-foreground">
                       {x.date} · {x.by}
                     </div>
@@ -97,7 +103,7 @@ export function TestsSection({ d, student = false }: { d: StudentDetail; student
                       {m}
                     </td>
                   ))}
-                  <td className={cn("border-b border-muted px-2.5 py-2.5 font-bold tabular", x.belowPass && "text-warning")}>
+                  <td className={cn("border-b border-muted px-2.5 py-2.5 font-medium tabular", x.belowPass && "text-warning")}>
                     {x.total} / {t.max}
                   </td>
                   <td className="border-b border-muted px-2.5 py-2.5 text-sidebar-foreground">{x.areas.join(", ") || "—"}</td>
@@ -115,12 +121,12 @@ export function TestsSection({ d, student = false }: { d: StudentDetail; student
   );
 }
 
-export function ContestsSection({ d, student = false }: { d: StudentDetail; student?: boolean }) {
+export function ContestsSection({ d, student = false, page = false }: { d: StudentDetail; student?: boolean; page?: boolean }) {
   const c = d.contests;
   const stats: [string, string, boolean][] = [
     ["Rating", c.rating ? c.rating.toLocaleString("en-IN") : "—", false],
     ["Attended", `${c.attended} of ${c.of}`, false],
-    ["Absent streak", c.absentStreak ? `${c.absentStreak} contests` : "None", c.absentStreak >= 3],
+    ["Absent streak", c.absentStreak ? `${c.absentStreak} ${c.absentStreak === 1 ? "contest" : "contests"}` : "None", c.absentStreak >= 3],
     ["Best global rank", c.bestGlobal ? c.bestGlobal.toLocaleString("en-IN") : "—", false],
     ["Best college rank", c.bestCollege ? `#${c.bestCollege}` : "—", false],
     ["Avg solved", c.avgSolved !== null ? `${c.avgSolved.toFixed(1)} / 4` : "—", false],
@@ -129,6 +135,7 @@ export function ContestsSection({ d, student = false }: { d: StudentDetail; stud
     <section id="contests" aria-labelledby="contests-h" className="flex scroll-mt-6 flex-col gap-3.5">
       <SectionHeading
         id="contests"
+        page={page}
         title="LeetCode contests"
         extra={
           c.handle ? (
@@ -144,7 +151,7 @@ export function ContestsSection({ d, student = false }: { d: StudentDetail; stud
       <dl className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
         {stats.map(([label, value, warn]) => (
           <div key={label} className="rounded-xl border border-border bg-card px-3.5 py-3">
-            <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
+            <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
             <dd className={cn("font-heading text-xl font-semibold tabular", warn && "text-warning")}>{value}</dd>
           </div>
         ))}
@@ -167,10 +174,10 @@ export function ContestsSection({ d, student = false }: { d: StudentDetail; stud
                 {c.results.map((r) => (
                   <tr key={r.name}>
                     <td className="border-b border-muted py-2.5 pr-2.5 pl-4">
-                      <span className="font-semibold">{r.name}</span>
+                      <span className="font-medium">{r.name}</span>
                       <div className="text-xs text-muted-foreground">{r.date}</div>
                     </td>
-                    <td className={cn("border-b border-muted px-2.5 py-2.5 font-semibold", r.attended ? "text-accent-strong" : "text-warning")}>
+                    <td className={cn("border-b border-muted px-2.5 py-2.5 font-medium", r.attended ? "text-accent-strong" : "text-warning")}>
                       {r.attended ? "Attended" : "Absent"}
                     </td>
                     <td className="border-b border-muted px-2.5 py-2.5 tabular">{r.solved !== null ? `${r.solved} / 4` : "—"}</td>
@@ -184,7 +191,7 @@ export function ContestsSection({ d, student = false }: { d: StudentDetail; stud
         </div>
         {!student && c.contestId !== null ? null : (
           <div className="min-w-0 flex-[1_1_280px] rounded-xl border border-border bg-card p-4">
-            <h3 className="text-[15px] font-bold">Topics in contest problems</h3>
+            <h3 className="text-[15px] font-semibold">Topics in contest problems</h3>
             <p className="mb-3 text-xs text-muted-foreground">Solved / attempted, from LeetCode tags</p>
             {!c.tags.length ? <p className="text-sm text-muted-foreground">No contest problems attempted yet.</p> : null}
             <BarList
@@ -212,14 +219,14 @@ export function RecordsSection({ d }: { d: StudentDetail }) {
       <SectionHeading id="records" title="Records & history" />
       <div className="flex flex-wrap items-start gap-4">
         <div className="min-w-0 flex-[1_1_360px] rounded-xl border border-border bg-card p-4">
-          <h3 className="mb-3 text-[15px] font-bold">Roster details</h3>
+          <h3 className="mb-3 text-[15px] font-semibold">Roster details</h3>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[13px]">
             {r.roster.map(([k, v]) => {
               const handle = d.contests.handle;
               return (
                 <div key={k} className="contents">
                   <dt className="text-muted-foreground">{k}</dt>
-                  <dd className="font-semibold">
+                  <dd className="font-medium">
                     {k === "LeetCode handle" && handle && v.startsWith(handle) ? (
                       <>
                         <LeetCodeLink handle={handle} />
@@ -236,12 +243,12 @@ export function RecordsSection({ d }: { d: StudentDetail }) {
         </div>
         <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-4">
           <div className="rounded-xl border border-border bg-card p-4">
-            <h3 className="mb-2 text-[15px] font-bold">Instructor & mentor assignments</h3>
+            <h3 className="mb-2 text-[15px] font-semibold">Instructor & mentor assignments</h3>
             <ul>
               {r.assignments.map((a) => (
                 <li key={`${a.who}-${a.when}`} className="flex justify-between gap-2.5 border-b border-muted py-2 text-[13px] last:border-b-0">
                   <span>
-                    <span className="font-semibold">{a.who}</span> <span className="text-muted-foreground">· {a.role}</span>
+                    <span className="font-medium">{a.who}</span> <span className="text-muted-foreground">· {a.role}</span>
                   </span>
                   <span className="text-sidebar-foreground">{a.when}</span>
                 </li>
@@ -249,7 +256,7 @@ export function RecordsSection({ d }: { d: StudentDetail }) {
             </ul>
           </div>
           <div className="rounded-xl border border-border bg-card p-4">
-            <h3 className="mb-2 text-[15px] font-bold">Change log</h3>
+            <h3 className="mb-2 text-[15px] font-semibold">Change log</h3>
             <ul>
               {r.changeLog.map((c) => (
                 <li key={c.what} className="flex justify-between gap-2.5 border-b border-muted py-2 text-[13px] last:border-b-0">

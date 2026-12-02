@@ -41,7 +41,21 @@ const STANDING_DOT: Record<Standing, string> = {
 
 // ---------------------------------------------------------------- header
 
-export function HybridHeader({ d, stepLabel, logHref, title }: { d: StudentDetail; stepLabel: string | null; logHref: string | null; /** Instead of the name (the student's own page: "Hi, …"). */ title?: string }) {
+export function HybridHeader({
+  d,
+  stepLabel,
+  logHref,
+  title,
+  action,
+}: {
+  d: StudentDetail;
+  stepLabel: string | null;
+  logHref: string | null;
+  /** Instead of the name (the student's own page: "Hi, …"). */
+  title?: string;
+  /** The page's main action, top right (the student's own page: Raise request). */
+  action?: React.ReactNode;
+}) {
   const s = d.student;
   const step = d.snapshot.step;
   const where: { icon: typeof Layers; label: string; value: React.ReactNode }[] = [
@@ -59,48 +73,64 @@ export function HybridHeader({ d, stepLabel, logHref, title }: { d: StudentDetai
       ),
     },
   ];
+  const main =
+    action ??
+    (logHref ? (
+      <Link href={logHref} className="flex min-h-11 items-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/85">
+        Log interaction
+      </Link>
+    ) : null);
   return (
-    <section aria-label="Student profile" className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-border bg-card px-6 py-5">
-      <div className="flex min-w-0 flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-[28px] leading-tight font-semibold">{title ?? s.name}</h1>
-          <span className="rounded-md border border-border bg-surface-subtle px-2 py-0.5 font-mono text-xs text-muted-foreground">{s.niatId}</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-sidebar-foreground">
-          <span className="flex items-center gap-1.5">
-            <GraduationCap aria-hidden="true" className="size-4 text-muted-foreground" />
-            {s.college} · {s.section}
+    <section aria-label="Student profile" className="flex flex-col gap-6 rounded-2xl border border-border bg-card p-5 sm:p-7">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-4">
+          <span aria-hidden="true" className="hidden size-14 shrink-0 items-center justify-center rounded-2xl bg-accent font-heading text-lg font-semibold text-accent-strong sm:flex">
+            {s.name
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((w) => w[0])
+              .join("")
+              .toUpperCase()}
           </span>
-          {s.hall ? (
-            <span className="flex items-center gap-1.5">
-              <Building2 aria-hidden="true" className="size-4 text-muted-foreground" />
-              {s.hall}
-            </span>
-          ) : null}
-          <span className="flex items-center gap-1.5" title="Assigned instructor (POC)">
-            <User aria-hidden="true" className="size-4 text-muted-foreground" />
-            {s.instructor}
-          </span>
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-border bg-surface-subtle px-4 py-3 text-[13px] sm:grid-cols-4">
-          {where.map(({ icon: Icon, label, value }) => (
-            <div key={label} className="min-w-0">
-              <dt className="flex items-center gap-1 text-xs text-muted-foreground">
-                <Icon aria-hidden="true" className="size-3.5" />
-                {label}
-              </dt>
-              <dd className="mt-0.5 font-semibold">{value}</dd>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-[28px] leading-tight font-semibold">{title ?? s.name}</h1>
+              <span className="rounded-full bg-muted px-2.5 py-0.5 font-mono text-xs font-medium text-muted-foreground">{s.niatId}</span>
             </div>
-          ))}
-        </dl>
-        {logHref ? (
-          <Link href={logHref} className="flex min-h-11 items-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/85">
-            Log interaction
-          </Link>
-        ) : null}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-sidebar-foreground">
+              <span className="flex items-center gap-1.5">
+                <GraduationCap aria-hidden="true" className="size-4 text-muted-foreground" />
+                {s.college} · {s.section}
+              </span>
+              {s.hall ? (
+                <span className="flex items-center gap-1.5">
+                  <Building2 aria-hidden="true" className="size-4 text-muted-foreground" />
+                  {s.hall}
+                </span>
+              ) : null}
+              <span className="flex items-center gap-1.5" title="Assigned instructor (POC)">
+                <User aria-hidden="true" className="size-4 text-muted-foreground" />
+                <span>
+                  <span className="text-muted-foreground">POC </span>
+                  {s.instructor}
+                </span>
+              </span>
+            </div>
+          </div>
+        </div>
+        {main ? <div className="flex flex-wrap items-center gap-2">{main}</div> : null}
       </div>
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {where.map(({ icon: Icon, label, value }) => (
+          <div key={label} className="flex min-w-0 flex-col gap-1.5 rounded-xl bg-muted/50 px-4 py-3.5">
+            <dt className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <Icon aria-hidden="true" className="size-3.5" />
+              {label}
+            </dt>
+            <dd className="text-[15px] leading-snug font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
     </section>
   );
 }
@@ -143,25 +173,27 @@ export function NextSteps({ d, interactions }: { d: StudentDetail; interactions:
       ).filter(([, text]) => text.trim())
     : [];
   return (
-    <section aria-labelledby="next-h" className="flex flex-col gap-3 rounded-2xl border border-border bg-card px-5 py-5">
-      <h2 id="next-h" className="text-lg font-semibold">
-        What to work on next
-      </h2>
-      <p className="text-sm text-sidebar-foreground">{headline}</p>
+    <section aria-labelledby="next-h" className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
+      <div className="flex flex-col gap-1">
+        <h2 id="next-h" className="text-lg font-semibold">
+          What to work on next
+        </h2>
+        <p className="text-sm leading-relaxed text-sidebar-foreground">{headline}</p>
+      </div>
       {boxes.length ? (
         <div className="grid gap-3 md:grid-cols-2">
           {boxes.map(([title, text, cls]) => (
-            <div key={title} className={cn("flex flex-col gap-1.5 rounded-lg border px-3.5 py-3", cls)}>
-              <span className="text-xs font-bold">{title}</span>
-              <p className="text-[13px] leading-relaxed whitespace-pre-line">{cleanNote(text)}</p>
+            <div key={title} className={cn("flex flex-col gap-1.5 rounded-xl border px-4 py-3.5", cls)}>
+              <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{title}</span>
+              <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/85">{cleanNote(text)}</p>
             </div>
           ))}
         </div>
       ) : null}
       {reminders.length ? (
-        <ul className="flex flex-col gap-1.5">
+        <ul className="flex flex-col gap-2">
           {reminders.map((r) => (
-            <li key={r} className="rounded-lg border border-warning-border bg-warning-soft px-3 py-2 text-[13px] font-medium text-warning">
+            <li key={r} className="rounded-xl border border-warning-border bg-warning-soft px-4 py-2.5 text-[13px] font-medium text-warning">
               {r}
             </li>
           ))}
@@ -173,7 +205,8 @@ export function NextSteps({ d, interactions }: { d: StudentDetail; interactions:
 
 // ---------------------------------------------------------------- stat cards
 
-export function StatCards({ d, interactions }: { d: StudentDetail; interactions: Interaction[] }) {
+/** `student`: on the student portal the cards link to its own pages instead of sections further down. */
+export function StatCards({ d, interactions, student = false }: { d: StudentDetail; interactions: Interaction[]; student?: boolean }) {
   const today = todayIst();
   const n = interactions.length;
   const count = (status: Interaction["status"]) => interactions.filter((it) => it.status === status).length;
@@ -185,7 +218,7 @@ export function StatCards({ d, interactions }: { d: StudentDetail; interactions:
   const att = d.snapshot.attendance30d;
   const test = d.snapshot.latestTest;
   const cards: { label: string; value: React.ReactNode; sub: string; warn?: boolean; href?: string }[] = [
-    { label: "Interactions", value: n, sub: n ? `${longDate(dates[0])} → ${longDate(dates.at(-1)!)}` : "None logged yet", href: "#interactions" },
+    { label: "Interactions", value: n, sub: n ? `${longDate(dates[0])} → ${longDate(dates.at(-1)!)}` : "None logged yet", href: student ? "/me/interactions" : "#interactions" },
     { label: "Cleared", value: count("Cleared"), sub: pct(count("Cleared")) },
     { label: "Needs revisit", value: count("Need to Revisit"), sub: pct(count("Need to Revisit")), warn: count("Need to Revisit") > 0 },
     { label: "In progress", value: count("In Progress"), sub: pct(count("In Progress")) },
@@ -205,7 +238,7 @@ export function StatCards({ d, interactions }: { d: StudentDetail; interactions:
       value: att === null ? "—" : `${att}%`,
       sub: att === null ? "Nothing marked in 30 days" : "Last 30 days",
       warn: att !== null && att < 75,
-      href: "#attendance",
+      href: student ? "/me/attendance" : "#attendance",
     },
     {
       label: "Latest weekly test",
@@ -217,24 +250,24 @@ export function StatCards({ d, interactions }: { d: StudentDetail; interactions:
       ),
       sub: test === null ? "No results yet" : `Pass mark ${d.tests.passMark}`,
       warn: test !== null && test < d.tests.passMark,
-      href: "#tests",
+      href: student ? "/me/tests" : "#tests",
     },
   ];
   return (
-    <section aria-label="At a glance" className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
+    <section aria-label="At a glance" className="grid grid-cols-2 gap-3 md:grid-cols-4">
       {cards.map((c) => {
         const body = (
           <>
-            <span className="text-xs font-semibold text-muted-foreground">{c.label}</span>
-            <span className={cn("font-heading text-[26px] leading-tight font-semibold tabular", c.warn && "text-warning")}>{c.value}</span>
-            <span className="text-xs text-muted-foreground">{c.sub}</span>
+            <span className="text-xs font-medium text-muted-foreground">{c.label}</span>
+            <span className={cn("font-heading text-[28px] leading-tight font-semibold tabular", c.warn && "text-warning")}>{c.value}</span>
+            <span className="truncate text-xs text-muted-foreground">{c.sub}</span>
           </>
         );
-        const cls = "flex flex-col gap-0.5 rounded-xl border border-border bg-card px-4 py-3.5";
+        const cls = "flex min-w-0 flex-col gap-1 rounded-2xl border border-border bg-card px-5 py-4";
         return c.href ? (
-          <a key={c.label} href={c.href} className={cn(cls, "transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none")}>
+          <Link key={c.label} href={c.href} className={cn(cls, "transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none")}>
             {body}
-          </a>
+          </Link>
         ) : (
           <div key={c.label} className={cls}>
             {body}
@@ -308,13 +341,13 @@ export function Roadmap({ d, interactions }: { d: StudentDetail; interactions: I
   // Level history, shown beside the chosen level's detail.
   const history = d.progress.levelHistory.length ? (
     <div className="flex flex-col gap-2">
-      <h3 className="text-[15px] font-bold">Level history</h3>
+      <h3 className="text-[15px] font-semibold">Level history</h3>
       <ol className="flex flex-col gap-2.5">
         {d.progress.levelHistory.map((h, i) => (
           <li key={`${h.change}-${h.date}`} className="flex gap-2.5">
             <span className={cn("mt-1.5 size-2.5 shrink-0 rounded-full", i === 0 ? "bg-chart-4" : "bg-muted-foreground/40")} aria-hidden="true" />
             <span>
-              <span className="font-semibold">{h.change}</span> <span className="text-[13px] text-muted-foreground">· {h.date}</span>
+              <span className="text-sm font-medium">{h.change}</span> <span className="text-[13px] text-muted-foreground">· {h.date}</span>
             </span>
           </li>
         ))}
@@ -333,18 +366,18 @@ export function Roadmap({ d, interactions }: { d: StudentDetail; interactions: I
             {[
               started ? (
                 <span key="s">
-                  Started <b className="font-semibold text-foreground">{shortDay(started)}</b>
+                  Started <b className="font-medium text-foreground">{shortDay(started)}</b>
                 </span>
               ) : (
                 <span key="s">No interactions yet</span>
               ),
               ...clearedIn.map((c) => (
                 <span key={c.level}>
-                  cleared <b className="font-semibold text-foreground">Level {c.level}</b> in {plural(c.days, "day")}
+                  cleared <b className="font-medium text-foreground">Level {c.level}</b> in {plural(c.days, "day")}
                 </span>
               )),
               <span key="now">
-                now on <b className="font-semibold text-foreground">Level {s.level}</b>, {s.topic}
+                now on <b className="font-medium text-foreground">Level {s.level}</b>, {s.topic}
                 {s.level > 0 && d.snapshot.step ? `, step ${d.snapshot.step}` : ""}
               </span>,
               toGo ? <span key="go">{plural(toGo, "level")} to go</span> : null,
@@ -358,7 +391,7 @@ export function Roadmap({ d, interactions }: { d: StudentDetail; interactions: I
             <span>
               {cleared} of {total} levels complete
             </span>
-            <span className="font-semibold text-foreground tabular">{percent}%</span>
+            <span className="font-medium text-foreground tabular">{percent}%</span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label="Levels complete">
             <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
@@ -413,13 +446,14 @@ export function ActivityHeatmap({ interactions }: { interactions: Interaction[] 
           Interaction activity
         </h2>
         <span className="text-[13px] text-muted-foreground">
-          <b className="font-semibold text-foreground">{total}</b> {total === 1 ? "interaction" : "interactions"} on <b className="font-semibold text-foreground">{inWindow.length}</b>{" "}
+          <b className="font-medium text-foreground">{total}</b> {total === 1 ? "interaction" : "interactions"} on <b className="font-medium text-foreground">{inWindow.length}</b>{" "}
           {inWindow.length === 1 ? "day" : "days"} in the last year
         </span>
       </div>
-      <div className="overflow-x-auto">
+      {/* Narrow screens scroll it sideways, starting at the newest weeks (right to left scroll origin, the grid itself left to right). */}
+      <div className="overflow-x-auto [direction:rtl]">
         {/* Square cells: the 52 week columns share the width (at least 10px each; narrower screens scroll). */}
-        <div className="grid w-full min-w-[620px] gap-[3px]" style={{ gridTemplateColumns: `auto repeat(${WEEKS}, minmax(10px, 1fr))` }}>
+        <div className="grid w-full min-w-[620px] gap-[3px] [direction:ltr]" style={{ gridTemplateColumns: `auto repeat(${WEEKS}, minmax(10px, 1fr))` }}>
           <span />
           {weeks.map((w, i) => (
             <span key={w[0]} className="overflow-visible text-[11px] leading-4 whitespace-nowrap text-muted-foreground">
