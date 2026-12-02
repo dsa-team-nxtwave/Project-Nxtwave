@@ -8,7 +8,7 @@ Date : 27 Nov 2026
 
 "use client";
 
-import { Plus, X } from "lucide-react";
+import { Download, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -20,6 +20,7 @@ import { searchMatcher } from "@/common/lib/search";
 import { cn } from "@/common/lib/utils";
 import { setBatchAction } from "@/modules/top-k/actions";
 import { BATCHES, batchName, type BatchNo } from "@/modules/top-k/batches";
+import { downloadAllBatches, downloadBatchList } from "@/modules/top-k/export";
 
 /** One DSA batch student (or a student who could be added), only what the page shows. */
 export type TopKRow = {
@@ -171,9 +172,62 @@ function BatchControls({ s }: { s: TopKRow }) {
   );
 }
 
+type SortKey = "name" | "poc" | "level" | "attendance" | "last" | "contests" | "added";
+type Sort = { key: SortKey; dir: "asc" | "desc" };
+
+/** Never-interacted counts as the longest gap; no attendance record sorts below 0%. */
+const SORTS: Record<SortKey, (a: TopKRow, b: TopKRow) => number> = {
+  name: (a, b) => a.name.localeCompare(b.name),
+  poc: (a, b) => a.instructor.localeCompare(b.instructor) || a.name.localeCompare(b.name),
+  level: (a, b) => a.level - b.level || a.topic.localeCompare(b.topic),
+  attendance: (a, b) => (a.attendance30d ?? -1) - (b.attendance30d ?? -1),
+  last: (a, b) => (a.lastInteractionDays ?? 99999) - (b.lastInteractionDays ?? 99999),
+  contests: (a, b) => a.contestsAttended - b.contestsAttended,
+  added: (a, b) => (a.markedAt ?? "").localeCompare(b.markedAt ?? ""),
+};
+
+function sortRows(rows: TopKRow[], { key, dir }: Sort) {
+  const by = SORTS[key];
+  return [...rows].sort((a, b) => (dir === "asc" ? by(a, b) : by(b, a)) || a.name.localeCompare(b.name));
+}
+
+/** A column heading that sorts the table: click once for ascending, again for descending. */
+function SortHead({ label, k, sort, onSort, first }: { label: string; k: SortKey; sort: Sort; onSort: (s: Sort) => void; first?: boolean }) {
+  const on = sort.key === k;
+  return (
+    <th scope="col" aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={cn("border-b border-border px-3 py-2.5 font-semibold", first && "pl-5")}>
+      <button
+        type="button"
+        onClick={() => onSort({ key: k, dir: on && sort.dir === "asc" ? "desc" : "asc" })}
+        className={cn("inline-flex items-center gap-1 text-left hover:text-foreground", on && "text-foreground")}
+        title={`Sort by ${label.toLowerCase()}`}
+      >
+        {label}
+        <span aria-hidden="true" className={cn("text-[10px]", on ? "opacity-100" : "opacity-30")}>
+          {on && sort.dir === "desc" ? "▼" : "▲"}
+        </span>
+      </button>
+    </th>
+  );
+}
+
 const addedText = (s: TopKRow) => (s.source === "sheet" ? `Batch division sheet · ${day(s.markedAt)}` : s.source === "nxtrank" ? "From NxtRank" : `${day(s.markedAt)} · ${s.markedBy}`);
 
-function StudentTable({ rows, batch, showPoc, canEdit }: { rows: TopKRow[]; batch: BatchNo; showPoc: boolean; canEdit: (s: TopKRow) => boolean }) {
+function StudentTable({
+  rows,
+  batch,
+  showPoc,
+  canEdit,
+  sort,
+  onSort,
+}: {
+  rows: TopKRow[];
+  batch: BatchNo;
+  showPoc: boolean;
+  canEdit: (s: TopKRow) => boolean;
+  sort: Sort;
+  onSort: (s: Sort) => void;
+}) {
   const pg = usePages(rows, 15);
   const anyEdit = rows.some(canEdit);
   return (
@@ -183,10 +237,18 @@ function StudentTable({ rows, batch, showPoc, canEdit }: { rows: TopKRow[]; batc
           <caption className="sr-only">{batchName(batch)} batch students</caption>
           <thead>
             <tr className="bg-surface-subtle text-left text-xs text-muted-foreground">
-              {["Student", ...(showPoc ? ["POC (instructor)"] : []), "Level · topic", "DSA attendance · 30 days", "Last interaction", "Contests", "Added"].map((h) => (
-                <th key={h} scope="col" className="border-b border-border px-3 py-2.5 font-semibold first:pl-5">
-                  {h}
-                </th>
+              {(
+                [
+                  ["Student", "name"],
+                  ...(showPoc ? ([["POC (instructor)", "poc"]] as const) : []),
+                  ["Level · topic", "level"],
+                  ["DSA attendance · 30 days", "attendance"],
+                  ["Last interaction", "last"],
+                  ["Contests", "contests"],
+                  ["Added", "added"],
+                ] as const
+              ).map(([label, k], i) => (
+                <SortHead key={k} label={label} k={k} sort={sort} onSort={onSort} first={i === 0} />
               ))}
               {anyEdit ? (
                 <th scope="col" className="border-b border-border py-2.5 pr-5 pl-3 text-right font-semibold">
@@ -284,6 +346,10 @@ export function TopKBoard({
   // No interaction logged from … to … (both days included); empty = no date filter.
   const [quietFrom, setQuietFrom] = useState("");
   const [quietTo, setQuietTo] = useState("");
+  const [topic, setTopic] = useState("");
+  // DSA attendance, last 30 days: "" any, "below" under 75%, "above" 75% and over, "none" no record.
+  const [att, setAtt] = useState("");
+  const [sort, setSort] = useState<Sort>({ key: "poc", dir: "asc" });
   const today = todayIst();
 
   const rows = all.filter((s) => s.batch === batch);
@@ -292,17 +358,40 @@ export function TopKBoard({
   const instructors = [...new Set(rows.map((s) => s.instructor))].sort();
   const quietOn = !!(quietFrom || quietTo);
   const quiet = (s: TopKRow) => !quietOn || !s.interactionDays.some((d) => (!quietFrom || d >= quietFrom) && (!quietTo || d <= quietTo));
+  const topics = [...new Set(rows.map((s) => s.topic))].sort();
+  const attOk = (s: TopKRow) =>
+    att === "" || (att === "none" ? s.attendance30d === null : s.attendance30d !== null && (att === "below" ? s.attendance30d < 75 : s.attendance30d >= 75));
   const match = searchMatcher(q);
   const shown = rows.filter(
-    (s) => (!instructor || s.instructor === instructor) && (level === "" || s.level === Number(level)) && quiet(s) && match(s.name, s.niatId, s.instructor, s.section, s.college, s.topic),
+    (s) =>
+      (!instructor || s.instructor === instructor) &&
+      (level === "" || s.level === Number(level)) &&
+      (!topic || s.topic === topic) &&
+      attOk(s) &&
+      quiet(s) &&
+      match(s.name, s.niatId, s.instructor, s.section, s.college, s.topic),
   );
+  const sorted = sortRows(shown, sort);
   const canEdit = (s: TopKRow) => canAdd && (editsAll || s.instructor === me);
   const quietLabel = quietFrom && quietTo ? `${ymdLabel(quietFrom)} – ${ymdLabel(quietTo)}` : quietFrom ? `since ${ymdLabel(quietFrom)}` : quietTo ? `up to ${ymdLabel(quietTo)}` : "";
+  const [downloading, setDownloading] = useState(false);
+  const download = async (every: boolean) => {
+    setDownloading(true);
+    try {
+      if (every) await downloadAllBatches(all);
+      else await downloadBatchList(sorted, batch, shown.length !== rows.length);
+    } catch {
+      toast.error("Couldn't make the Excel file. Try again.");
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const pickBatch = (n: BatchNo) => {
     setBatchTab(n);
     setLevel("");
     setInstructor("");
+    setTopic("");
     try {
       const url = new URL(window.location.href);
       url.searchParams.set("batch", BATCHES.find((b) => b.n === n)!.key);
@@ -362,6 +451,20 @@ export function TopKBoard({
                   </option>
                 ))}
               </select>
+              <select value={topic} onChange={(e) => setTopic(e.target.value)} aria-label="Current topic" className={cn(field, "w-full sm:w-52")}>
+                <option value="">All topics</option>
+                {topics.map((t) => (
+                  <option key={t} value={t}>
+                    {t} ({rows.filter((s) => s.topic === t).length})
+                  </option>
+                ))}
+              </select>
+              <select value={att} onChange={(e) => setAtt(e.target.value)} aria-label="DSA attendance, last 30 days" className={cn(field, "w-full sm:w-48")}>
+                <option value="">Any attendance</option>
+                <option value="below">Below 75%</option>
+                <option value="above">75% and above</option>
+                <option value="none">No attendance record</option>
+              </select>
               <select value={instructor} onChange={(e) => setInstructor(e.target.value)} aria-label="Instructor (POC)" className={cn(field, "w-full sm:w-56")}>
                 <option value="">All instructors</option>
                 {instructors.map((n) => (
@@ -416,6 +519,28 @@ export function TopKBoard({
             ) : (
               <span className="text-xs text-muted-foreground">Pick dates to list the students with no interaction logged in that period.</span>
             )}
+            <div className="ml-auto flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={downloading || !shown.length}
+                onClick={() => download(false)}
+                title="The list below, with its filters and sort order"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              >
+                <Download aria-hidden="true" className="size-3.5" />
+                Download Excel{shown.length !== rows.length ? ` (${shown.length})` : ""}
+              </button>
+              <button
+                type="button"
+                disabled={downloading || !all.length}
+                onClick={() => download(true)}
+                title="Titan, Platinum and Diamond, a sheet each"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-input px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                <Download aria-hidden="true" className="size-3.5" />
+                All Batches
+              </button>
+            </div>
           </div>
         </div>
         {!rows.length ? (
@@ -434,7 +559,15 @@ export function TopKBoard({
             }}
           />
         ) : (
-          <StudentTable key={`${batch}|${instructor}|${level}|${q}|${quietFrom}|${quietTo}`} rows={shown} batch={batch} showPoc canEdit={canEdit} />
+          <StudentTable
+            key={`${batch}|${instructor}|${level}|${topic}|${att}|${q}|${quietFrom}|${quietTo}|${sort.key}|${sort.dir}`}
+            rows={sorted}
+            batch={batch}
+            showPoc
+            canEdit={canEdit}
+            sort={sort}
+            onSort={setSort}
+          />
         )}
       </section>
     </div>
