@@ -45,7 +45,7 @@ import {
   staffChoices,
   type AdminFilter,
 } from "@nxtone/interactions-ui/requests/data";
-import { OpenRequestButton, QueueTab, RequestStatusPill } from "@nxtone/interactions-ui/requests/components/queue";
+import { OpenRequestButton, OpenRequestOnLoad, QueueTab, RequestStatusPill } from "@nxtone/interactions-ui/requests/components/queue";
 import { SlotsPanel } from "@nxtone/interactions-ui/requests/components/slots";
 import { CooldownsPanel } from "@nxtone/interactions-ui/requests/components/cooldowns";
 import { SetupNotice } from "@nxtone/interactions-ui/requests/components/setup-notice";
@@ -166,9 +166,12 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   }
   const tabs = tabsFor(user, approvals, inactive);
   const tab = tabs.find((t) => t.key === one(params.tab)) ?? tabs[0];
+  // From a notification (?request=…): that request opens straight away (the drawer checks it's yours to see).
+  const fromLink = one(params.request);
 
   return (
     <>
+      {fromLink && /^\d{1,18}$/.test(fromLink) ? <OpenRequestOnLoad id={fromLink} /> : null}
       <PageHeader
         title="Interaction requests"
         actions={

@@ -9,6 +9,8 @@ Date : 17 Nov 2026
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { StatusPill } from "@/common/components/chips";
@@ -22,9 +24,13 @@ import { markReadAction } from "../actions";
 import { INBOX_POLL_MS, inboxKey, messagesApi, timeAgo } from "../api";
 import { PRIORITY_INFO } from "../audience";
 
-/** Messages sent to the signed-in person. Opening one marks it read. */
+/**
+ * Messages sent to the signed-in person. Opening one marks it read (the bell's count drops at once).
+ * An automatic message with a link (a new interaction request, …) opens what it is about.
+ */
 export function Inbox() {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const q = useQuery({ queryKey: inboxKey, queryFn: messagesApi.inbox, refetchInterval: INBOX_POLL_MS });
   const [open, setOpen] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -36,6 +42,17 @@ export function Inbox() {
       if (!result.ok) toast.error(result.error);
       else if (ack) toast.success("Acknowledged.");
       await queryClient.invalidateQueries({ queryKey: inboxKey });
+    });
+  }
+
+  /** Mark read without a toast (it fails quietly while viewing as someone), then go to the message's page. */
+  function follow(id: string, unread: boolean, link: string) {
+    startTransition(async () => {
+      if (unread) {
+        await markReadAction(id, false);
+        await queryClient.invalidateQueries({ queryKey: inboxKey });
+      }
+      router.push(link);
     });
   }
 
@@ -60,6 +77,7 @@ export function Inbox() {
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => {
+                  if (m.link && !m.requireAck) return follow(m.id, !m.readAt, m.link);
                   setOpen(expanded ? null : m.id);
                   if (!m.readAt) act(m.id, false);
                 }}
@@ -75,6 +93,12 @@ export function Inbox() {
                   </span>
                 </span>
                 <span className="flex items-center gap-2">
+                  {m.link && !m.requireAck ? (
+                    <span className="inline-flex items-center gap-0.5 text-[13px] font-medium text-primary">
+                      Open
+                      <ChevronRight aria-hidden="true" className="size-4" />
+                    </span>
+                  ) : null}
                   {m.priority !== "normal" ? <StatusPill tone={m.priority === "urgent" ? "warning" : "accent"}>{PRIORITY_INFO[m.priority].label}</StatusPill> : null}
                   {m.requireAck ? <StatusPill tone={m.ackAt ? "accent" : "warning"}>{m.ackAt ? "Acknowledged" : "Needs acknowledgement"}</StatusPill> : null}
                 </span>

@@ -7,7 +7,7 @@ Date : 02 Dec 2026
 */
 
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight } from "lucide-react";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { EmptyState } from "@/common/components/empty-state";
@@ -125,6 +125,19 @@ function TicketTable({ rows, caption, extra }: { rows: Ticket[]; caption: string
   );
 }
 
+/** The All halls table's columns, each sortable. */
+type HallSortKey = "hall" | "sdis" | "open" | "accepted" | "inProgress" | "waiting" | "raisedToday" | "clearedToday";
+const HALL_SORTS: { key: HallSortKey; label: string }[] = [
+  { key: "hall", label: "Hall" },
+  { key: "sdis", label: "SDIs" },
+  { key: "open", label: "Open" },
+  { key: "accepted", label: "Accepted" },
+  { key: "inProgress", label: "In progress" },
+  { key: "waiting", label: "Waiting for student" },
+  { key: "raisedToday", label: "Raised today" },
+  { key: "clearedToday", label: "Cleared today" },
+];
+
 const minutes = (m: number | null) => (m == null ? "—" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
 async function Content({ searchParams }: { searchParams: Promise<SearchParamsRecord> }) {
@@ -232,6 +245,18 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     const [byHall, today, week, active] = await Promise.all([hallStats(), ticketStats(1), ticketStats(7), allActive()]);
     const f = typeof params.hall === "string" ? params.hall : "";
     const shown = f ? active.filter((t) => `${t.college}|${t.hall}` === f) : active;
+    // Sorting: a column header sorts by it (numbers biggest first, the hall A–Z); again flips it.
+    const sortKey = HALL_SORTS.some((c) => c.key === params.sort) ? (params.sort as HallSortKey) : "hall";
+    const dir: "asc" | "desc" = params.dir === "asc" || params.dir === "desc" ? params.dir : sortKey === "hall" ? "asc" : "desc";
+    const halls = [...byHall].sort((a, b) => {
+      const d = sortKey === "hall" ? 0 : (a[sortKey] as number) - (b[sortKey] as number);
+      const tie = byHall.indexOf(a) - byHall.indexOf(b); // the usual hall order
+      return (dir === "asc" ? 1 : -1) * (d || tie);
+    });
+    const sortHref = (key: HallSortKey) => {
+      const next = key === sortKey ? (dir === "asc" ? "desc" : "asc") : key === "hall" ? "asc" : "desc";
+      return `/doubts?tab=halls&sort=${key}&dir=${next}${f ? `&hall=${encodeURIComponent(f)}` : ""}`;
+    };
     body = (
       <>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -245,23 +270,41 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
             <caption className="sr-only">Tickets by hall</caption>
             <thead className="text-left text-xs text-muted-foreground">
               <tr className="border-b border-border">
-                <th className="px-4 py-2.5 font-medium">Hall</th>
-                <th className="px-4 py-2.5 text-right font-medium">SDIs</th>
-                <th className="px-4 py-2.5 text-right font-medium">Open</th>
-                <th className="px-4 py-2.5 text-right font-medium">Accepted</th>
-                <th className="px-4 py-2.5 text-right font-medium">In progress</th>
-                <th className="px-4 py-2.5 text-right font-medium">Waiting for student</th>
-                <th className="px-4 py-2.5 text-right font-medium">Raised today</th>
-                <th className="px-4 py-2.5 text-right font-medium">Cleared today</th>
+                {HALL_SORTS.map((c) => {
+                  const on = c.key === sortKey;
+                  const Icon = !on ? ArrowUpDown : dir === "asc" ? ArrowUp : ArrowDown;
+                  return (
+                    <th
+                      key={c.key}
+                      scope="col"
+                      aria-sort={on ? (dir === "asc" ? "ascending" : "descending") : "none"}
+                      className={cn("px-2 py-1.5 font-medium", c.key !== "hall" && "text-right")}
+                    >
+                      <Link
+                        href={sortHref(c.key)}
+                        scroll={false}
+                        title={`Sort by ${c.label.toLowerCase()}`}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-muted hover:text-foreground",
+                          on && "text-primary",
+                          c.key !== "hall" && "flex-row-reverse",
+                        )}
+                      >
+                        {c.label}
+                        <Icon aria-hidden="true" className={cn("size-3.5", !on && "opacity-40")} />
+                      </Link>
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
-              {byHall.map((h) => {
+              {halls.map((h) => {
                 const key = `${h.college}|${h.hall}`;
                 return (
                   <tr key={key} className={cn("border-b border-border/60 last:border-0", f === key && "bg-accent/40")}>
                     <td className="px-4 py-2.5">
-                      <Link href={`/doubts?tab=halls${f === key ? "" : `&hall=${encodeURIComponent(key)}`}`} className="font-medium hover:underline">
+                      <Link href={`/doubts?tab=halls&sort=${sortKey}&dir=${dir}${f === key ? "" : `&hall=${encodeURIComponent(key)}`}`} scroll={false} className="font-medium hover:underline">
                         {h.college} · {h.hall}
                       </Link>
                     </td>

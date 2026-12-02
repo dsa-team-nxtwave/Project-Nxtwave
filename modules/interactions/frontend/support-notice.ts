@@ -40,7 +40,7 @@ export async function notifyPocOfSupport(user: SessionUser, it: Interaction): Pr
        ), m AS (
          INSERT INTO core.messages (sender_staff_id, sender_name, subject, body, priority, require_ack, also_email, audience, audience_label)
          SELECT NULL, 'Interactions', $3, $4, 'normal', false, false,
-                jsonb_build_object('mode', 'people', 'ids', (SELECT jsonb_agg(id::text) FROM r), 'source', 'interactions'), 'Interactions (automatic)'
+                jsonb_build_object('mode', 'people', 'ids', (SELECT jsonb_agg(id::text) FROM r), 'source', 'interactions', 'link', '/students/' || $1), 'Interactions (automatic)'
          WHERE EXISTS (SELECT 1 FROM r) RETURNING id
        )
        INSERT INTO core.message_recipients (message_id, staff_id) SELECT m.id, r.id FROM m CROSS JOIN r`,

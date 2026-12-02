@@ -295,6 +295,12 @@ function QueueSkeleton() {
 
 // ---------------------------------------------------------------- details drawer
 
+/** Opens one request's drawer as the page loads (Interaction requests ?request=…, from a notification). */
+export function OpenRequestOnLoad({ id }: { id: string }) {
+  const [open, setOpen] = useState<string | null>(id);
+  return <RequestSheet id={open} onClose={() => setOpen(null)} />;
+}
+
 /** The details drawer for one request (also opened from the admin table). */
 export function RequestSheet({ id, onClose }: { id: string | null; onClose: () => void }) {
   const q = useQuery({
@@ -424,7 +430,19 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
         {/* Actions: only the ones the server allows for this person and this state. */}
         <div className="flex flex-wrap gap-2">
           {allowed.start ? (
-            <Button disabled={pending} onClick={() => run(() => startRequestAction(item.id))}>
+            <Button
+              disabled={pending}
+              onClick={() =>
+                // Started: go straight to logging it for this student (saving marks the request Taken).
+                run(
+                  () => startRequestAction(item.id),
+                  () => {
+                    onClose();
+                    router.push(`/log-interaction?niat=${item.niatId}&request=${item.id}`);
+                  },
+                )
+              }
+            >
               <Play /> Start interaction
             </Button>
           ) : null}

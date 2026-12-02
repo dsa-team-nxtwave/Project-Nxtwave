@@ -692,7 +692,10 @@ async function event(db: Db, requestId: string, who: Person, kind: RequestEvent[
  * the person acting, never to anyone inactive. It sits in a savepoint: if it fails, the action itself
  * still goes through and the error is only logged.
  */
-async function notify(db: Db, to: (string | null)[], actor: Actor, subject: string, body: string) {
+/** Where a notification opens: the request itself on Interaction requests. */
+const requestLink = (id: string) => `/interaction-requests?request=${id}`;
+
+async function notify(db: Db, to: (string | null)[], actor: Actor, subject: string, body: string, link?: string) {
   const self = actor.kind === "staff" ? staffId(actor.user) : null;
   const ids = [...new Set(to.filter((id): id is string => !!id && /^\d+$/.test(id) && id !== self))];
   if (!ids.length) return;
@@ -707,7 +710,7 @@ async function notify(db: Db, to: (string | null)[], actor: Actor, subject: stri
          WHERE EXISTS (SELECT 1 FROM r) RETURNING id
        )
        INSERT INTO core.message_recipients (message_id, staff_id) SELECT m.id, r.id FROM m CROSS JOIN r`,
-      [ids, subject.slice(0, 200), body.slice(0, 4000), JSON.stringify({ mode: "people", ids, source: "interaction_requests" })],
+      [ids, subject.slice(0, 200), body.slice(0, 4000), JSON.stringify({ mode: "people", ids, source: "interaction_requests", ...(link ? { link } : {}) })],
     );
     await db.query("RELEASE SAVEPOINT notify");
   } catch (err) {
@@ -804,6 +807,7 @@ async function recordOutcome(
       { kind: "staff", user },
       `Waiting for your approval: ${who}`,
       `${user.name} marked the interaction request of ${who} as Not taken.\nReason: ${outcome.reason}\n\n${OPEN_PAGE} → Pending approvals to approve or reject it.`,
+      requestLink(r.id),
     );
   }
   if (direct) await event(db, r.id, { kind: "staff", user }, "status", outcome.kind === "taken" ? "Completed" : finalStatus === "no_show" ? "Missed (no-show)" : "Not taken", false);
@@ -877,7 +881,7 @@ export async function decide(user: SessionUser, id: string, decision: "approve" 
       await releaseSeat(db, r.slot_id);
       await event(db, id, actor, "approval", `Rejected Not taken: ${text}`, true);
       await event(db, id, actor, "reassignment", `Handed to ${t.name}`, false);
-      await notifyHandover(db, t.id, actor, r.niat_id);
+      await notifyHandover(db, t.id, actor, r.niat_id, id);
       return { ok: true as const, message: `Rejected and handed to ${t.name}. It's in their queue as Ready.` };
     }
     if (decision === "reject") {
@@ -897,6 +901,7 @@ export async function decide(user: SessionUser, id: string, decision: "approve" 
         actor,
         `Outcome rejected: ${who}`,
         `${user.name} rejected your ${r.sdi_outcome === "taken" ? "Taken" : "Not taken"} outcome for ${who}.\nReason: ${text}\n\n${back === "ready" ? "It's back in your queue as Ready." : "It's back with you as In progress."} ${OPEN_PAGE} to resolve it.`,
+        requestLink(id),
       );
       return { ok: true as const, message: back === "ready" ? "Rejected. It's back in the POC's queue." : "Rejected. It's back with the POC to resolve." };
     }
@@ -928,7 +933,7 @@ export async function decide(user: SessionUser, id: string, decision: "approve" 
       await releaseSeat(db, r.slot_id);
       await event(db, id, actor, "approval", `Approved Not taken: ${text}`, true);
       await event(db, id, actor, "reassignment", `Handed to ${t.name}`, false);
-      await notifyHandover(db, t.id, actor, r.niat_id);
+      await notifyHandover(db, t.id, actor, r.niat_id, id);
       return { ok: true as const, message: `Approved and handed to ${t.name}. It's in their queue as Ready.` };
     }
     const final: RequestStatus = r.not_taken_kind === "no_show" ? "no_show" : "not_taken";
@@ -942,10 +947,10 @@ export async function decide(user: SessionUser, id: string, decision: "approve" 
   });
 }
 
-async function notifyHandover(db: Db, to: string, actor: Person, niatId: string) {
+async function notifyHandover(db: Db, to: string, actor: Person, niatId: string, requestId: string) {
   if (actor.kind !== "staff") return;
   const who = await studentLabel(db, niatId);
-  await notify(db, [to], actor, `Request handed to you: ${who}`, `${actor.user.name} handed the interaction request of ${who} to you. It's in your queue as Ready.\n\n${OPEN_PAGE} → Upcoming to pick it up.`);
+  await notify(db, [to], actor, `Request handed to you: ${who}`, `${actor.user.name} handed the interaction request of ${who} to you. It's in your queue as Ready.\n\n${OPEN_PAGE} → Upcoming to pick it up.`, requestLink(requestId));
 }
 
 /** A Senior SDI (or an admin) nudges the responsible SDI: an in-app message, and a line in the request's history. */
@@ -965,6 +970,7 @@ export async function remindSdi(user: SessionUser, id: string): Promise<Done> {
       { kind: "staff", user },
       `Reminder: ${who} is waiting`,
       `${user.name} is reminding you about the interaction request of ${who}. Please pick it up, or record why it can't be taken.\n\n${OPEN_PAGE} to act on it.`,
+      requestLink(id),
     );
     await event(db, id, { kind: "staff", user }, "note", `Reminder sent to ${rows[0]?.name ?? "the SDI"}`, true);
     return { ok: true as const, message: `Reminder sent to ${rows[0]?.name ?? "the SDI"}.` };
@@ -987,7 +993,7 @@ export async function reassign(user: SessionUser, id: string, to: string): Promi
     await db.query("UPDATE core.interaction_requests SET sdi_id = $2::bigint, senior_id = $3::bigint, slot_id = NULL WHERE id = $1::bigint", [id, t.id, senior]);
     await releaseSeat(db, r.slot_id);
     await event(db, id, { kind: "staff", user }, "reassignment", `Handed to ${t.name}`, false);
-    await notifyHandover(db, t.id, { kind: "staff", user }, r.niat_id);
+    await notifyHandover(db, t.id, { kind: "staff", user }, r.niat_id, id);
     return { ok: true as const, message: `Handed to ${t.name}.` };
   });
 }
@@ -1631,6 +1637,7 @@ export async function raiseRequest(student: StudentUser, input: { subtopicIds: s
       { kind: "student", student },
       `New interaction request: ${who}`,
       `${who} raised an interaction request ${slotId ? `for your slot on ${slotLabel} (IST)` : "in your open queue"}.\nTopics: ${ordered.map((t) => t.subtopic).join(", ")}${note ? `\nNote: ${note}` : ""}\n\n${OPEN_PAGE} → Upcoming to pick it up.`,
+      requestLink(id),
     );
     return { ok: true as const, message: `Request raised. ${poc.name} will pick it up${slotId ? " in your slot" : " from the open queue"}.`, id };
   });

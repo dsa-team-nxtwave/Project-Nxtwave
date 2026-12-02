@@ -199,7 +199,8 @@ export async function sendMessage(user: SessionUser, input: SendInput): Promise<
   return { ok: true, message };
 }
 
-export type InboxItem = Omit<Message, "recipients"> & { readAt: string | null; ackAt: string | null };
+/** `link`: where an automatic message opens (its request, its student); null for messages people wrote. */
+export type InboxItem = Omit<Message, "recipients"> & { readAt: string | null; ackAt: string | null; link: string | null };
 
 type MessageRow = {
   id: string;
@@ -237,13 +238,20 @@ export async function inbox(user: SessionUser): Promise<InboxItem[]> {
     if (!user.viewedBy) {
       await db.query("UPDATE core.message_recipients SET delivered_at = now() WHERE staff_id = $1 AND delivered_at IS NULL", [user.id]);
     }
-    const { rows } = await db.query<MessageRow & { read_at: string | null; acked_at: string | null }>(
-      `SELECT ${MESSAGE_COLUMNS}, r.read_at, r.acked_at
+    // Older automatic messages have no link of their own: they open their page.
+    const { rows } = await db.query<MessageRow & { read_at: string | null; acked_at: string | null; link: string | null }>(
+      `SELECT ${MESSAGE_COLUMNS}, r.read_at, r.acked_at,
+              COALESCE(m.audience->>'link', CASE m.audience->>'source'
+                WHEN 'interaction_requests' THEN '/interaction-requests' || COALESCE('?request=' || (
+                  SELECT max(ir.id)::text FROM core.interaction_requests ir
+                  WHERE ir.niat_id = substring(m.subject from '[(](N[0-9]{2}H[0-9]{2}[AB][0-9]{4})[)]')), '')
+                WHEN 'interactions' THEN COALESCE('/students/' || substring(m.subject from '[(](N[0-9]{2}H[0-9]{2}[AB][0-9]{4})[)]'), '/interactions')
+              END) AS link
        FROM core.message_recipients r JOIN core.messages m ON m.id = r.message_id
        WHERE r.staff_id = $1 ORDER BY m.created_at DESC LIMIT 200`,
       [user.id],
     );
-    return rows.map((r) => ({ ...toMessage(r), readAt: iso(r.read_at), ackAt: iso(r.acked_at) }));
+    return rows.map((r) => ({ ...toMessage(r), readAt: iso(r.read_at), ackAt: iso(r.acked_at), link: r.link && r.link.startsWith("/") ? r.link : null }));
   }
   const me = await meIn(user);
   if (!me) return [];
@@ -255,7 +263,7 @@ export async function inbox(user: SessionUser): Promise<InboxItem[]> {
     r.deliveredAt ??= now;
     const { recipients: _omit, ...rest } = m;
     void _omit;
-    out.push({ ...rest, readAt: r.readAt, ackAt: r.ackAt });
+    out.push({ ...rest, readAt: r.readAt, ackAt: r.ackAt, link: null });
   }
   return out;
 }
