@@ -71,7 +71,7 @@ export const NAV: NavSection[] = [
       { href: "/tests", label: "Weekly tests", icon: "tests", roles: EVERYONE },
       { href: "/contests", label: "Contests", icon: "contests", roles: EVERYONE },
       // Everyone sees every Titan batch student; instructors mark their own, Senior SDIs their team, admins anyone.
-      { href: "/top-k", label: "Titan batch", icon: "topk", roles: EVERYONE },
+      { href: "/titan-batch", label: "Titan batch", icon: "topk", roles: EVERYONE },
     ],
   },
   {
@@ -112,8 +112,9 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
       { href: "/interactions" },
       { href: "/contests" },
       { href: "/tests" },
-      { href: "/top-k" },
+      { href: "/titan-batch" },
       { href: "/interaction-requests" },
+      { href: "/doubts" },
       { href: "/admin/messages" },
     ],
   },
@@ -123,7 +124,6 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
       { href: "/students" },
       // Mark hall, Calendar, Terms, Internships, Students, Import & export.
       { href: "/attendance", label: "Attendance records" },
-      { href: "/doubts" },
       { href: "/log-interaction" },
       { href: "/admin/assignments" },
       { href: "/admin/staff" },

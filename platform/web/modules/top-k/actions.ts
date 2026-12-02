@@ -18,7 +18,7 @@ export async function markTopKAction(niatIds: string[], on: boolean): Promise<Ma
   if (blocked) return blocked;
   const result = await setTopK(await getSessionUser(), niatIds, on);
   if (result.ok) {
-    revalidatePath("/top-k");
+    revalidatePath("/titan-batch");
     revalidatePath("/contests");
   }
   return result;

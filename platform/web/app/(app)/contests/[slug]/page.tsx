@@ -23,7 +23,7 @@ async function Content({ params }: { params: Promise<{ slug: string }> }) {
   // Admins publish or discard held scans; anyone with students of their own starts on "My students"
   // (as NxtOne assigns them). Only the super admin rescans (enforced again in modules/contest/frontend/service.ts).
   // "Titan batch" scope: the viewer's Titan batch (everyone's for senior instructors and admins).
-  const topK = canAccess(user.role, "/top-k") && (await topKReady()) ? await topKIds(user) : [];
+  const topK = canAccess(user.role, "/titan-batch") && (await topKReady()) ? await topKIds(user) : [];
   return <ContestView slug={slug} canReview={isAdminRole(user.role)} canRescan={user.role === "owner" && !user.viewedBy} myIds={await myStudentIds(user)} topKIds={topK} />;
 }
 

@@ -194,7 +194,7 @@ async function TopKContests({ students, seesAll, poc, db, ready }: { students: T
         <p className="text-[13px] text-muted-foreground">
           {whose} · {fmt(ids.length)} students
           {missing > 0 ? ` · ${missing} not in the contest tracker` : ""} ·{" "}
-          <Link href="/top-k" className="font-semibold text-primary hover:text-accent-strong">
+          <Link href="/titan-batch" className="font-semibold text-primary hover:text-accent-strong">
             Manage Titan batch →
           </Link>
         </p>
@@ -330,7 +330,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     ["all", "All contests"],
     ...(db ? ([["colleges", "By college"]] as [View, string][]) : []),
     ["topics", "Topics"],
-    ...(canAccess(user.role, "/top-k") ? ([["topk", "Titan batch"]] as [View, string][]) : []),
+    ...(canAccess(user.role, "/titan-batch") ? ([["topk", "Titan batch"]] as [View, string][]) : []),
   ];
   const asked = typeof params.view === "string" ? (params.view as View) : null;
   const view: View = asked && views.some(([k]) => k === asked) ? asked : hasMine ? "mine" : "all";
