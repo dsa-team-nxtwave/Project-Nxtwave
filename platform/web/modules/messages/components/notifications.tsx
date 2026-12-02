@@ -11,7 +11,8 @@ Date : 17 Nov 2026
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Megaphone } from "lucide-react";
 import Link from "next/link";
-import { useTransition } from "react";
+import { useEffect, useRef, useTransition } from "react";
+import { arrived, playChime, primeChime } from "@/common/lib/chime";
 import { toast } from "sonner";
 import { Button } from "@/common/ui/button";
 import { markReadAction } from "../actions";
@@ -26,6 +27,16 @@ function useInbox() {
 export function MessageBell() {
   const q = useInbox();
   const unread = q.data?.unread ?? 0;
+  const doubtsOpen = q.data?.doubtsOpen ?? 0;
+  // A soft chime when a new message arrives or a new doubt comes into the hall queue (common/lib/chime.ts).
+  const last = useRef<{ unread: number; doubtsOpen: number } | null>(null);
+  useEffect(() => primeChime(), []);
+  useEffect(() => {
+    if (!q.data) return;
+    const now = { unread, doubtsOpen };
+    if (arrived(last.current, now)) playChime();
+    last.current = now;
+  }, [q.data, unread, doubtsOpen]);
   return (
     <Link
       href="/messages"

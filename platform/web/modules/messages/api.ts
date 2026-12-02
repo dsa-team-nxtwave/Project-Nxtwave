@@ -8,7 +8,8 @@ Date : 17 Nov 2026
 
 import { apiFetch } from "@/common/lib/api-client";
 import { INBOX_KEY } from "@/common/lib/live";
-import type { InboxItem, SentItem } from "./data";
+import type { BellData } from "./bell";
+import type { SentItem } from "./data";
 
 /**
  * Polling intervals. A realtime channel (Ably/Pusher, ARCHITECTURE §4.6) will push
@@ -16,7 +17,7 @@ import type { InboxItem, SentItem } from "./data";
  */
 
 export const messagesApi = {
-  inbox: () => apiFetch<{ messages: InboxItem[]; unread: number }>("/api/messages/inbox"),
+  inbox: () => apiFetch<BellData>("/api/messages/inbox"),
   sent: () => apiFetch<{ sent: SentItem[] }>("/api/messages/sent"),
 };
 

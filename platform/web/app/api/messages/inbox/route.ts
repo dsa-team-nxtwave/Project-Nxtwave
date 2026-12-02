@@ -7,12 +7,11 @@ Date : 17 Nov 2026
 */
 
 import { getOptionalSessionUser } from "@/common/auth/session";
-import { inbox } from "@/modules/messages/data";
+import { bellData } from "@/modules/messages/bell";
 
-/** The signed-in person's messages. Polled by the bell and banner; fetching counts as delivery. */
+/** The bell's data: the signed-in person's messages, and the open doubt tickets in their halls. Fetching counts as delivery. */
 export async function GET() {
   const user = await getOptionalSessionUser();
   if (!user) return Response.json({ error: "Not signed in" }, { status: 401 });
-  const messages = await inbox(user);
-  return Response.json({ messages, unread: messages.filter((m) => !m.readAt).length }, { headers: { "cache-control": "private, no-store" } });
+  return Response.json(await bellData(user), { headers: { "cache-control": "private, no-store" } });
 }

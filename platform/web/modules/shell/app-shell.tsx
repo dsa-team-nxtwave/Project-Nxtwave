@@ -63,7 +63,7 @@ export async function AppShell({ user, children }: { user: SessionUser; children
           </Suspense>
         </div>
         <div className="min-h-6 grow lg:hidden" />
-        <ProfileMenu name={user.name} role={ROLE_LABEL[user.role]} initials={initials(user.name)} />
+        <ProfileMenu name={user.name} role={ROLE_LABEL[user.role]} initials={initials(user.name)} soundToggle />
       </SidebarFrame>
       <main id="main" className="flex min-w-0 flex-[999_1_560px] flex-col gap-6 px-4 py-7 sm:px-8 sm:pb-12">
         {user.viewedBy ? (

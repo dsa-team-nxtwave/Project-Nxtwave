@@ -13,7 +13,7 @@ import { Suspense } from "react";
 import { EmptyState } from "@/common/components/empty-state";
 import { PageHeader } from "@/common/components/page-header";
 import { LiveRefresh, SeedQuery } from "@/common/components/live";
-import { inbox } from "@/modules/messages/data";
+import { bellData } from "@/modules/messages/bell";
 import { inboxKey } from "@/modules/messages/api";
 import { StatCard } from "@/common/components/stat-card";
 import { requireAccess } from "@/common/auth/guard";
@@ -40,8 +40,8 @@ import {
   ticketStats,
 } from "@nxtone/interactions-ui/doubts/data";
 import { HallStaffEditor, TicketActions, TicketSearch } from "@nxtone/interactions-ui/doubts/components/staff";
-import { TicketBody, TicketCode, TicketHead, TicketStatusPill, TicketTimeline, whereOf } from "@nxtone/interactions-ui/doubts/components/ticket-parts";
-import { at, waited } from "@nxtone/interactions-ui/requests/components/format";
+import { TicketTable } from "@nxtone/interactions-ui/doubts/components/ticket-table";
+import { TicketBody, TicketHead, TicketTimeline } from "@nxtone/interactions-ui/doubts/components/ticket-parts";
 import type { Ticket, TicketDetail } from "@nxtone/interactions-ui/doubts/lib/types";
 
 export const metadata = { title: "Doubt tickets" };
@@ -82,49 +82,6 @@ function TicketCard({ t, user, history }: { t: Ticket | TicketDetail; user: Sess
         </details>
       ) : null}
     </li>
-  );
-}
-
-function TicketTable({ rows, caption, extra }: { rows: Ticket[]; caption: string; extra?: { label: string; cell: (t: Ticket) => React.ReactNode } }) {
-  return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card">
-      <table className="w-full text-sm">
-        <caption className="sr-only">{caption}</caption>
-        <thead className="text-left text-xs text-muted-foreground">
-          <tr className="border-b border-border">
-            <th className="px-4 py-2.5 font-medium">Ticket</th>
-            <th className="px-4 py-2.5 font-medium">Student</th>
-            <th className="px-4 py-2.5 font-medium">Hall</th>
-            <th className="px-4 py-2.5 font-medium">Topic</th>
-            <th className="px-4 py-2.5 font-medium">Status</th>
-            <th className="px-4 py-2.5 font-medium">SDI</th>
-            <th className="px-4 py-2.5 font-medium">{extra?.label ?? "Raised"}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((t) => (
-            <tr key={t.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
-              <td className="px-4 py-2.5">
-                <TicketCode code={t.code} href={`/doubts/ticket/${t.id}`} />
-              </td>
-              <td className="px-4 py-2.5">
-                {t.studentName}
-                <span className="block font-mono text-xs text-muted-foreground">{t.niatId}</span>
-              </td>
-              <td className="px-4 py-2.5 whitespace-nowrap">
-                {t.college} · {t.hall}
-              </td>
-              <td className="px-4 py-2.5">{whereOf(t)}</td>
-              <td className="px-4 py-2.5">
-                <TicketStatusPill t={t} />
-              </td>
-              <td className="px-4 py-2.5">{t.sdiName ?? "—"}</td>
-              <td className="px-4 py-2.5 whitespace-nowrap text-muted-foreground">{extra ? extra.cell(t) : at(t.raisedAt)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }
 
@@ -187,7 +144,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     );
   } else if (tab === "history") {
     const rows = await myHistory(user);
-    body = rows.length ? <TicketTable rows={rows} caption="Tickets you worked on" /> : <EmptyState title="No tickets yet" description="Tickets you accept, start or close show here." />;
+    body = rows.length ? <TicketTable rows={rows} caption="Tickets you worked on" time="raised" /> : <EmptyState title="No tickets yet" description="Tickets you accept, start or close show here." />;
   } else if (tab === "logs") {
     const all = seesAllHalls(user);
     const hall = typeof params.hall === "string" ? params.hall : "";
@@ -238,7 +195,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
           </form>
         ) : null}
         {rows.length ? (
-          <TicketTable rows={rows} caption="Logged doubts" extra={{ label: "Logged", cell: (t) => at(t.resolvedAt) }} />
+          <TicketTable rows={rows} caption="Logged doubts" time="logged" />
         ) : (
           <EmptyState title="No logged doubts yet" description="A doubt shows here once an SDI logs it with the transcript." />
         )}
@@ -327,7 +284,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
         <h2 className="text-base font-semibold">
           Unfinished tickets{f ? ` · ${f.replace("|", " · ")}` : ""} <span className="font-normal text-muted-foreground">· {shown.length}</span>
         </h2>
-        {shown.length ? <TicketTable rows={shown} caption="Unfinished tickets" extra={{ label: "Waiting", cell: (t) => waited(t.raisedAt) }} /> : <EmptyState title="Nothing unfinished" />}
+        {shown.length ? <TicketTable key={f} rows={shown} caption="Unfinished tickets" time="waiting" /> : <EmptyState title="Nothing unfinished" />}
       </>
     );
   } else if (tab === "progress") {
@@ -338,13 +295,13 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
           In progress now <span className="font-normal text-muted-foreground">· {rows.length}</span>
         </h2>
         {rows.length ? (
-          <TicketTable rows={rows} caption="Tickets in progress" extra={{ label: "Started", cell: (t) => `${waited(t.startedAt ?? t.raisedAt)} ago` }} />
+          <TicketTable rows={rows} caption="Tickets in progress" time="started" defaultDir="asc" />
         ) : (
           <EmptyState title="Nobody is solving a ticket right now" />
         )}
         <h2 className="text-base font-semibold">Recently finished</h2>
         {finished.length ? (
-          <TicketTable rows={finished} caption="Recently finished tickets" extra={{ label: "Finished", cell: (t) => at(t.closedAt) }} />
+          <TicketTable rows={finished} caption="Recently finished tickets" time="finished" />
         ) : (
           <EmptyState title="Nothing finished yet" />
         )}
@@ -361,12 +318,12 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   }
 
   // Updates by itself every minute (common/lib/live.ts); the bell's messages come in the same refresh.
-  const messages = await inbox(user);
+  const bell = await bellData(user);
 
   return (
     <>
       <LiveRefresh seedsInbox />
-      <SeedQuery queryKey={inboxKey} data={{ messages, unread: messages.filter((m) => !m.readAt).length }} />
+      <SeedQuery queryKey={inboxKey} data={bell} />
       <nav aria-label="Doubt tickets" className="flex flex-wrap gap-1 border-b border-border">
         {tabs.map((t) => (
           <Link

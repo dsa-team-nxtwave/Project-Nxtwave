@@ -8,10 +8,11 @@ Date : 18 Nov 2026
 
 "use client";
 
-import { ChevronsUpDown, LogOut, Moon, Sun } from "lucide-react";
+import { ChevronsUpDown, LogOut, Moon, Sun, Volume2, VolumeX } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { switchTheme } from "@/common/components/theme";
+import { playChime, setSoundOn, soundOn } from "@/common/lib/chime";
 import { cn } from "@/common/lib/utils";
 import { signOut } from "@/modules/login/actions";
 
@@ -29,6 +30,7 @@ export function ProfileMenu({
   initials,
   variant = "sidebar",
   signOutAction = signOut,
+  soundToggle = false,
 }: {
   name: string;
   role: string;
@@ -36,9 +38,13 @@ export function ProfileMenu({
   /** "header": a compact button for the student portal's top bar (menu opens below it). */
   variant?: "sidebar" | "header";
   signOutAction?: () => Promise<void>;
+  /** Staff: a "Notification sound" on/off item (the chime for new messages and doubts). */
+  soundToggle?: boolean;
 }) {
   const { resolvedTheme, setTheme } = useTheme();
   const [open, setOpen] = useState(false);
+  // Read on the client (the menu's items only render once it is opened).
+  const [sound, setSound] = useState(() => (typeof window === "undefined" ? true : soundOn()));
   const [signingOut, startSignOut] = useTransition();
   const wrap = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -142,6 +148,25 @@ export function ProfileMenu({
             {dark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
             {dark ? "Switch to light theme" : "Switch to dark theme"}
           </button>
+          {soundToggle ? (
+            <button
+              ref={(el) => {
+                items.current[2] = el;
+              }}
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={sound}
+              className={item}
+              onClick={() => {
+                setSoundOn(!sound);
+                setSound(!sound);
+                if (!sound) playChime(); // let them hear it
+              }}
+            >
+              {sound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+              {sound ? "Notification sound: on" : "Notification sound: off"}
+            </button>
+          ) : null}
           <button
             ref={(el) => {
               items.current[1] = el;

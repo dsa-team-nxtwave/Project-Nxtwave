@@ -8,11 +8,13 @@ Date : 14 Nov 2026
 
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/common/lib/utils";
 import type { NavSection } from "@/common/lib/nav";
 import { NavIcon } from "@/modules/shell/nav-icon";
+import { inboxKey, messagesApi } from "@/modules/messages/api";
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
@@ -45,8 +47,11 @@ function Count({ n }: { n: number }) {
 }
 
 /** Sidebar links. Reads the pathname, so the shell renders it inside <Suspense>. */
-export function SideNavLinks({ sections, counts }: { sections: NavSection[]; counts?: Record<string, number> }) {
+export function SideNavLinks({ sections, counts: serverCounts }: { sections: NavSection[]; counts?: Record<string, number> }) {
   const pathname = usePathname();
+  // The bell's data (same query, refreshed every minute) carries the open doubts, so the number stays current.
+  const bell = useQuery({ queryKey: inboxKey, queryFn: messagesApi.inbox, meta: { live: true, inbox: true } });
+  const counts = bell.data ? { ...serverCounts, "/doubts": bell.data.doubtsOpen } : serverCounts;
   return (
     <div className="flex flex-col gap-0.5">
       {sections.map((section, i) => (
