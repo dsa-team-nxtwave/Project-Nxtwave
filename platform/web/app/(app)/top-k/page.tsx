@@ -16,7 +16,7 @@ import { Skeleton } from "@/common/ui/skeleton";
 import { TopKBoard, type TopKRow } from "@/modules/top-k/components/top-k-board";
 import { listTopK, seesAllTopK, topKCandidates, topKReady, type TopKStudent } from "@/modules/top-k/data";
 
-export const metadata = { title: "Top K" };
+export const metadata = { title: "Titan batch" };
 
 const row = (s: RosterStudent | TopKStudent): TopKRow => ({
   niatId: s.niatId,
@@ -33,14 +33,14 @@ const row = (s: RosterStudent | TopKStudent): TopKRow => ({
 });
 
 /**
- * Top K: every staff member sees every instructor's Top K (by student or by instructor). Instructors
+ * Titan batch: every staff member sees every instructor's Titan batch (by student or by instructor). Instructors
  * mark their own students, Senior SDIs their team, admins and super admins anyone; success coaches only view.
  */
 async function Content() {
   await connection();
   const user = await requireAccess("/top-k");
   if (!(await topKReady())) {
-    return <EmptyState title="Top K isn't set up yet" description="Its table (migration 20261127000002_top_k) hasn't been added to this database." />;
+    return <EmptyState title="The Titan batch isn't set up yet" description="Its table (migration 20261127000002_top_k) hasn't been added to this database." />;
   }
   const [students, candidates] = await Promise.all([listTopK(user), topKCandidates(user)]);
   return <TopKBoard rows={students.map(row)} candidates={candidates.map(row)} editsAll={seesAllTopK(user)} canAdd={user.role !== "success_coach"} me={user.name} />;
@@ -50,7 +50,7 @@ export default function TopKPage() {
   return (
     <>
       <PageHeader
-        title="Top K"
+        title="Titan batch"
       />
       <Suspense fallback={<Skeleton className="h-[480px] rounded-xl" />}>
         <Content />

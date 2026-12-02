@@ -93,7 +93,7 @@ export function ContestView({ slug, canReview, canRescan = false, myIds = [], to
 
   const scopes: { value: ContestScope; label: string }[] = [
     ...(hasStudents ? [{ value: "mine" as ContestScope, label: "My students" }] : []),
-    ...(topKIds.length ? [{ value: "topk" as ContestScope, label: `Top K (${topKIds.length})` }] : []),
+    ...(topKIds.length ? [{ value: "topk" as ContestScope, label: `Titan batch (${topKIds.length})` }] : []),
     { value: "all", label: "Everyone" },
     ...d.colleges.map((c) => ({ value: `college:${c}` as ContestScope, label: c })),
   ];

@@ -131,7 +131,7 @@ export type TopKRank = {
 };
 
 /**
- * Top K students ranked among themselves over the latest scanned contests: by total problems solved
+ * Titan batch students ranked among themselves over the latest scanned contests: by total problems solved
  * (so taking part regularly counts, not one good contest), then how often they took part, then
  * their best global rank.
  */

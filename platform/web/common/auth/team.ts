@@ -16,7 +16,7 @@ import { getDb } from "@/common/db/pool";
 
 /**
  * Teams: each SDI reports to one Senior SDI (core.staff.senior_id, set on Staff & roles). A Senior
- * SDI's Home, Interactions and Top K cover their team (My students stays their own): the students of their SDIs and
+ * SDI's Home, Interactions and Titan batch cover their team (My students stays their own): the students of their SDIs and
  * their own. They can still open any student. A Senior SDI with nobody on their team keeps the
  * whole-cohort view they had before teams.
  */
@@ -56,7 +56,7 @@ export async function teamInstructors(user: SessionUser): Promise<string[] | nul
   return team.length ? [user.name, ...team.map((m) => m.name)] : null;
 }
 
-/** Whose students someone sees on Home, Interactions and Top K: a Senior SDI's team, otherwise studentScope(). */
+/** Whose students someone sees on Home, Interactions and Titan batch: a Senior SDI's team, otherwise studentScope(). */
 export async function teamScope(user: SessionUser): Promise<StudentScope | undefined> {
   if (user.role !== "senior_instructor") return studentScope(user);
   const names = await teamInstructors(user);

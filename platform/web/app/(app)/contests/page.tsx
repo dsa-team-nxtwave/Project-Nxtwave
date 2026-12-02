@@ -170,24 +170,24 @@ async function Colleges() {
 }
 
 /**
- * Contests › Top K: the Top K students (an instructor's own; everyone's, or one instructor's, for
+ * Contests › Titan batch: the Titan batch students (an instructor's own; everyone's, or one instructor's, for
  * senior instructors and admins) ranked among themselves over the latest contests, then each
- * contest's Top K turnout and best three.
+ * contest's Titan batch turnout and best three.
  */
 async function TopKContests({ students, seesAll, poc, db, ready }: { students: TopKStudent[]; seesAll: boolean; poc: string; db: boolean; ready: boolean }) {
-  if (!ready) return <EmptyState title="Top K isn't set up yet" description="Its table hasn't been added to this database." />;
-  if (!db) return <EmptyState title="Top K contest results need the database" description="Contest results are read from the contest data." />;
+  if (!ready) return <EmptyState title="The Titan batch isn't set up yet" description="Its table hasn't been added to this database." />;
+  if (!db) return <EmptyState title="Titan batch contest results need the database" description="Contest results are read from the contest data." />;
   const pocs = [...new Set(students.map((s) => s.instructor))].sort();
   const picked = seesAll && poc && pocs.includes(poc) ? poc : "";
   const chosen = picked ? students.filter((s) => s.instructor === picked) : students;
   const ids = chosen.map((s) => s.niatId);
   const byId = new Map(chosen.map((s) => [s.niatId, s]));
   if (!ids.length) {
-    return <EmptyState title={seesAll ? "No Top K students yet" : "Your Top K is empty"} description="Pick Top K students on the Top K page; their contest results show here." />;
+    return <EmptyState title={seesAll ? "No Titan batch students yet" : "Your Titan batch is empty"} description="Pick Titan batch students on the Titan batch page; their contest results show here." />;
   }
   const [ranking, contests, top3] = await Promise.all([topKRanking(ids, 10), contestPerformance(ids, 10), topThreeByContest(ids, 10)]);
   const missing = ids.length - ranking.length;
-  const whose = seesAll ? (picked ? `${picked}’s Top K` : "Every instructor’s Top K") : "Your Top K";
+  const whose = seesAll ? (picked ? `${picked}’s Titan batch` : "Every instructor’s Titan batch") : "Your Titan batch";
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -195,11 +195,11 @@ async function TopKContests({ students, seesAll, poc, db, ready }: { students: T
           {whose} · {fmt(ids.length)} students
           {missing > 0 ? ` · ${missing} not in the contest tracker` : ""} ·{" "}
           <Link href="/top-k" className="font-semibold text-primary hover:text-accent-strong">
-            Manage Top K →
+            Manage Titan batch →
           </Link>
         </p>
         {seesAll ? (
-          <LiveForm className="flex items-end gap-2" aria-label="Whose Top K">
+          <LiveForm className="flex items-end gap-2" aria-label="Whose Titan batch">
             <input type="hidden" name="view" value="topk" />
             <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
               Instructor (POC)
@@ -215,14 +215,14 @@ async function TopKContests({ students, seesAll, poc, db, ready }: { students: T
         ) : null}
       </div>
 
-      <section aria-label="Top K ranking" className="overflow-hidden rounded-xl border border-border bg-card">
+      <section aria-label="Titan batch ranking" className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-5 py-3">
-          <h2 className="text-base font-semibold">Top K ranking · last 10 contests</h2>
+          <h2 className="text-base font-semibold">Titan batch ranking · last 10 contests</h2>
           <span className="text-xs text-muted-foreground">By total problems solved, then how often they took part, then best rank</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] border-collapse text-[13px]">
-            <caption className="sr-only">Top K students ranked over the last 10 contests</caption>
+            <caption className="sr-only">Titan batch students ranked over the last 10 contests</caption>
             <thead>
               <tr className="bg-surface-subtle text-left text-xs text-muted-foreground">
                 {["#", "Student", ...(seesAll ? ["POC"] : []), "Total solved", "Took part", "Avg solved", "Best global rank", "Last contest"].map((h) => (
@@ -265,13 +265,13 @@ async function TopKContests({ students, seesAll, poc, db, ready }: { students: T
         </div>
       </section>
 
-      <section aria-label="Top K by contest" className="overflow-hidden rounded-xl border border-border bg-card">
+      <section aria-label="Titan batch by contest" className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="border-b border-border px-5 py-3">
           <h2 className="text-base font-semibold">Contest by contest</h2>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] border-collapse text-[13px]">
-            <caption className="sr-only">Top K in each of the latest contests</caption>
+            <caption className="sr-only">Titan batch in each of the latest contests</caption>
             <thead>
               <tr className="bg-surface-subtle text-left text-xs text-muted-foreground">
                 {["Contest", "Took part", "Avg solved", "Solved all 4", "Best three"].map((h) => (
@@ -330,7 +330,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     ["all", "All contests"],
     ...(db ? ([["colleges", "By college"]] as [View, string][]) : []),
     ["topics", "Topics"],
-    ...(canAccess(user.role, "/top-k") ? ([["topk", "Top K"]] as [View, string][]) : []),
+    ...(canAccess(user.role, "/top-k") ? ([["topk", "Titan batch"]] as [View, string][]) : []),
   ];
   const asked = typeof params.view === "string" ? (params.view as View) : null;
   const view: View = asked && views.some(([k]) => k === asked) ? asked : hasMine ? "mine" : "all";

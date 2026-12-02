@@ -16,8 +16,8 @@ import { getRoster } from "@/common/data/roster";
 import type { RosterStudent } from "@/common/sample-data/roster";
 
 /**
- * Top K: the students each instructor counts among their best (core.top_k; NxtRank kept them as
- * Group = "Top K"). Whose Top K a student is follows the student's instructor (POC), so it moves with
+ * Titan batch: the students each instructor counts among their best (core.top_k; NxtRank kept them as
+ * Group = "Top K"). Whose Titan batch a student is follows the student's instructor (POC), so it moves with
  * them. The student's instructor marks their own students; senior instructors, admins and super
  * admins mark anyone. No fixed K.
  */
@@ -25,7 +25,7 @@ import type { RosterStudent } from "@/common/sample-data/roster";
 export type TopKMark = { niatId: string; markedBy: string; markedAt: string; source: "nxtone" | "nxtrank" };
 export type TopKStudent = RosterStudent & { mark: TopKMark };
 
-/** Senior instructors, admins and super admins see and mark every Top K student. */
+/** Senior instructors, admins and super admins see and mark every Titan batch student. */
 export const seesAllTopK = (user: Pick<SessionUser, "role">) => user.role === "owner" || user.role === "admin" || user.role === "senior_instructor";
 
 export function canMarkTopK(user: Pick<SessionUser, "role" | "name">, student: Pick<RosterStudent, "instructor">) {
@@ -69,14 +69,14 @@ async function marks(): Promise<Map<string, TopKMark>> {
   return new Map(rows.map((r) => [r.niat_id, { niatId: r.niat_id, markedBy: r.marked_by, markedAt: new Date(r.marked_at).toISOString(), source: r.source }]));
 }
 
-/** Whose students a Top K list covers: an instructor's own, a Senior SDI's team (everyone with no team yet), everyone for admins. */
+/** Whose students a Titan batch list covers: an instructor's own, a Senior SDI's team (everyone with no team yet), everyone for admins. */
 async function shownFor(user: SessionUser): Promise<(s: RosterStudent) => boolean> {
   const team = user.role === "senior_instructor" ? await teamInstructors(user) : null;
   if (team) return (s) => team.includes(s.instructor);
   return (s) => seesAllTopK(user) || s.instructor === user.name;
 }
 
-/** Every Top K student, with their roster details: every staff member sees all of them (marking stays scoped). */
+/** Every Titan batch student, with their roster details: every staff member sees all of them (marking stays scoped). */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept so callers (contest scopes) needn't change
 export async function listTopK(user: SessionUser): Promise<TopKStudent[]> {
   const [roster, marked] = await Promise.all([getRoster(), marks()]);
@@ -86,12 +86,12 @@ export async function listTopK(user: SessionUser): Promise<TopKStudent[]> {
     .sort((a, b) => a.instructor.localeCompare(b.instructor) || a.name.localeCompare(b.name));
 }
 
-/** NIAT IDs of every Top K student (for contest scopes). */
+/** NIAT IDs of every Titan batch student (for contest scopes). */
 export async function topKIds(user: SessionUser): Promise<string[]> {
   return (await listTopK(user)).map((s) => s.niatId);
 }
 
-/** Students this person may still add to Top K (their own for instructors, a Senior SDI's team, everyone for admins). */
+/** Students this person may still add to the Titan batch (their own for instructors, a Senior SDI's team, everyone for admins). */
 export async function topKCandidates(user: SessionUser): Promise<RosterStudent[]> {
   const [roster, marked, shown] = await Promise.all([getRoster(), marks(), shownFor(user)]);
   return roster.filter((s) => !marked.has(s.niatId) && shown(s) && canMarkTopK(user, s));
@@ -99,7 +99,7 @@ export async function topKCandidates(user: SessionUser): Promise<RosterStudent[]
 
 export type MarkResult = { ok: true; changed: number } | { ok: false; error: string };
 
-/** Marks (on) or unmarks students as Top K. Each must be one this person may mark. */
+/** Marks (on) or unmarks students as Titan batch. Each must be one this person may mark. */
 export async function setTopK(user: SessionUser, niatIds: string[], on: boolean): Promise<MarkResult> {
   const ids = [...new Set(niatIds.map((id) => id.trim().toUpperCase()).filter(Boolean))];
   if (!ids.length) return { ok: false, error: "Pick at least one student." };
@@ -119,8 +119,8 @@ export async function setTopK(user: SessionUser, niatIds: string[], on: boolean)
     }
     return { ok: true, changed };
   }
-  if (!(await topKReady())) return { ok: false, error: "Top K isn't set up on this database yet." };
-  const changed = await withChange(user, "ui", "Top K", async (db) => {
+  if (!(await topKReady())) return { ok: false, error: "The Titan batch isn't set up on this database yet." };
+  const changed = await withChange(user, "ui", "Titan batch", async (db) => {
     const r = on
       ? await db.query(
           `INSERT INTO core.top_k (niat_id, marked_by, source) SELECT unnest($1::text[]), $2, 'nxtone' ON CONFLICT (niat_id) DO NOTHING RETURNING niat_id`,

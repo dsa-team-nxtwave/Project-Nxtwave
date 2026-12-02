@@ -234,7 +234,7 @@ export type ContestScope = "all" | "mine" | "topk" | `college:${string}`;
 
 /**
  * The query for a scope. "mine" and "topk" send their students (NIAT IDs: the viewer's own students
- * as NxtOne assigns them, or their Top K), so contests agree with the rest of NxtOne; "mine" without
+ * as NxtOne assigns them, or their Titan batch), so contests agree with the rest of NxtOne; "mine" without
  * them falls back to NxtRank's own list.
  */
 export function scopeQuery(scope: ContestScope, ids?: string[]) {

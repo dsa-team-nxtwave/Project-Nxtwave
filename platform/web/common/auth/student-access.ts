@@ -11,7 +11,7 @@ import type { SessionUser } from "@/common/auth/roles";
 /**
  * Who sees which students:
  * - super admins, admins and senior instructors: every student (a Senior SDI's Home,
- *   Interactions and Top K cover their team: common/auth/team.ts)
+ *   Interactions and Titan batch cover their team: common/auth/team.ts)
  * - instructors: the students currently assigned to them (My students)
  * - success coaches: the students they currently coach (My students)
  * Assignments come from core.student_assignments (the roster's instructor / coach).

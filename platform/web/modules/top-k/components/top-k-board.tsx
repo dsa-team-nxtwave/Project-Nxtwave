@@ -20,7 +20,7 @@ import { searchMatcher } from "@/common/lib/search";
 import { cn } from "@/common/lib/utils";
 import { markTopKAction } from "@/modules/top-k/actions";
 
-/** One Top K student (or a student who could be added), only what the page shows. */
+/** One Titan batch student (or a student who could be added), only what the page shows. */
 export type TopKRow = {
   niatId: string;
   name: string;
@@ -32,7 +32,7 @@ export type TopKRow = {
   attendance30d: number | null;
   lastInteractionDays: number | null;
   contestsAttended: number;
-  /** Set for students already in Top K. */
+  /** Set for students already in the Titan batch. */
   markedBy?: string;
   markedAt?: string;
   source?: "nxtone" | "nxtrank";
@@ -52,7 +52,7 @@ function useMark() {
         toast.error(r.error);
         return;
       }
-      toast.success(on ? `${label} added to Top K.` : `${label} removed from Top K.`);
+      toast.success(on ? `${label} added to the Titan batch.` : `${label} removed from the Titan batch.`);
       router.refresh();
     });
   return { mark, pending };
@@ -65,10 +65,10 @@ function AddPanel({ candidates, mine }: { candidates: TopKRow[]; mine: boolean }
   const match = searchMatcher(q);
   const found = q.trim() ? candidates.filter((s) => match(s.name, s.niatId, s.instructor, s.section, s.college)).slice(0, 8) : [];
   return (
-    <section aria-label="Add to Top K" className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4">
+    <section aria-label="Add to the Titan batch" className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4">
       <div>
-        <h2 className="text-[15px] font-semibold">Add to Top K</h2>
-        <p className="text-xs text-muted-foreground">{mine ? `Your students who aren't in your Top K yet (${candidates.length}).` : `Any student who isn't in Top K yet (${candidates.length}).`}</p>
+        <h2 className="text-[15px] font-semibold">Add to the Titan batch</h2>
+        <p className="text-xs text-muted-foreground">{mine ? `Your students who aren't in your Titan batch yet (${candidates.length}).` : `Any student who isn't in the Titan batch yet (${candidates.length}).`}</p>
       </div>
       <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a name or NIAT ID" aria-label="Find a student to add" className={cn(field, "w-full sm:w-96")} />
       {q.trim() ? (
@@ -109,8 +109,8 @@ function RemoveButton({ s }: { s: TopKRow }) {
   const { ask, dialog, pending } = useConfirm();
   const remove = () =>
     ask({
-      title: `Remove ${s.name} from Top K?`,
-      description: "They leave Top K and its contest results. You can add them back any time.",
+      title: `Remove ${s.name} from the Titan batch?`,
+      description: "They leave the Titan batch and its contest results. You can add them back any time.",
       changes: [
         { label: "Student", after: `${s.name} · ${s.niatId}` },
         { label: "POC", after: s.instructor || "—" },
@@ -120,7 +120,7 @@ function RemoveButton({ s }: { s: TopKRow }) {
       danger: true,
       action: async () => {
         const r = await markTopKAction([s.niatId], false);
-        return r.ok ? { ok: true as const, message: `${s.name} removed from Top K.` } : { ok: false as const, error: r.error };
+        return r.ok ? { ok: true as const, message: `${s.name} removed from the Titan batch.` } : { ok: false as const, error: r.error };
       },
     });
   return (
@@ -129,8 +129,8 @@ function RemoveButton({ s }: { s: TopKRow }) {
         type="button"
         disabled={pending}
         onClick={remove}
-        aria-label={`Remove ${s.name} from Top K`}
-        title="Remove from Top K"
+        aria-label={`Remove ${s.name} from the Titan batch`}
+        title="Remove from the Titan batch"
         className="inline-flex size-8 items-center justify-center rounded-lg border border-input text-muted-foreground hover:border-warning-border hover:text-warning disabled:opacity-50"
       >
         <X aria-hidden="true" className="size-4" />
@@ -146,10 +146,10 @@ function StudentTable({ rows, showPoc, canEdit }: { rows: TopKRow[]; showPoc: bo
     <>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[820px] border-collapse text-[13px]">
-          <caption className="sr-only">Top K students</caption>
+          <caption className="sr-only">Titan batch students</caption>
           <thead>
             <tr className="bg-surface-subtle text-left text-xs text-muted-foreground">
-              {["Student", ...(showPoc ? ["POC (instructor)"] : []), "Level · topic", "DSA attendance · 30 days", "Last interaction", "Contests", "In Top K since"].map((h) => (
+              {["Student", ...(showPoc ? ["POC (instructor)"] : []), "Level · topic", "DSA attendance · 30 days", "Last interaction", "Contests", "In Titan batch since"].map((h) => (
                 <th key={h} scope="col" className="border-b border-border px-3 py-2.5 font-semibold first:pl-5">
                   {h}
                 </th>
@@ -192,20 +192,20 @@ function StudentTable({ rows, showPoc, canEdit }: { rows: TopKRow[]; showPoc: bo
           </tbody>
         </table>
       </div>
-      <Pager {...pg} label="Top K pages" className="px-5 py-3" />
+      <Pager {...pg} label="Titan batch pages" className="px-5 py-3" />
     </>
   );
 }
 
-/** Instructor-wise: each instructor's Top K together. */
+/** Instructor-wise: each instructor's Titan batch together. */
 function ByInstructor({ rows, onPick }: { rows: TopKRow[]; onPick: (instructor: string) => void }) {
   const groups = [...rows.reduce((m, s) => m.set(s.instructor, [...(m.get(s.instructor) ?? []), s]), new Map<string, TopKRow[]>())].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
   return (
     <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
       {groups.map(([instructor, list]) => (
-        <section key={instructor} aria-label={`${instructor}'s Top K`} className="flex flex-col gap-2 rounded-lg border border-border p-3">
+        <section key={instructor} aria-label={`${instructor}'s Titan batch`} className="flex flex-col gap-2 rounded-lg border border-border p-3">
           <div className="flex items-baseline justify-between gap-2">
-            <button type="button" onClick={() => onPick(instructor)} className="truncate text-left font-semibold hover:text-primary hover:underline" title="Show only this instructor's Top K">
+            <button type="button" onClick={() => onPick(instructor)} className="truncate text-left font-semibold hover:text-primary hover:underline" title="Show only this instructor's Titan batch">
               {instructor}
             </button>
             <span className="shrink-0 rounded-md bg-muted px-1.5 text-xs font-semibold tabular">{list.length}</span>
@@ -226,7 +226,7 @@ function ByInstructor({ rows, onPick }: { rows: TopKRow[]; onPick: (instructor: 
 }
 
 export function TopKBoard({ rows, candidates, editsAll, canAdd, me }: { rows: TopKRow[]; candidates: TopKRow[]; editsAll: boolean; canAdd: boolean; me: string }) {
-  // Everyone sees every Top K student; what they may change is scoped (editsAll: senior instructors and admins).
+  // Everyone sees every Titan batch student; what they may change is scoped (editsAll: senior instructors and admins).
   const seesAll = true;
   const [q, setQ] = useState("");
   const [instructor, setInstructor] = useState("");
@@ -239,17 +239,17 @@ export function TopKBoard({ rows, candidates, editsAll, canAdd, me }: { rows: To
   return (
     <div className="flex flex-col gap-5">
       {canAdd ? <AddPanel candidates={candidates} mine={!editsAll} /> : null}
-      <section aria-label="Top K students" className="overflow-hidden rounded-xl border border-border bg-card">
+      <section aria-label="Titan batch students" className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
           <div>
-            <h2 className="text-[15px] font-semibold">{seesAll ? "Top K students" : "Your Top K"}</h2>
+            <h2 className="text-[15px] font-semibold">{seesAll ? "Titan batch students" : "Your Titan batch"}</h2>
             <p className="text-xs text-muted-foreground">
               {shown.length === rows.length ? `${rows.length} students` : `${shown.length} of ${rows.length} students`}
               {seesAll ? ` · ${instructors.length} instructors` : ""}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, NIAT ID, topic" aria-label="Search Top K" className={cn(field, "w-full sm:w-60")} />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, NIAT ID, topic" aria-label="Search Titan batch" className={cn(field, "w-full sm:w-60")} />
             {seesAll ? (
               <>
                 <select value={instructor} onChange={(e) => setInstructor(e.target.value)} aria-label="Instructor (POC)" className={cn(field, "w-full sm:w-56")}>
@@ -284,10 +284,10 @@ export function TopKBoard({ rows, candidates, editsAll, canAdd, me }: { rows: To
         </div>
         {!rows.length ? (
           <div className="p-5">
-            <EmptyState title={seesAll ? "No Top K students yet" : "Your Top K is empty"} description={seesAll ? "Instructors add their best students here." : "Add the students you count among your best, using the search above."} />
+            <EmptyState title={seesAll ? "No Titan batch students yet" : "Your Titan batch is empty"} description={seesAll ? "Instructors add their best students here." : "Add the students you count among your best, using the search above."} />
           </div>
         ) : !shown.length ? (
-          <p className="px-5 py-6 text-center text-[13px] text-muted-foreground">No Top K student matches.</p>
+          <p className="px-5 py-6 text-center text-[13px] text-muted-foreground">No Titan batch student matches.</p>
         ) : view === "instructors" && seesAll ? (
           <ByInstructor
             rows={shown}

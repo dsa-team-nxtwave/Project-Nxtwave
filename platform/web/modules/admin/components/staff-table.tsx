@@ -174,7 +174,7 @@ export function StaffTable({
             ]
           : undefined,
       items: sdis.length > 1 ? sdis.map((r) => `${r.name} · ${r.seniorName ?? "No Senior SDI"} → ${seniorName(seniorId)}`) : undefined,
-      description: `${seniorId ? `Their students show on ${seniorName(seniorId)}'s Home, Interactions and Top K.` : "They leave their team."}${skipped ? ` ${skipped} selected ${skipped === 1 ? "person isn't an SDI and stays" : "people aren't SDIs and stay"} as they are.` : ""}`,
+      description: `${seniorId ? `Their students show on ${seniorName(seniorId)}'s Home, Interactions and Titan batch.` : "They leave their team."}${skipped ? ` ${skipped} selected ${skipped === 1 ? "person isn't an SDI and stays" : "people aren't SDIs and stay"} as they are.` : ""}`,
       confirmLabel: sdis.length === 1 ? "Move" : `Move ${sdis.length}`,
       action: () => setSeniorAction(sdis.map((r) => r.id), seniorId),
       onSuccess: clear,

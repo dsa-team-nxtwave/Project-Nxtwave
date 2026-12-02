@@ -70,8 +70,8 @@ export const NAV: NavSection[] = [
       { href: "/log-interaction", label: "Log interaction", icon: "logany", roles: LOGGERS },
       { href: "/tests", label: "Weekly tests", icon: "tests", roles: EVERYONE },
       { href: "/contests", label: "Contests", icon: "contests", roles: EVERYONE },
-      // Everyone sees every Top K student; instructors mark their own, Senior SDIs their team, admins anyone.
-      { href: "/top-k", label: "Top K", icon: "topk", roles: EVERYONE },
+      // Everyone sees every Titan batch student; instructors mark their own, Senior SDIs their team, admins anyone.
+      { href: "/top-k", label: "Titan batch", icon: "topk", roles: EVERYONE },
     ],
   },
   {
