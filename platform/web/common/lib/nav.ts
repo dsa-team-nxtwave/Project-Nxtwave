@@ -85,7 +85,6 @@ export const NAV: NavSection[] = [
       // Senior SDIs message their own team.
       { href: "/admin/messages", label: "Messages", icon: "messages", roles: PANEL },
       { href: "/admin/attendance-analytics", label: "DSA attendance analytics", icon: "analytics", roles: ATTENDANCE_ANALYTICS },
-      { href: "/analytics", label: "Analytics", icon: "analytics", roles: ADMINS },
     ],
   },
   {
@@ -103,8 +102,7 @@ function labelFor(item: NavItem, role: Role) {
 
 /**
  * Admins and super admins are the stakeholders: their sidebar leads with the analytics and reports,
- * in this order, then a line, Analytics (the overview) and their admin tools. Only the order
- * and the grouping differ: each entry is the NAV entry with that href (its roles, its route guard).
+ * in this order, then their admin tools. Only the order and the grouping differ: each entry is the NAV entry with that href (its roles, its route guard).
  */
 const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; label?: string }[] }[] = [
   {
@@ -119,7 +117,6 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
       { href: "/admin/messages" },
     ],
   },
-  { divider: true, items: [{ href: "/analytics" }] },
   {
     label: "Admin tools",
     items: [

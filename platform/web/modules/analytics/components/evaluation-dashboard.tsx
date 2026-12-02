@@ -340,7 +340,8 @@ export async function EvaluationDashboard({
         </div>
         <div className="flex flex-wrap items-end gap-3 xl:shrink-0 xl:justify-end">
           <LiveForm className="flex min-w-0 flex-wrap items-end gap-3" aria-label="Choose dates">
-            <DateRange from={range.from} to={range.to} today={today} />
+            {/* Today, or the last 30 days in one click (what the Analytics page used to show). */}
+            <DateRange from={range.from} to={range.to} today={today} quick={["Today", "30 days"]} />
           </LiveForm>
           <a
             href={EXPORT_HREF}

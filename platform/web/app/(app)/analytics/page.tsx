@@ -6,33 +6,16 @@ Date : 18 Nov 2026
 
 */
 
-import { connection } from "next/server";
-import { Suspense } from "react";
-import { requireAccess } from "@/common/auth/guard";
-import { studentScope } from "@/common/auth/student-access";
-import { usingSampleData } from "@/common/data/roster";
-import { todayIst } from "@/common/lib/dates";
-import { parseRange } from "@/common/lib/range";
-import type { SearchParamsRecord } from "@/common/lib/url";
-import { EvaluationDashboard } from "@/modules/analytics/components/evaluation-dashboard";
-import { DashboardSkeleton } from "@/modules/analytics/components/dashboard-skeleton";
+import { redirect } from "next/navigation";
+import { addDays, todayIst } from "@/common/lib/dates";
 
-export const metadata = { title: "Analytics" };
-
-async function Content({ searchParams }: { searchParams: Promise<SearchParamsRecord> }) {
-  await connection();
-  const user = await requireAccess("/analytics");
-  if (usingSampleData()) {
-    return <p className="rounded-xl border border-border bg-card px-4 py-3.5 text-sm text-muted-foreground">Analytics needs the database.</p>;
-  }
+/**
+ * Analytics was the Home dashboard over the last 30 days; Home has a "30 days" choice now
+ * (2 Dec 2026). Old links and bookmarks land there, with their dates if they had any.
+ */
+export default async function AnalyticsPage({ searchParams }: PageProps<"/analytics">) {
+  const { from, to } = await searchParams;
+  const ymd = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
   const today = todayIst();
-  return <EvaluationDashboard range={parseRange(await searchParams, today, 30)} today={today} scope={studentScope(user)} eyebrow="Analytics" pageTitle="Analytics" />;
-}
-
-export default function AnalyticsPage({ searchParams }: PageProps<"/analytics">) {
-  return (
-    <Suspense fallback={<DashboardSkeleton label="Loading analytics" />}>
-      <Content searchParams={searchParams} />
-    </Suspense>
-  );
+  redirect(`/?from=${ymd(from) ?? addDays(today, -29)}&to=${ymd(to) ?? today}`);
 }
