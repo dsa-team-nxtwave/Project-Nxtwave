@@ -121,11 +121,18 @@ export function InteractionCards({
   const [filter, setFilter] = useState<FilterKey>("all");
   const [oldestFirst, setOldestFirst] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const [shown, setShown] = useState(PAGE);
+  const [page, setPage] = useState(0);
   const latestId = items.reduce<InteractionCard | null>((best, it) => (!best || it.number > best.number ? it : best), null)?.id;
   const count = (k: FilterKey) => (k === "all" ? items.length : items.filter((it) => it.statusKey === k).length);
   const rows = items.filter((it) => filter === "all" || it.statusKey === filter).sort((a, b) => (oldestFirst ? a.number - b.number : b.number - a.number));
-  const visible = rows.slice(0, shown);
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const at = Math.min(page, pages - 1); // stays valid when the list shrinks
+  const visible = rows.slice(at * PAGE, at * PAGE + PAGE);
+  /** Another page: back to the top of the list, so it reads from its first card. */
+  const go = (to: number) => {
+    setPage(to);
+    document.getElementById("interactions")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const allOpen = visible.length > 0 && visible.every((it) => open.has(it.id));
   const toggle = (id: string) =>
     setOpen((prev) => {
@@ -153,7 +160,7 @@ export function InteractionCards({
                 aria-pressed={filter === f.key}
                 onClick={() => {
                   setFilter(f.key);
-                  setShown(PAGE);
+                  setPage(0);
                 }}
                 className={cn(
                   "min-h-8 rounded-full px-3 text-xs font-medium",
@@ -177,7 +184,10 @@ export function InteractionCards({
           <select
             aria-label="Order"
             value={oldestFirst ? "oldest" : "latest"}
-            onChange={(e) => setOldestFirst(e.target.value === "oldest")}
+            onChange={(e) => {
+              setOldestFirst(e.target.value === "oldest");
+              setPage(0);
+            }}
             className="h-9 rounded-lg border border-input bg-card px-2.5 text-xs font-medium text-foreground"
           >
             <option value="latest">Latest first</option>
@@ -317,14 +327,30 @@ export function InteractionCards({
           })}
         </ul>
       )}
-      {rows.length > visible.length ? (
-        <button
-          type="button"
-          onClick={() => setShown((n) => n + PAGE)}
-          className="self-center rounded-lg border border-input bg-card px-4 py-2 text-[13px] font-medium hover:bg-muted"
-        >
-          Show {Math.min(PAGE, rows.length - visible.length)} more ({rows.length - visible.length} left)
-        </button>
+      {pages > 1 ? (
+        <nav aria-label="Interaction pages" className="flex items-center justify-center gap-3 text-[13px]">
+          <button
+            type="button"
+            onClick={() => go(at - 1)}
+            disabled={at === 0}
+            aria-label="Previous page"
+            className="inline-flex size-9 items-center justify-center rounded-lg border border-input bg-card text-lg leading-none hover:bg-muted disabled:opacity-40"
+          >
+            ‹
+          </button>
+          <span className="text-muted-foreground tabular" aria-live="polite">
+            Page <span className="font-medium text-foreground">{at + 1}</span> of {pages} · {at * PAGE + 1}–{Math.min(rows.length, at * PAGE + PAGE)} of {rows.length}
+          </span>
+          <button
+            type="button"
+            onClick={() => go(at + 1)}
+            disabled={at >= pages - 1}
+            aria-label="Next page"
+            className="inline-flex size-9 items-center justify-center rounded-lg border border-input bg-card text-lg leading-none hover:bg-muted disabled:opacity-40"
+          >
+            ›
+          </button>
+        </nav>
       ) : null}
     </section>
   );
