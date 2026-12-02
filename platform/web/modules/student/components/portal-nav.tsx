@@ -11,7 +11,7 @@ Date : 01 Dec 2026
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarCheck, ChartColumn, ClipboardList, Code, House, MessageCircle, Ticket, Trophy, type LucideIcon } from "lucide-react";
+import { CalendarCheck, ChartColumn, CircleHelp, ClipboardList, Code, House, MessageCircle, Ticket, Trophy, type LucideIcon } from "lucide-react";
 import { cn } from "@/common/lib/utils";
 import type { UpcomingContest } from "@/modules/students/upcoming-contests";
 
@@ -21,6 +21,7 @@ const PAGES: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/me/progress", label: "DSA progress", icon: ChartColumn },
   { href: "/me/interactions", label: "Interactions", icon: MessageCircle },
   { href: "/me/requests", label: "Interaction requests", icon: Ticket },
+  { href: "/me/doubts", label: "Doubts", icon: CircleHelp },
   { href: "/me/attendance", label: "DSA attendance", icon: CalendarCheck },
   { href: "/me/contests", label: "Contests", icon: Trophy },
   { href: "/me/tests", label: "Weekly tests", icon: ClipboardList },

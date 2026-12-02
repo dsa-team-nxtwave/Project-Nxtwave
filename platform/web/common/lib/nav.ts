@@ -27,7 +27,8 @@ export type NavIcon =
   | "import"
   | "export"
   | "topk"
-  | "requests";
+  | "requests"
+  | "doubts";
 
 export type NavItem = {
   href: string;
@@ -63,6 +64,7 @@ export const NAV: NavSection[] = [
       { href: "/interactions", label: "Interactions", icon: "interactions", roles: EVERYONE },
       // Requests students raise for an interaction; each role sees its own queue (modules/interactions/frontend/requests).
       { href: "/interaction-requests", label: "Interaction requests", icon: "requests", roles: EVERYONE },
+      { href: "/doubts", label: "Doubt tickets", icon: "doubts", roles: LOGGERS },
       { href: "/log-interaction", label: "Log interaction", icon: "logany", roles: LOGGERS },
       { href: "/tests", label: "Weekly tests", icon: "tests", roles: EVERYONE },
       { href: "/contests", label: "Contests", icon: "contests", roles: EVERYONE },

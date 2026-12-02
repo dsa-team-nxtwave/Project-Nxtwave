@@ -23,7 +23,7 @@ import { StudentLookup } from "@nxtone/interactions-ui/components/student-lookup
 import { listInteractions } from "@nxtone/interactions-ui/data";
 import { canLogFor } from "@nxtone/interactions-ui/lib/permissions";
 import { fullFormStudent } from "@nxtone/interactions-ui/my-students-data";
-import { clearedItems } from "@nxtone/interactions-ui/lib/cleared";
+import { clearedItems, itemProgress, startItem } from "@nxtone/interactions-ui/lib/cleared";
 import { getRoster, getRosterStudent, usingSampleData } from "@/common/data/roster";
 import { buildStudentDetail } from "@/common/sample-data/student-detail";
 import { latestTestTotals } from "@/modules/tests/data";
@@ -127,8 +127,14 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     contestAbsentStreak: 0,
     latestTest: null,
   };
-  // What they have already cleared: the form opens on the next item and marks cleared topics.
-  const formStudent: FormStudent = { ...base, cleared: clearedItems(history) };
+  // Where they are: the form opens on the furthest item they reached (the next one if that was cleared)
+  // and marks what they cleared or already worked on.
+  const formStudent: FormStudent = {
+    ...base,
+    cleared: clearedItems(history),
+    progress: itemProgress(history),
+    start: startItem(structure, student.level, history),
+  };
 
   return (
     <>

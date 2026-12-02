@@ -8,6 +8,7 @@ Date : 14 Nov 2026
 
 import {
   BookOpen,
+  CircleHelp,
   CalendarCheck,
   ChartColumn,
   FileDown,
@@ -48,6 +49,7 @@ const ICONS = {
   topk: Star,
   logany: NotebookPen,
   requests: Ticket,
+  doubts: CircleHelp,
   import: FileUp,
   export: FileDown,
 } satisfies Record<NavIconName, React.ComponentType<LucideProps>>;

@@ -19,6 +19,8 @@ import { ViewAsButton } from "@/modules/shell/view-as";
 import { Button } from "@/common/ui/button";
 import { changeRoleAction, deactivateAction, deleteStaffAction, reactivateAction, resetPasswordAction, setManagerAction, setSeniorAction } from "@/modules/admin/actions";
 import type { StaffListRow } from "@/modules/admin/staff-data";
+import { cn } from "@/common/lib/utils";
+import { HALL_KIND_LABEL, hallHalf, type StaffHall } from "@nxtone/interactions-ui/doubts/lib/halls";
 
 const roleName = (r: Role | null) => (r ? ROLE_LABEL[r] : "No access");
 const when = (iso: string | null) =>
@@ -57,6 +59,13 @@ export function StaffTable({
   const [roleFilter, setRoleFilter] = useState("");
   // Team filter: "" everyone, a Senior SDI's id (their team), or "none" (SDIs on no team).
   const [teamFilter, setTeamFilter] = useState("");
+  // Hall filters (the hall sheet): which half of the day, and POC or Support there. Together: someone
+  // with a hall matching both (e.g. supports a hall in the 2nd half).
+  const [halfFilter, setHalfFilter] = useState("");
+  const [hallRoleFilter, setHallRoleFilter] = useState("");
+  const hasHall = (r: StaffListRow) =>
+    r.halls.some((h) => (!halfFilter || hallHalf(h.college)?.half === halfFilter) && (!hallRoleFilter || h.kind === hallRoleFilter));
+  const anyHalls = rows.some((r) => r.halls.length);
   const showTeams = seniors.length > 0 && mode !== "deactivated";
   const canMove = showTeams && mode === "active";
   const isSdi = (r: StaffListRow) => r.role === "instructor";
@@ -64,9 +73,10 @@ export function StaffTable({
   const match = searchMatcher(query);
   const shown = rows.filter(
     (r) =>
-      match(r.name, r.email, r.instructorCode, roleName(r.role), r.seniorName) &&
+      match(r.name, r.email, r.instructorCode, roleName(r.role), r.seniorName, r.halls.map((h) => `${h.college} ${h.hall}`).join(" ")) &&
       (!roleFilter || (roleFilter === "none" ? r.role === null : r.role === roleFilter)) &&
-      (!teamFilter || onTeam(r, teamFilter)),
+      (!teamFilter || onTeam(r, teamFilter)) &&
+      (!(halfFilter || hallRoleFilter) || hasHall(r)),
   );
   const teamCount = (team: string) => rows.filter((r) => onTeam(r, team)).length;
   const teamOptions = [
@@ -98,7 +108,7 @@ export function StaffTable({
     ...ROLES.filter((role) => roleCount(role) > 0).map((role) => ({ value: role, label: `${ROLE_LABEL[role]} (${roleCount(role)})` })),
     ...(roleCount(null) > 0 ? [{ value: "none", label: `No access (${roleCount(null)})` }] : []),
   ];
-  const filtering = !!query.trim() || !!roleFilter || !!teamFilter;
+  const filtering = !!query.trim() || !!roleFilter || !!teamFilter || !!halfFilter || !!hallRoleFilter;
   // "Select everyone" and bulk actions cover the people shown by the search.
   const selectable = mode !== "readonly" ? shown.filter((r) => r.editable) : [];
   const chosen = selectable.filter((r) => picked.has(r.id));
@@ -191,6 +201,32 @@ export function StaffTable({
           {showTeams ? (
             <Dropdown aria-label="Filter by team" value={teamFilter} onValueChange={setTeamFilter} options={teamOptions} className="w-full sm:w-64" />
           ) : null}
+          {anyHalls ? (
+            <>
+              <Dropdown
+                aria-label="Filter by half"
+                value={halfFilter}
+                onValueChange={setHalfFilter}
+                options={[
+                  { value: "", label: "Both halves" },
+                  { value: "1st half", label: "1st half (CDU)" },
+                  { value: "2nd half", label: "2nd half (BITS)" },
+                ]}
+                className="w-full sm:w-44"
+              />
+              <Dropdown
+                aria-label="Filter by hall role"
+                value={hallRoleFilter}
+                onValueChange={setHallRoleFilter}
+                options={[
+                  { value: "", label: "POC and Support" },
+                  { value: "instructor", label: "POC" },
+                  { value: "support", label: "Support" },
+                ]}
+                className="w-full sm:w-44"
+              />
+            </>
+          ) : null}
           {filtering ? <span className="text-[13px] text-muted-foreground">{shown.length} of {rows.length}</span> : null}
         </div>
       ) : null}
@@ -237,7 +273,7 @@ export function StaffTable({
         </div>
       ) : null}
       <div className="overflow-x-auto">
-        <table className={`w-full ${showTeams ? "min-w-[1120px]" : "min-w-[960px]"} border-collapse text-[13px]`}>
+        <table className={`w-full ${showTeams ? "min-w-[1360px]" : "min-w-[1200px]"} border-collapse text-[13px]`}>
           <caption className="sr-only">Staff and their roles</caption>
           <thead>
             <tr className="bg-surface-subtle text-left text-xs text-muted-foreground">
@@ -259,6 +295,14 @@ export function StaffTable({
                   Reports to
                 </th>
               ) : null}
+              {HALVES.map((h) => (
+                <th key={h.half} scope="col" className="border-b border-border px-3 py-2 font-semibold" title={`Halls from the hall sheet: POC (their own hall) or Support. ${h.college}, ${h.time}.`}>
+                  <span className="block">{h.half}</span>
+                  <span className="block text-[11px] font-normal text-muted-foreground">
+                    {h.college} · {h.time}
+                  </span>
+                </th>
+              ))}
               <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">Students</th>
               {mode === "deactivated" ? (
                 <th scope="col" className="border-b border-border px-3 py-2.5 font-semibold">Deactivated by</th>
@@ -334,6 +378,11 @@ export function StaffTable({
                       )}
                     </td>
                   ) : null}
+                  {HALVES.map((h) => (
+                    <td key={h.half} className="border-b border-muted px-3 py-3">
+                      <HalfHalls halls={row.halls.filter((x) => hallHalf(x.college)?.half === h.half)} />
+                    </td>
+                  ))}
                   <td className="border-b border-muted px-3 py-3 tabular">{row.studentsAssigned || "—"}</td>
                   {mode === "deactivated" ? (
                     <td className="border-b border-muted px-3 py-3">
@@ -378,10 +427,10 @@ export function StaffTable({
             })}
             {!shown.length ? (
               <tr>
-                <td colSpan={showTeams ? 7 : 6} className="px-5 py-6 text-center text-muted-foreground">
+                <td colSpan={showTeams ? 9 : 8} className="px-5 py-6 text-center text-muted-foreground">
                   {rows.length
                     ? query.trim()
-                      ? `Nobody matches “${query.trim()}”${roleFilter || teamFilter ? " with these filters" : ""}.`
+                      ? `Nobody matches “${query.trim()}”${roleFilter || teamFilter || halfFilter || hallRoleFilter ? " with these filters" : ""}.`
                       : "Nobody matches these filters."
                     : mode === "deactivated"
                       ? "Nobody is deactivated."
@@ -394,5 +443,34 @@ export function StaffTable({
       </div>
       {dialog}
     </div>
+  );
+}
+
+/** The two halves of the day on the hall sheet, as table columns. */
+const HALVES = [
+  { half: "1st half", college: "CDU", time: "9:30–12:30" },
+  { half: "2nd half", college: "BITS", time: "13:30–16:30" },
+] as const;
+
+/** Someone's halls in one half: the hall, and whether they're its POC or support. POC first. */
+function HalfHalls({ halls }: { halls: StaffHall[] }) {
+  if (!halls.length) return <span className="text-muted-foreground/60">—</span>;
+  const sorted = [...halls].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "instructor" ? -1 : 1));
+  return (
+    <ul className="flex flex-col gap-1.5">
+      {sorted.map((h) => (
+        <li key={`${h.college}|${h.hall}`} className="flex items-center gap-2 whitespace-nowrap">
+          <span className="font-medium">{h.hall}</span>
+          <span
+            className={cn(
+              "rounded-md px-1.5 py-px text-[11px] font-semibold",
+              h.kind === "instructor" ? "bg-primary/12 text-primary" : "bg-muted text-muted-foreground",
+            )}
+          >
+            {HALL_KIND_LABEL[h.kind]}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

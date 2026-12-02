@@ -17,6 +17,7 @@ import { withChange } from "@/common/db/change";
 import { getDb } from "@/common/db/pool";
 import { ROSTER } from "@/common/sample-data/roster";
 import { STAFF } from "@/common/sample-data/staff";
+import type { StaffHall } from "@nxtone/interactions-ui/doubts/lib/halls";
 
 /**
  * Staff & roles. Who you see and who you may edit follows the rank rules in common/auth/roles.ts:
@@ -49,7 +50,25 @@ export type StaffListRow = {
   editable: boolean;
   deactivatedAt: string | null;
   deactivatedBy: string | null;
+  /** Their halls from the hall sheet (core.hall_staff): POC halls and halls they support. */
+  halls: StaffHall[];
 };
+
+/** Everyone's halls (core.hall_staff), by staff id. Empty before the doubt-tickets migration has run. */
+async function hallsByStaff(): Promise<Map<string, StaffHall[]>> {
+  const out = new Map<string, StaffHall[]>();
+  try {
+    const { rows } = await getDb().query<StaffHall & { staff_id: string }>(
+      `SELECT staff_id::text, college, hall, kind FROM core.hall_staff
+       ORDER BY kind, college, NULLIF(regexp_replace(hall, '\\D', '', 'g'), '')::int NULLS LAST, hall`,
+    );
+    for (const r of rows) out.set(r.staff_id, [...(out.get(r.staff_id) ?? []), { college: r.college, hall: r.hall, kind: r.kind }]);
+  } catch (err) {
+    // core.hall_staff doesn't exist here yet (or the query failed): no halls shown, and the reason is logged.
+    console.error("[staff] couldn't load halls:", (err as Error).message);
+  }
+  return out;
+}
 
 const fromDb = () => authMode() === "database";
 
@@ -87,6 +106,7 @@ function sampleRows(viewer: SessionUser): StaffListRow[] {
     editable: false,
     deactivatedAt: null,
     deactivatedBy: null,
+    halls: [],
   }));
 }
 
@@ -133,7 +153,7 @@ async function cachedStaffRows(): Promise<StaffRow[]> {
 
 export async function listStaff(viewer: SessionUser): Promise<{ rows: StaffListRow[]; sample: boolean }> {
   if (!fromDb()) return { rows: sampleRows(viewer), sample: true };
-  const rows = await cachedStaffRows();
+  const [rows, halls] = await Promise.all([cachedStaffRows(), hallsByStaff()]);
   const visible = new Set<Role | null>(visibleRoles(viewer.role));
   // People with no platform access are listed for admins (so they can be given a role), not for seniors.
   if (assignableRoles(viewer.role).length) visible.add(null);
@@ -162,6 +182,7 @@ export async function listStaff(viewer: SessionUser): Promise<{ rows: StaffListR
           editable: canEdit(viewer, r.id, role),
           deactivatedAt: r.deactivated_at ? new Date(r.deactivated_at).toISOString() : null,
           deactivatedBy: r.deactivated_by_name,
+          halls: halls.get(r.id) ?? [],
         };
       })
       .filter((r) => visible.has(r.role)),

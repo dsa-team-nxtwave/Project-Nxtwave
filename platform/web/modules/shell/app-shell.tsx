@@ -18,6 +18,14 @@ import { SideNavLinks, SideNavLinksFallback } from "@/modules/shell/side-nav";
 import { ProfileMenu } from "@/modules/shell/profile-menu";
 import { MessageBell, UrgentBanner } from "@/modules/messages/components/notifications";
 import { ViewAsBanner } from "@/modules/shell/view-as";
+import { openCount } from "@nxtone/interactions-ui/doubts/data";
+
+/** The sidebar links with the number of open doubt tickets in this person's halls next to "Doubt tickets". */
+async function SideNavWithCounts({ sections, user }: { sections: ReturnType<typeof navForRole>; user: SessionUser }) {
+  const hasDoubts = sections.some((s) => s.items.some((i) => i.href === "/doubts"));
+  const open = hasDoubts ? await openCount(user) : 0;
+  return <SideNavLinks sections={sections} counts={open ? { "/doubts": open } : undefined} />;
+}
 
 /**
  * App frame: sidebar (role-based) + main content. The sidebar stacks above the
@@ -51,7 +59,7 @@ export async function AppShell({ user, children }: { user: SessionUser; children
         </div>
         <div className="lg:-mx-1 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:px-1">
           <Suspense fallback={<SideNavLinksFallback sections={sections} />}>
-            <SideNavLinks sections={sections} />
+            <SideNavWithCounts sections={sections} user={user} />
           </Suspense>
         </div>
         <div className="min-h-6 grow lg:hidden" />

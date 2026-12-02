@@ -32,8 +32,20 @@ function PendingDot() {
   );
 }
 
+/** A number next to a link (open doubt tickets in your halls); a dot on the icon when the sidebar is folded. */
+function Count({ n }: { n: number }) {
+  return (
+    <>
+      <span className="sb-hide ml-auto min-w-5 rounded-full bg-primary px-1.5 text-center text-[11px] leading-5 font-semibold text-primary-foreground tabular-nums">
+        {n > 99 ? "99+" : n}
+      </span>
+      <span aria-hidden="true" className="sb-only absolute top-2 right-2 size-2 rounded-full bg-primary" />
+    </>
+  );
+}
+
 /** Sidebar links. Reads the pathname, so the shell renders it inside <Suspense>. */
-export function SideNavLinks({ sections }: { sections: NavSection[] }) {
+export function SideNavLinks({ sections, counts }: { sections: NavSection[]; counts?: Record<string, number> }) {
   const pathname = usePathname();
   return (
     <div className="flex flex-col gap-0.5">
@@ -53,15 +65,22 @@ export function SideNavLinks({ sections }: { sections: NavSection[] }) {
                 // Load each section fully ahead of the click, so moving between sections is instant.
                 prefetch={true}
                 aria-current={active ? "page" : undefined}
-                title={item.label}
+                title={counts?.[item.href] ? `${item.label} (${counts[item.href]} open)` : item.label}
                 className={cn(
-                  "sb-center flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-muted hover:text-foreground",
+                  "sb-center relative flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-muted hover:text-foreground",
                   active && "bg-sidebar-accent font-semibold text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
                 )}
               >
                 <NavIcon name={item.icon} className="size-[18px] shrink-0" />
                 <span className="sb-hide">{item.label}</span>
-                <PendingDot />
+                {counts?.[item.href] ? (
+                  <>
+                    <Count n={counts[item.href]} />
+                    <span className="sr-only">, {counts[item.href]} open</span>
+                  </>
+                ) : (
+                  <PendingDot />
+                )}
               </Link>
             );
           })}
