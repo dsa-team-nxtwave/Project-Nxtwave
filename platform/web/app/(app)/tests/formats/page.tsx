@@ -16,7 +16,7 @@ import { requireAccess } from "@/common/auth/guard";
 import { isAdminRole } from "@/common/auth/roles";
 import { listFormats, listTests } from "@/modules/tests/data";
 
-export const metadata = { title: "Result format" };
+export const metadata = { title: "Result Format" };
 
 async function Content() {
   const user = await requireAccess("/tests");
@@ -29,7 +29,7 @@ async function Content() {
       <PageHeader
         eyebrow={
           <Link href="/tests" className="font-semibold text-primary hover:text-accent-strong">
-            ← Weekly tests
+            ← Weekly Tests
           </Link>
         }
         title="What instructors fill in for each test"

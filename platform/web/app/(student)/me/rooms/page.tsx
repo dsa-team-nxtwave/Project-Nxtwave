@@ -16,7 +16,7 @@ import { JoinBanner } from "@nxtone/interactions-ui/room/components/join-banner"
 import { RoomsList } from "@nxtone/interactions-ui/room/components/rooms-list";
 import { openRoomsFor, roomsForStudent } from "@nxtone/interactions-ui/room/data";
 
-export const metadata = { title: "Code rooms" };
+export const metadata = { title: "Code Rooms" };
 
 /** A code room the POC has opened right now (Join), then every code room so far. */
 async function Content() {
@@ -42,7 +42,7 @@ async function Content() {
 export default function MyRoomsPage() {
   return (
     <>
-      <PageTitle title="Code rooms" sub="Live coding with your POC during an interaction." />
+      <PageTitle title="Code Rooms" sub="Live coding with your POC during an interaction." />
       <Suspense fallback={<PageSkeleton />}>
         <Content />
       </Suspense>

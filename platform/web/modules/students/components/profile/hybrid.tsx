@@ -176,7 +176,7 @@ export function NextSteps({ d, interactions }: { d: StudentDetail; interactions:
     <section aria-labelledby="next-h" className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <div className="flex flex-col gap-1">
         <h2 id="next-h" className="text-lg font-semibold">
-          What to work on next
+          What to Work on Next
         </h2>
         <p className="text-sm leading-relaxed text-sidebar-foreground">{headline}</p>
       </div>
@@ -341,7 +341,7 @@ export function Roadmap({ d, interactions }: { d: StudentDetail; interactions: I
   // Level history, shown beside the chosen level's detail.
   const history = d.progress.levelHistory.length ? (
     <div className="flex flex-col gap-2">
-      <h3 className="text-[15px] font-semibold">Level history</h3>
+      <h3 className="text-[15px] font-semibold">Level History</h3>
       <ol className="flex flex-col gap-2.5">
         {d.progress.levelHistory.map((h, i) => (
           <li key={`${h.change}-${h.date}`} className="flex gap-2.5">
@@ -360,7 +360,7 @@ export function Roadmap({ d, interactions }: { d: StudentDetail; interactions: I
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1">
           <h2 id="roadmap-h" className="text-lg font-semibold">
-            DSA progress
+            DSA Progress
           </h2>
           <p className="text-[13px] text-sidebar-foreground">
             {[
@@ -443,7 +443,7 @@ export function ActivityHeatmap({ interactions }: { interactions: Interaction[] 
     <section id="activity" aria-labelledby="activity-h" className="flex scroll-mt-20 flex-col gap-3 rounded-2xl border border-border bg-card px-5 py-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="activity-h" className="text-lg font-semibold">
-          Interaction activity
+          Interaction Activity
         </h2>
         <span className="text-[13px] text-muted-foreground">
           <b className="font-medium text-foreground">{total}</b> {total === 1 ? "interaction" : "interactions"} on <b className="font-medium text-foreground">{inWindow.length}</b>{" "}

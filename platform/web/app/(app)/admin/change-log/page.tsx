@@ -19,7 +19,7 @@ import { ENTITIES, ENTITY_LABEL, listChanges, SOURCE_LABEL, SOURCES, type Change
 import { ChangeTable } from "@/modules/admin/components/change-table";
 import { isRealDate } from "@/common/lib/dates";
 
-export const metadata = { title: "Change log" };
+export const metadata = { title: "Change Log" };
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
 const field =
@@ -48,7 +48,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   return (
     <>
       <PageHeader
-        title="Change log"
+        title="Change Log"
         actions={
           <a href={`/api/admin/change-log/export?${new URLSearchParams(query)}`} className="flex min-h-10 items-center rounded-lg border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted">
             Export CSV

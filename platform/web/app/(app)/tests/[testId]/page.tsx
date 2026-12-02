@@ -23,7 +23,7 @@ import { getFormatVersion, getResults, getSubmission, getTest, listSubmissions, 
 import { autofillFor } from "@/modules/tests/autofill";
 import { bandLabel, maxTotal, totalOf } from "@/modules/tests/types";
 
-export const metadata = { title: "Weekly test" };
+export const metadata = { title: "Weekly Test" };
 
 async function Content({ params }: { params: Promise<{ testId: string }> }) {
   await connection();
@@ -39,7 +39,7 @@ async function Content({ params }: { params: Promise<{ testId: string }> }) {
     <PageHeader
       eyebrow={
         <Link href="/tests" className="font-semibold text-primary hover:text-accent-strong">
-          ← Weekly tests
+          ← Weekly Tests
         </Link>
       }
       title={`${test.name} · ${bandLabel(test.band)}`}

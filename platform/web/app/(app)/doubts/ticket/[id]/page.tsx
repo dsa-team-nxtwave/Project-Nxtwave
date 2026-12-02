@@ -23,7 +23,7 @@ import { TicketActions, TicketSearch } from "@nxtone/interactions-ui/doubts/comp
 import { TicketBody, TicketCode, TicketHead, TicketStatusPill, TicketTimeline, whereOf } from "@nxtone/interactions-ui/doubts/components/ticket-parts";
 import { at } from "@nxtone/interactions-ui/requests/components/format";
 
-export const metadata = { title: "Doubt ticket" };
+export const metadata = { title: "Doubt Ticket" };
 
 /** One ticket: the doubt, what the viewer can do, its history, and the student's other doubts. Any SDI can open it by number. */
 async function Content({ params }: { params: Promise<{ id: string }> }) {
@@ -85,7 +85,7 @@ export default function TicketPage({ params }: PageProps<"/doubts/ticket/[id]">)
         <ChevronLeft aria-hidden="true" className="size-4" />
         Doubt tickets
       </Link>
-      <PageHeader title="Doubt ticket" actions={<TicketSearch />} />
+      <PageHeader title="Doubt Ticket" actions={<TicketSearch />} />
       <Suspense fallback={<Skeleton className="h-[420px] rounded-xl" />}>
         <Content params={params} />
       </Suspense>

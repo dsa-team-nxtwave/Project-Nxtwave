@@ -67,7 +67,7 @@ async function ChangeHistory({ user, niatId }: { user: SessionUser; niatId: stri
   return (
     <section id="changes" aria-labelledby="changes-h" className="flex scroll-mt-6 flex-col gap-3">
       <h2 id="changes-h" className="text-[22px] font-semibold">
-        Change history
+        Change History
         <span className="ml-2 text-[15px] font-medium text-muted-foreground">· admins only</span>
       </h2>
       <div className="overflow-hidden rounded-xl border border-border bg-card">

@@ -53,7 +53,7 @@ export function NewTestForm({ formats, suggestedName, today }: { formats: { id: 
       }}
       className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
     >
-      <h2 className="text-base font-semibold">Create a weekly test</h2>
+      <h2 className="text-base font-semibold">Create a Weekly Test</h2>
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
           Name

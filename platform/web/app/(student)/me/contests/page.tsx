@@ -13,7 +13,7 @@ import { upcomingContests } from "@/modules/students/upcoming-contests";
 import { myRecord } from "@/modules/student/portal";
 import { PageSkeleton, RecordUnavailable } from "@/modules/student/components/page-title";
 
-export const metadata = { title: "Contests" };
+export const metadata = { title: "Online Coding Contests" };
 
 /** The student's LeetCode contests (its section heading, with their handle, is the page heading), then the next contests. */
 async function Content() {

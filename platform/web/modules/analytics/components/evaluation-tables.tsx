@@ -114,7 +114,7 @@ export function InstructorMetrics({ rows }: { rows: InstructorRow[] }) {
 
   return (
     <div className="grid gap-4 xl:grid-cols-3">
-      <Panel title="Instructor metrics" className="xl:col-span-2" action={<SearchField label="Search instructor" value={query} onChange={setQuery} className="w-full sm:w-56" />}>
+      <Panel title="Instructor Metrics" className="xl:col-span-2" action={<SearchField label="Search instructor" value={query} onChange={setQuery} className="w-full sm:w-56" />}>
         <div className="max-h-80 overflow-auto rounded-lg border border-border">
           <table className="w-full min-w-[600px] text-[13px]">
             <caption className="sr-only">Interactions per instructor; select a row for details</caption>
@@ -151,7 +151,7 @@ export function InstructorMetrics({ rows }: { rows: InstructorRow[] }) {
           </table>
         </div>
       </Panel>
-      <Panel title="Selected instructor detail" id={detailId}>
+      <Panel title="Selected Instructor Detail" id={detailId}>
         <Detail
           empty="Click an instructor row to view daily, 3-day and 7-day metrics."
           rows={
@@ -206,7 +206,7 @@ export function StudentInteractions({ rows }: { rows: StudentRow[] }) {
 
   return (
     <div className="grid gap-4 xl:grid-cols-3">
-      <Panel title="Student interaction analytics" className="xl:col-span-2" action={<SearchField label="Search name or NIAT ID" value={query} onChange={setQuery} className="w-full sm:w-56" />}>
+      <Panel title="Student Interaction Analytics" className="xl:col-span-2" action={<SearchField label="Search name or NIAT ID" value={query} onChange={setQuery} className="w-full sm:w-56" />}>
         <div className="max-h-80 overflow-auto rounded-lg border border-border">
           <table className="w-full min-w-[600px] text-[13px]">
             <caption className="sr-only">Interactions and attendance per student; select a row for details</caption>
@@ -241,7 +241,7 @@ export function StudentInteractions({ rows }: { rows: StudentRow[] }) {
           </table>
         </div>
       </Panel>
-      <Panel title="Selected student detail" id={detailId}>
+      <Panel title="Selected Student Detail" id={detailId}>
         <Detail
           empty="Click a student row to view interaction count, attendance and status."
           rows={

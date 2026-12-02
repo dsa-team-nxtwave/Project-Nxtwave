@@ -67,7 +67,7 @@ function AddPanel({ candidates, mine }: { candidates: TopKRow[]; mine: boolean }
   return (
     <section aria-label="Add to the Titan batch" className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4">
       <div>
-        <h2 className="text-[15px] font-semibold">Add to the Titan batch</h2>
+        <h2 className="text-[15px] font-semibold">Add to the Titan Batch</h2>
         <p className="text-xs text-muted-foreground">{mine ? `Your students who aren't in your Titan batch yet (${candidates.length}).` : `Any student who isn't in the Titan batch yet (${candidates.length}).`}</p>
       </div>
       <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a name or NIAT ID" aria-label="Find a student to add" className={cn(field, "w-full sm:w-96")} />

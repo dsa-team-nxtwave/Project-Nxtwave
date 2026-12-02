@@ -142,7 +142,7 @@ export function ImpactSummary({ impact }: { impact: CalendarImpact }) {
   };
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="font-semibold">Effect on attendance</h3>
+      <h3 className="font-semibold">Effect on Attendance</h3>
       {impact.changes.length === 0 ? (
         <p>No attendance day changes: every date is decided the same way afterwards (for example, another entry for the same degree still applies).</p>
       ) : (

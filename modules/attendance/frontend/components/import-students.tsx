@@ -114,7 +114,7 @@ export function ImportStudents() {
 
   return (
     <SectionCard
-      title="Import students"
+      title="Import Students"
       description="Students and their marks are previewed and saved in one step. Existing students are matched by NIAT ID."
       action={<SampleLink kind="students" />}
       bodyClassName="flex flex-col gap-3"
@@ -246,7 +246,7 @@ export function ImportStudents() {
 
             {att ? (
               <div className="flex flex-col gap-3 border-t border-border pt-3">
-                <h3 className="text-sm font-semibold">DSA attendance in this sheet</h3>
+                <h3 className="text-sm font-semibold">DSA Attendance in This Sheet</h3>
                 <AttendancePreview
                   source="students"
                   preview={att}

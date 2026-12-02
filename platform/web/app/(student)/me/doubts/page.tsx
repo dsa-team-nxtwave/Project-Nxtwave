@@ -40,7 +40,7 @@ async function Content() {
       <RaiseDoubt topics={topics} level={ctx.level} hall={ctx.hall} active={ctx.active} sdis={ctx.sdis} />
       <section aria-labelledby="active-h" className="flex flex-col gap-3">
         <h2 id="active-h" className="text-base font-semibold">
-          Open doubts <span className="font-normal text-muted-foreground">· {active.length}</span>
+          Open Doubts <span className="font-normal text-muted-foreground">· {active.length}</span>
         </h2>
         {active.length ? (
           <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
@@ -55,7 +55,7 @@ async function Content() {
       {done.length ? (
         <section aria-labelledby="done-h" className="flex flex-col gap-3">
           <h2 id="done-h" className="text-base font-semibold">
-            Past doubts <span className="font-normal text-muted-foreground">· {done.length}</span>
+            Past Doubts <span className="font-normal text-muted-foreground">· {done.length}</span>
           </h2>
           <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
             {done.map((t) => (

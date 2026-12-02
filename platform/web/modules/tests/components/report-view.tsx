@@ -254,7 +254,7 @@ export function ReportView({ testId, rows, fields, max, passMark }: { testId: st
         <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
           <div>
             <h2 id="cards-h" className="text-base font-semibold">
-              Student report cards
+              Student Report Cards
             </h2>
             <p className="text-[13px] text-muted-foreground">One card per student with every field, for sharing or printing. Follows the filter above.</p>
           </div>

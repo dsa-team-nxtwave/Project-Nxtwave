@@ -127,7 +127,7 @@ export function AssignmentHistoryButton({ niatId, student }: { niatId: string; s
               </section>
 
               <section aria-label="Periods" className="flex flex-col gap-2">
-                <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Assignment periods</h3>
+                <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Assignment Periods</h3>
                 {!h.periods.length ? <p className="text-[13px] text-muted-foreground">Never assigned.</p> : null}
                 <ul className="flex flex-col divide-y divide-muted rounded-xl border border-border">
                   {h.periods.map((p) => (

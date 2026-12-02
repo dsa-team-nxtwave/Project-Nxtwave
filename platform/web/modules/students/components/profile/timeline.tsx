@@ -20,7 +20,7 @@ const MODULES = {
   contests: ["Contest", "bg-[#EDE9FE] dark:bg-[#2E1F5E] text-[#5B21B6] dark:text-[#C4B5FD]"],
 } as const;
 
-const FILTERS = [["all", "All"], ["attendance", "DSA attendance"], ["interactions", "Interactions"], ["tests", "Weekly tests"], ["contests", "Contests"]] as const;
+const FILTERS = [["all", "All"], ["attendance", "DSA attendance"], ["interactions", "Interactions"], ["tests", "Weekly Tests"], ["contests", "Online Coding Contests"]] as const;
 
 export function Timeline({ events }: { events: TimelineEvent[] }) {
   const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>("all");

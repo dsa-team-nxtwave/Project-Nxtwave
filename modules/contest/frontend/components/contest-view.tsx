@@ -224,7 +224,7 @@ export function ContestView({ slug, canReview, canRescan = false, myIds = [], to
               </div>
             </section>
             <section aria-label="By college" className="min-w-0 flex-[1_1_280px] rounded-xl border border-border bg-card p-4">
-              <h2 className="mb-3 text-base font-semibold">Participation by college</h2>
+              <h2 className="mb-3 text-base font-semibold">Participation by College</h2>
               <BarList
                 items={d.distributions.colleges.map((c) => ({
                   label: c.college,
@@ -243,7 +243,7 @@ export function ContestView({ slug, canReview, canRescan = false, myIds = [], to
 
           <section aria-label="Results" className="overflow-hidden rounded-xl border border-border bg-card">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-              <h2 className="text-base font-semibold">College leaderboard</h2>
+              <h2 className="text-base font-semibold">College Leaderboard</h2>
               <div className="flex flex-wrap items-center gap-3">
                 <SearchField label="Search results" placeholder="Name, NIAT ID, handle or section" value={query} onChange={setQuery} className="w-64" />
                 <span className="text-xs text-muted-foreground">

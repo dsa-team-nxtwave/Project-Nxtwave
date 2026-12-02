@@ -10,7 +10,7 @@ import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
 import { EmptyState } from "@/common/components/empty-state";
 
-export const metadata = { title: "No access" };
+export const metadata = { title: "No Access" };
 
 export default function ForbiddenPage() {
   return (

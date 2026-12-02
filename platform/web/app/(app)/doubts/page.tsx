@@ -44,7 +44,7 @@ import { TicketTable } from "@nxtone/interactions-ui/doubts/components/ticket-ta
 import { TicketBody, TicketHead, TicketTimeline } from "@nxtone/interactions-ui/doubts/components/ticket-parts";
 import type { Ticket, TicketDetail } from "@nxtone/interactions-ui/doubts/lib/types";
 
-export const metadata = { title: "Doubt tickets" };
+export const metadata = { title: "Doubt Tickets" };
 
 type Tab = { key: string; label: string };
 
@@ -282,7 +282,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
           </table>
         </div>
         <h2 className="text-base font-semibold">
-          Unfinished tickets{f ? ` · ${f.replace("|", " · ")}` : ""} <span className="font-normal text-muted-foreground">· {shown.length}</span>
+          Unfinished Tickets{f ? ` · ${f.replace("|", " · ")}` : ""} <span className="font-normal text-muted-foreground">· {shown.length}</span>
         </h2>
         {shown.length ? <TicketTable key={f} rows={shown} caption="Unfinished tickets" time="waiting" /> : <EmptyState title="Nothing unfinished" />}
       </>
@@ -292,14 +292,14 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     body = (
       <>
         <h2 className="text-base font-semibold">
-          In progress now <span className="font-normal text-muted-foreground">· {rows.length}</span>
+          In Progress Now <span className="font-normal text-muted-foreground">· {rows.length}</span>
         </h2>
         {rows.length ? (
           <TicketTable rows={rows} caption="Tickets in progress" time="started" defaultDir="asc" />
         ) : (
           <EmptyState title="Nobody is solving a ticket right now" />
         )}
-        <h2 className="text-base font-semibold">Recently finished</h2>
+        <h2 className="text-base font-semibold">Recently Finished</h2>
         {finished.length ? (
           <TicketTable rows={finished} caption="Recently finished tickets" time="finished" />
         ) : (
@@ -347,7 +347,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
 export default function DoubtsPage({ searchParams }: PageProps<"/doubts">) {
   return (
     <>
-      <PageHeader title="Doubt tickets" description="Students' DSA doubts, hall by hall." actions={<TicketSearch />} />
+      <PageHeader title="Doubt Tickets" description="Students' DSA doubts, hall by hall." actions={<TicketSearch />} />
       <Suspense fallback={<Skeleton className="h-[480px] rounded-xl" />}>
         <Content searchParams={searchParams} />
       </Suspense>

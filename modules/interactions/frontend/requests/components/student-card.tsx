@@ -45,7 +45,7 @@ export async function StudentRequestsCard({ student }: { student: StudentUser })
         </span>
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">{open ? "Your interaction request" : "Interaction requests"}</span>
+            <span className="font-medium">{open ? "Your Interaction Request" : "Interaction Requests"}</span>
             {open ? <StatusPill tone={STUDENT_STATUS[open.status].tone}>{STUDENT_STATUS[open.status].label}</StatusPill> : null}
           </span>
           <span className="text-[13px] text-muted-foreground">{line}</span>

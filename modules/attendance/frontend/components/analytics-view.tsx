@@ -145,7 +145,7 @@ export function AnalyticsView() {
     <div className="flex flex-col gap-5">
       <div className="print:hidden">
         <PageHeader
-          title="DSA attendance analytics"
+          title="DSA Attendance Analytics"
           actions={
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" className="h-10 px-3.5" onClick={exportExcel} disabled={!a || needDates || exporting}>
@@ -343,7 +343,7 @@ function UnmarkedHalls({ a, degree, hall, section }: { a: Analytics; degree: str
           : `${r.counted} class day${r.counted === 1 ? "" : "s"} · ${r.fullyMarked} fully marked · ${r.days.length} with halls left`;
   return (
     // Never printed half-loaded ("Checking every hall…" with a skeleton).
-    <Panel title="Halls not marked" subtitle={subtitle} className={cn(!r && !res.isError && "print:hidden")}>
+    <Panel title="Halls Not Marked" subtitle={subtitle} className={cn(!r && !res.isError && "print:hidden")}>
       {res.isError ? (
         <InlineError message={res.error.message} onRetry={() => res.refetch()} />
       ) : !r ? (
@@ -743,7 +743,7 @@ function DegreeSection({ a, onDrill }: { a: Analytics; onDrill: OnDrill }) {
   const degreeDrill = (name: string, total?: boolean): Drill => (total ? { title: "Eligible students", show: "all", focus: "pct" } : { title: `${name} students`, show: "all", focus: "pct", degree: name });
   const rows: { name: string; t: Tally; total?: boolean }[] = [...a.degrees.map((d) => ({ name: d.degree, t: d as Tally })), ...(a.degrees.length > 1 ? [{ name: "Total", t: a.total, total: true }] : [])];
   return (
-    <Panel title="By degree" subtitle={a.degrees.length > 1 ? `${a.degrees.map((d) => d.degree).join(" vs ")} comparison` : undefined} legend>
+    <Panel title="By Degree" subtitle={a.degrees.length > 1 ? `${a.degrees.map((d) => d.degree).join(" vs ")} comparison` : undefined} legend>
       <div className="flex flex-col gap-3">
         {a.degrees.map((d) => (
           <div key={d.degree} className={cn("-mx-2 grid grid-cols-[3.5rem_1fr_4.5rem] items-center gap-3 rounded-lg px-2 py-1", rowHover)} onClick={() => onDrill(degreeDrill(d.degree))}>
@@ -815,7 +815,7 @@ function InsightsCard({ a }: { a: Analytics }) {
   });
   items.push({ label: "Working days covered", value: `${a.total.working_days} of ${a.days} calendar day${a.days === 1 ? "" : "s"}` });
   return (
-    <Panel title="Key insights">
+    <Panel title="Key Insights">
       <ul className="flex flex-col divide-y divide-border/70">
         {items.map((it) => (
           <li key={it.label} className="flex flex-col gap-0.5 py-2.5 first:pt-0 last:pb-0">
@@ -841,7 +841,7 @@ function HallPctChart({ a, onDrill }: { a: Analytics; onDrill: OnDrill }) {
   const tip = useTip();
   const groups = byDegree(a.halls);
   return (
-    <Panel title="DSA attendance % by hall" subtitle="Highest first, within each degree">
+    <Panel title="DSA Attendance % by Hall" subtitle="Highest first, within each degree">
       <div className={cn("grid gap-6", groups.length > 1 && "md:grid-cols-2")}>
         {groups.map(([deg, halls]) => (
           <div key={deg} className="flex flex-col gap-2">
@@ -882,7 +882,7 @@ function HallTable({ a, onDrill }: { a: Analytics; onDrill: OnDrill }) {
   const multi = a.days > 1;
   const tip = useTip();
   return (
-    <Panel title="Hall-wise attendance" subtitle={multi ? "Present and absent are student-days" : undefined} legend>
+    <Panel title="Hall-wise Attendance" subtitle={multi ? "Present and absent are student-days" : undefined} legend>
       <ScrollTable>
         <thead>
           <tr className="border-b border-border text-xs text-muted-foreground">
@@ -942,7 +942,7 @@ function DailyTrend({ a }: { a: Analytics }) {
   const every = Math.ceil(a.daily.length / 7); // at most ~7 date labels, so they fit on a phone
   const short = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
   return (
-    <Panel title="Daily attendance" subtitle="Students present and absent on each working day; % above each bar" legend>
+    <Panel title="Daily Attendance" subtitle="Students present and absent on each working day; % above each bar" legend>
       <div className="flex gap-2">
         <div className="relative w-10 shrink-0 text-right text-[11px] text-muted-foreground tabular" style={{ height: 200 }}>
           {ticks.map((t) => (

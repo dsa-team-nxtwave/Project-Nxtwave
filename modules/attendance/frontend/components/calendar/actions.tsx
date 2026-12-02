@@ -575,7 +575,7 @@ export function DeletionLogCard({ isOwner }: { isOwner: boolean }) {
     <section aria-labelledby="cal-log-h" className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
       <div>
         <h2 id="cal-log-h" className="text-[15px] font-bold">
-          Deletion log
+          Deletion Log
         </h2>
         <p className="text-[13px] text-muted-foreground">
           Every deletion and reset of calendar entries, with who did it and exactly what was removed. <b>Restore</b> puts entries back with their original details; dates and

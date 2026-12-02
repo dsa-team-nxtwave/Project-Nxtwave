@@ -20,7 +20,7 @@ import { canCreateTests, getResults, listFormats, listSubmissions, listTests, st
 import { getRoster, usingSampleData } from "@/common/data/roster";
 import { bandLabel, bandOf } from "@/modules/tests/types";
 
-export const metadata = { title: "Weekly tests" };
+export const metadata = { title: "Weekly Tests" };
 
 const dueLabel = (iso: string) =>
   new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
@@ -58,7 +58,7 @@ async function Content() {
   return (
     <>
       <PageHeader
-        title="Weekly tests"
+        title="Weekly Tests"
         actions={
           <>
             {admin ? (
@@ -74,7 +74,7 @@ async function Content() {
       <section aria-label="Tests" className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] border-collapse text-[13px]">
-            <caption className="sr-only">Weekly tests</caption>
+            <caption className="sr-only">Weekly Tests</caption>
             <thead>
               <tr className="bg-surface-subtle text-left text-xs text-muted-foreground">
                 {["Test", "Band", "Results entered", admin ? "Instructors submitted" : "Status", "Due"].map((h) => (

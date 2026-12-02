@@ -19,7 +19,7 @@ import { ChangeTable } from "@/modules/admin/components/change-table";
 import { StaffTable } from "@/modules/admin/components/staff-table";
 import { usingSampleData } from "@/common/data/roster";
 
-export const metadata = { title: "Super admin" };
+export const metadata = { title: "Super Admin" };
 
 const RULES: [Role, string][] = [
   ["owner", "Superadmin panel and everything else. Super admins are set in the database only: nobody can add, change or remove one from NxtOne, including other super admins."],
@@ -47,8 +47,8 @@ async function Content() {
   const roles = assignableRoles(user.role);
   return (
     <>
-      <PageHeader title="Super admins & access" />
-      <SectionCard title="Access rules">
+      <PageHeader title="Super Admins & Access" />
+      <SectionCard title="Access Rules">
         <dl className="grid gap-2.5 text-[13px]">
           {RULES.map(([role, text]) => (
             <div key={role} className="grid grid-cols-[150px_1fr] gap-3">
@@ -85,7 +85,7 @@ async function Content() {
         );
       })}
       <SectionCard
-        title="Recent role changes"
+        title="Recent Role Changes"
         bodyClassName="px-0 pb-2"
         action={
           <Link href="/admin/change-log?entity=staff_role" className="text-[13px] font-semibold text-primary hover:text-accent-strong">

@@ -534,7 +534,7 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
         {detail.feedback.length ? (
           <section aria-labelledby="req-fb-h" className="flex flex-col gap-2">
             <h3 id="req-fb-h" className="text-sm font-semibold">
-              Performance feedback
+              Performance Feedback
             </h3>
             {detail.feedback.map((f) => (
               <div key={f.id} className="rounded-lg border border-border bg-card px-3 py-2">
@@ -559,7 +559,7 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
         {detail.refusals.length ? (
           <section aria-labelledby="req-refusals-h" className="flex flex-col gap-2">
             <h3 id="req-refusals-h" className="text-sm font-semibold">
-              Refusals and decisions
+              Refusals and Decisions
             </h3>
             {detail.refusals.map((x, i) => (
               <div key={i} className="rounded-lg border border-border bg-card px-3 py-2">
@@ -585,7 +585,7 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
         {detail.assignments.length > 1 ? (
           <section aria-labelledby="req-assign-h" className="flex flex-col gap-1.5">
             <h3 id="req-assign-h" className="text-sm font-semibold">
-              Who had it
+              Who Had It
             </h3>
             <ol className="flex flex-col gap-1">
               {detail.assignments.map((a, i) => (

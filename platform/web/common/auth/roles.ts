@@ -22,11 +22,11 @@ export const ROLES = ["owner", "admin", "senior_instructor", "instructor", "succ
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABEL: Record<Role, string> = {
-  owner: "Super admin",
+  owner: "Super Admin",
   admin: "Admin",
-  senior_instructor: "Senior instructor",
+  senior_instructor: "Senior Instructor",
   instructor: "Instructor",
-  success_coach: "Success coach",
+  success_coach: "Success Coach",
 };
 
 /** Higher sees and manages lower. Instructors and success coaches are peers. */

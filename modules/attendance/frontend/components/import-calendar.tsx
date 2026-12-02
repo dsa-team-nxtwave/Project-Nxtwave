@@ -86,7 +86,7 @@ export function ImportCalendar() {
 
   return (
     <SectionCard
-      title="Import calendar"
+      title="Import Calendar"
       description="Entries are matched by date and Applies To, so uploading the same file again changes nothing. Attendance marks are never deleted."
       action={<SampleLink kind="calendar" />}
       bodyClassName="flex flex-col gap-3"

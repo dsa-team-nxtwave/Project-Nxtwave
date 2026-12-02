@@ -29,7 +29,7 @@ import { Dropdown } from "@/common/components/dropdown";
 import { idsByCollege, myStudentIds } from "@nxtone/contest-ui/my-students";
 import { TopicsView } from "@nxtone/contest-ui/components/topics";
 
-export const metadata = { title: "Contests" };
+export const metadata = { title: "Online Coding Contests" };
 
 /** Read when the page is opened, not at build time (the one-container image sets the origin at start). */
 async function ServicePill() {
@@ -69,7 +69,7 @@ function MyContests({ rows, students }: { rows: ContestRow[]; students: number }
   return (
     <section aria-label="Your students in recent contests" className="overflow-hidden rounded-xl border border-border bg-card">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-5 py-3">
-        <h2 className="text-base font-semibold">Your students in recent contests</h2>
+        <h2 className="text-base font-semibold">Your Students in Recent Contests</h2>
         <span className="text-xs text-muted-foreground">{fmt(students)} students · took part ÷ students with a LeetCode handle</span>
       </div>
       <div className="overflow-x-auto">
@@ -267,7 +267,7 @@ async function TopKContests({ students, seesAll, poc, db, ready }: { students: T
 
       <section aria-label="Titan batch by contest" className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="border-b border-border px-5 py-3">
-          <h2 className="text-base font-semibold">Contest by contest</h2>
+          <h2 className="text-base font-semibold">Contest by Contest</h2>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] border-collapse text-[13px]">
@@ -360,7 +360,7 @@ export default function ContestsPage({ searchParams }: PageProps<"/contests">) {
   return (
     <>
       <PageHeader
-        title="Contests"
+        title="Online Coding Contests"
         actions={
           <Suspense fallback={null}>
             <ServicePill />

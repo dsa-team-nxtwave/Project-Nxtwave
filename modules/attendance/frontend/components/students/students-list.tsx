@@ -286,7 +286,7 @@ export function StudentsList({ isOwner }: { isOwner: boolean }) {
       >
         <div>
           <h3 id="att-students-h" className="text-[15px] font-bold">
-            All students
+            All Students
           </h3>
           <p className="text-[13px] text-muted-foreground">Search by name or NIAT ID, filter, or pick a band above. Click a student to see everything they see.</p>
         </div>

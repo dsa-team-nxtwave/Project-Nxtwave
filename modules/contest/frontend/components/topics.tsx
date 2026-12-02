@@ -74,7 +74,7 @@ function SolveRateBars({ rows, compare, compareLabel, weakest }: { rows: TopicRo
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold">Solve rate by topic</h3>
+        <h3 className="text-sm font-semibold">Solve Rate by Topic</h3>
         {compare ? (
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <span aria-hidden="true" className="h-3 w-0.5 rounded-full bg-foreground/60" />
@@ -117,7 +117,7 @@ function TopicMix({ rows }: { rows: TopicRow[] }) {
   const top = Math.max(...items.map((i) => i.n), 1);
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
-      <h3 className="text-sm font-semibold">Topic mix</h3>
+      <h3 className="text-sm font-semibold">Topic Mix</h3>
       <ul className="flex flex-col gap-2">
         {items.map((i) => (
           <li key={i.label} className="grid grid-cols-[minmax(6rem,9rem)_minmax(0,1fr)_2.5rem] items-center gap-2.5 text-[13px]">
@@ -345,7 +345,7 @@ export function StudentTopics({ contestStudentId, name }: { contestStudentId: nu
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
       <div>
-        <h3 className="text-[15px] font-bold">Topics in contest problems</h3>
+        <h3 className="text-[15px] font-bold">Topics in Contest Problems</h3>
         <p className="text-xs text-muted-foreground">{name}&apos;s results per LeetCode topic, in every contest they took part in; the tick is all students.</p>
       </div>
       {data.isPending ? (

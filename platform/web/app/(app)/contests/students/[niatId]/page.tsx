@@ -20,7 +20,7 @@ import { Skeleton } from "@/common/ui/skeleton";
 import { StudentContestProfile } from "@nxtone/contest-ui/components/student-profile";
 import { contestStudentId } from "@nxtone/contest-ui/my-students";
 
-export const metadata = { title: "Contest profile" };
+export const metadata = { title: "Contest Profile" };
 
 /**
  * A student's contest profile (as NxtRank had): their LeetCode contests only, reached from a

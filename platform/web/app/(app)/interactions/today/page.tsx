@@ -16,7 +16,7 @@ import { listInteractions } from "@nxtone/interactions-ui/data";
 import { filterLog } from "@nxtone/interactions-ui/lib/log-filter";
 import { isSupport } from "@nxtone/interactions-ui/lib/types";
 
-export const metadata = { title: "Today's interactions" };
+export const metadata = { title: "Today's Interactions" };
 
 const PAGE = 100;
 const field =

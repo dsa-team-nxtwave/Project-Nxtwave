@@ -94,7 +94,7 @@ export function Compose({
       }}
       className="flex min-w-0 flex-[1_1_460px] flex-col gap-5 rounded-xl border border-border bg-card p-5"
     >
-      <h2 className="text-lg font-semibold">New message</h2>
+      <h2 className="text-lg font-semibold">New Message</h2>
 
       <fieldset className="flex flex-col gap-3">
         <legend className="mb-2 text-[13px] font-semibold">To</legend>

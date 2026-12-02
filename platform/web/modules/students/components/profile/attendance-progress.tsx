@@ -18,7 +18,7 @@ export function AttendanceSection({ d, student = false, page = false }: { d: Stu
   const a = d.attendance;
   return (
     <section id="attendance" aria-labelledby="attendance-h" className="flex scroll-mt-6 flex-col gap-3.5">
-      <SectionHeading id="attendance" title="DSA attendance" page={page} link={student ? undefined : { href: "/attendance", label: "Open attendance sheet" }} />
+      <SectionHeading id="attendance" title="DSA Attendance" page={page} link={student ? undefined : { href: "/attendance", label: "Open Attendance Sheet" }} />
       <div className="flex flex-wrap items-start gap-4">
         <AttendanceCalendar months={a.calendars.length ? a.calendars : [{ key: "now", label: a.monthLabel, cells: a.calendar, present: a.present, absent: a.absent, pct: a.pct }]} />
         <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-4">
@@ -88,7 +88,7 @@ function PeriodsCard({ periods }: { periods: StudentPeriodView[] }) {
     <section aria-labelledby="att-periods-h" className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4">
       <div>
         <h3 id="att-periods-h" className="text-[15px] font-semibold">
-          Internship and registration
+          Internship and Registration
         </h3>
         <p className="text-[13px] text-muted-foreground">Internship days count as Present; days with Term 5 registration pending count as Absent.</p>
       </div>
@@ -119,7 +119,7 @@ export function ProgressSection({ d, student = false }: { d: StudentDetail; stud
   const p = d.progress;
   const history = (
     <div className="flex flex-col gap-2">
-      <h3 className="text-[15px] font-semibold">Level history</h3>
+      <h3 className="text-[15px] font-semibold">Level History</h3>
       <ol className="flex flex-col gap-2.5">
         {p.levelHistory.map((h, i) => (
           <li key={h.change} className="flex gap-2.5">
@@ -134,7 +134,7 @@ export function ProgressSection({ d, student = false }: { d: StudentDetail; stud
   );
   return (
     <section id="progress" aria-labelledby="progress-h" className="flex scroll-mt-6 flex-col gap-3.5">
-      <SectionHeading id="progress" title="DSA progress" link={student ? undefined : { href: "/admin/curriculum", label: "View roadmap" }} />
+      <SectionHeading id="progress" title="DSA Progress" link={student ? undefined : { href: "/admin/curriculum", label: "View Roadmap" }} />
       <div className="rounded-xl border border-border bg-card p-4">
         <ProgressExplorer data={p.explore ?? basicExplore(p)} history={history} />
       </div>

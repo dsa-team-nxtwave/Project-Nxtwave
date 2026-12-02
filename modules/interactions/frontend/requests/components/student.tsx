@@ -123,7 +123,7 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
 
       <section aria-labelledby="mine-h" className="flex flex-col gap-2.5">
         <h2 id="mine-h" className="text-lg font-semibold">
-          My requests
+          My Requests
         </h2>
         {v.history.length ? (
           <ul className="flex flex-col gap-2">
@@ -167,7 +167,7 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
 
       <section aria-labelledby="fb-h" className="flex flex-col gap-2.5">
         <h2 id="fb-h" className="text-lg font-semibold">
-          Mentor feedback
+          Mentor Feedback
         </h2>
         {feedback.length ? (
           <ul className="flex flex-col gap-2">
@@ -272,7 +272,7 @@ function PostponeForm({ pending, hasSlot, onSubmit, onCancel }: { pending: boole
   const ok = when && reason.trim().length >= 3;
   return (
     <div className="flex flex-col gap-2.5 rounded-lg border border-primary/40 bg-primary/5 p-3">
-      <h3 className="text-sm font-semibold">Postpone this request</h3>
+      <h3 className="text-sm font-semibold">Postpone This Request</h3>
       <label className="flex flex-col gap-1 text-[13px] font-medium">
         New date and time (IST)
         <input
@@ -326,7 +326,7 @@ function OpenRequest({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 id="open-h" className="text-lg font-semibold">
-            Your open request
+            Your Open Request
           </h2>
           <p className="text-[13px] text-muted-foreground">
             With your POC <b className="text-foreground">{r.pocName}</b> · raised {at(r.requestedAt)} · updates every 10 seconds
@@ -410,7 +410,7 @@ function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boo
     >
       <div>
         <h2 id="raise-h" className="text-lg font-semibold">
-          Raise an interaction request
+          Raise an Interaction Request
         </h2>
         <p className="text-[13px] text-muted-foreground">
           Goes to your POC, <b className="text-foreground">{view.poc!.name}</b>. You&apos;re at Level {view.level}; you can ask about it or any level below.

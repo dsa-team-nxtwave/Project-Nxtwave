@@ -122,7 +122,7 @@ export function CalendarEntriesCard({ batch, onBatch, isOwner }: { batch: string
   return (
     <Panel
       id="cal-entries-h"
-      title="Manage calendar entries"
+      title="Manage Calendar Entries"
       description="Every saved holiday, exam, exam preparation, event and working-day entry, with where it came from. Consecutive days saved together are shown as one range. Click an entry's title for its details, to edit or delete it; tick entries to delete several at once."
     >
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
@@ -356,7 +356,7 @@ export function ImportHistoryCard({ onView, isOwner }: { onView: (id: number) =>
   return (
     <Panel
       id="cal-history-h"
-      title="Import history"
+      title="Import History"
       description={
         <>
           Each saved upload that created or updated calendar entries: calendar sheets, and dates with no column saved from an attendance or students sheet. Uploads saved

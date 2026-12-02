@@ -27,7 +27,7 @@ import { getTest } from "@/modules/tests/data";
 import { loadReport } from "@/modules/tests/report";
 import { bandLabel } from "@/modules/tests/types";
 
-export const metadata = { title: "Weekly test report" };
+export const metadata = { title: "Weekly Test Report" };
 
 const fmt = (n: number | null, suffix = "") => (n === null ? "—" : `${Number.isInteger(n) ? n : n.toFixed(1)}${suffix}`);
 
@@ -115,7 +115,7 @@ async function Content({ params, searchParams }: { params: Promise<{ testId: str
           </dl>
 
           <div className="grid gap-5 md:grid-cols-2 print:grid-cols-2">
-            <SectionCard title="Score distribution" description={`Totals out of ${max}; orange bands are under the pass mark (${format.passMark})`} className="break-inside-avoid">
+            <SectionCard title="Score Distribution" description={`Totals out of ${max}; orange bands are under the pass mark (${format.passMark})`} className="break-inside-avoid">
               {s.passed + s.below ? (
                 <BarList
                   items={report.distribution.map((d) => ({ label: d.label, value: d.count, warn: d.belowPass, display: `${d.count}` }))}
@@ -125,7 +125,7 @@ async function Content({ params, searchParams }: { params: Promise<{ testId: str
                 <p className="text-sm text-muted-foreground">No complete totals yet: every mark has to be in for a student to get a total.</p>
               )}
             </SectionCard>
-            <SectionCard title="Average by section" description="Of the students who took the test" className="break-inside-avoid">
+            <SectionCard title="Average by Section" description="Of the students who took the test" className="break-inside-avoid">
               {s.present && report.fieldAverages.length ? (
                 <ul className="flex flex-col gap-3">
                   {report.fieldAverages.map((f) => {

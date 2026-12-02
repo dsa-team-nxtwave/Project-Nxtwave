@@ -19,7 +19,7 @@ import { getTest } from "@/modules/tests/data";
 import { REPORT_LANGS, reportLang } from "@/modules/tests/report-text";
 import { loadStudentReports, reportFileName } from "@/modules/tests/student-report";
 
-export const metadata = { title: "Student report" };
+export const metadata = { title: "Student Report" };
 
 async function Content({ params, searchParams }: { params: Promise<{ testId: string; niatId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();

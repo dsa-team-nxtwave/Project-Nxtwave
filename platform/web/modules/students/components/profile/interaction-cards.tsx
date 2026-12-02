@@ -139,7 +139,7 @@ export function InteractionCards({
     <section id="interactions" aria-labelledby="interactions-h" className="flex scroll-mt-20 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="interactions-h" className="text-[22px] font-semibold">
-          All interactions
+          All Interactions
           <span className="ml-2 text-[13px] font-medium text-muted-foreground tabular">
             {rows.length} of {items.length}
           </span>

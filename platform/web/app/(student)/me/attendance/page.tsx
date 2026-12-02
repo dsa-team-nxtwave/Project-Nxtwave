@@ -11,7 +11,7 @@ import { AttendanceSection } from "@/modules/students/components/profile/attenda
 import { myRecord } from "@/modules/student/portal";
 import { PageSkeleton, RecordUnavailable } from "@/modules/student/components/page-title";
 
-export const metadata = { title: "DSA attendance" };
+export const metadata = { title: "DSA Attendance" };
 
 /** The student's DSA attendance (its section heading is the page heading). */
 async function Content() {

@@ -16,7 +16,7 @@ import { Skeleton } from "@/common/ui/skeleton";
 import { CodeRoom } from "@nxtone/interactions-ui/room/components/code-room";
 import { loadRoom, roomAccess, roomsAvailable } from "@nxtone/interactions-ui/room/data";
 
-export const metadata = { title: "Code room" };
+export const metadata = { title: "Code Room" };
 
 function Message({ title, children }: { title: string; children: React.ReactNode }) {
   return (

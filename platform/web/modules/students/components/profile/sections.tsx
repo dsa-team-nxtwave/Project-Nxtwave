@@ -42,7 +42,7 @@ export function TestsSection({ d, student = false, page = false }: { d: StudentD
   const maxArea = Math.max(1, ...t.recurringAreas.map((a) => a.count));
   return (
     <section id="tests" aria-labelledby="tests-h" className="flex scroll-mt-6 flex-col gap-3.5">
-      <SectionHeading id="tests" title="Weekly tests" page={page} link={student ? undefined : { href: "/tests", label: "Weekly tests" }} />
+      <SectionHeading id="tests" title="Weekly Tests" page={page} link={student ? undefined : { href: "/tests", label: "Weekly Tests" }} />
       {!t.list.length ? (
         <EmptyState
           icon={ClipboardList}
@@ -54,7 +54,7 @@ export function TestsSection({ d, student = false, page = false }: { d: StudentD
       <div className="flex flex-wrap items-start gap-4">
         <div className="min-w-0 flex-[1_1_380px] rounded-xl border border-border bg-card p-4">
           <div className="mb-2 flex items-baseline justify-between gap-2">
-            <h3 className="text-[15px] font-semibold">Score vs class average</h3>
+            <h3 className="text-[15px] font-semibold">Score vs Class Average</h3>
             <span className="text-xs text-muted-foreground">out of {t.max} · pass {t.passMark}</span>
           </div>
           <TestsChart data={t.list.map((x) => ({ key: x.key, score: x.total, classAvg: x.classAvg }))} passMark={t.passMark} max={t.max} />
@@ -63,7 +63,7 @@ export function TestsSection({ d, student = false, page = false }: { d: StudentD
           </p>
         </div>
         <div className="min-w-0 flex-[1_1_300px] rounded-xl border border-border bg-card p-4">
-          <h3 className="text-[15px] font-semibold">Recurring improvement areas</h3>
+          <h3 className="text-[15px] font-semibold">Recurring Improvement Areas</h3>
           <p className="mb-3 text-xs text-muted-foreground">Across weekly tests</p>
           {t.recurringAreas.length ? (
             <BarList
@@ -136,7 +136,7 @@ export function ContestsSection({ d, student = false, page = false }: { d: Stude
       <SectionHeading
         id="contests"
         page={page}
-        title="LeetCode contests"
+        title="Online Coding Contests"
         extra={
           c.handle ? (
             <>
@@ -146,7 +146,7 @@ export function ContestsSection({ d, student = false, page = false }: { d: Stude
             "· no handle on file"
           )
         }
-        link={student ? undefined : c.contestId !== null ? { href: `/contests/students/${d.student.niatId}`, label: "Contest profile" } : { href: "/contests", label: "All contests" }}
+        link={student ? undefined : c.contestId !== null ? { href: `/contests/students/${d.student.niatId}`, label: "Contest profile" } : { href: "/contests", label: "All Contests" }}
       />
       <dl className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
         {stats.map(([label, value, warn]) => (
@@ -191,7 +191,7 @@ export function ContestsSection({ d, student = false, page = false }: { d: Stude
         </div>
         {!student && c.contestId !== null ? null : (
           <div className="min-w-0 flex-[1_1_280px] rounded-xl border border-border bg-card p-4">
-            <h3 className="text-[15px] font-semibold">Topics in contest problems</h3>
+            <h3 className="text-[15px] font-semibold">Topics in Contest Problems</h3>
             <p className="mb-3 text-xs text-muted-foreground">Solved / attempted, from LeetCode tags</p>
             {!c.tags.length ? <p className="text-sm text-muted-foreground">No contest problems attempted yet.</p> : null}
             <BarList
@@ -216,10 +216,10 @@ export function RecordsSection({ d }: { d: StudentDetail }) {
   const r = d.records;
   return (
     <section id="records" aria-labelledby="records-h" className="flex scroll-mt-6 flex-col gap-3.5">
-      <SectionHeading id="records" title="Records & history" />
+      <SectionHeading id="records" title="Records & History" />
       <div className="flex flex-wrap items-start gap-4">
         <div className="min-w-0 flex-[1_1_360px] rounded-xl border border-border bg-card p-4">
-          <h3 className="mb-3 text-[15px] font-semibold">Roster details</h3>
+          <h3 className="mb-3 text-[15px] font-semibold">Roster Details</h3>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[13px]">
             {r.roster.map(([k, v]) => {
               const handle = d.contests.handle;
@@ -243,7 +243,7 @@ export function RecordsSection({ d }: { d: StudentDetail }) {
         </div>
         <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-4">
           <div className="rounded-xl border border-border bg-card p-4">
-            <h3 className="mb-2 text-[15px] font-semibold">Instructor & mentor assignments</h3>
+            <h3 className="mb-2 text-[15px] font-semibold">Instructor & Mentor Assignments</h3>
             <ul>
               {r.assignments.map((a) => (
                 <li key={`${a.who}-${a.when}`} className="flex justify-between gap-2.5 border-b border-muted py-2 text-[13px] last:border-b-0">
@@ -256,7 +256,7 @@ export function RecordsSection({ d }: { d: StudentDetail }) {
             </ul>
           </div>
           <div className="rounded-xl border border-border bg-card p-4">
-            <h3 className="mb-2 text-[15px] font-semibold">Change log</h3>
+            <h3 className="mb-2 text-[15px] font-semibold">Change Log</h3>
             <ul>
               {r.changeLog.map((c) => (
                 <li key={c.what} className="flex justify-between gap-2.5 border-b border-muted py-2 text-[13px] last:border-b-0">
@@ -275,7 +275,7 @@ export function RecordsSection({ d }: { d: StudentDetail }) {
 export function TimelineSection({ d }: { d: StudentDetail }) {
   return (
     <section id="timeline" aria-labelledby="timeline-h" className="flex scroll-mt-6 flex-col gap-3">
-      <SectionHeading id="timeline" title="Activity timeline" />
+      <SectionHeading id="timeline" title="Activity Timeline" />
       <Timeline events={d.timeline} />
     </section>
   );

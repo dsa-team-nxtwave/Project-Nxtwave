@@ -14,7 +14,7 @@ import { Skeleton } from "@/common/ui/skeleton";
 import { getOptionalSessionUser } from "@/common/auth/session";
 import { SetPasswordForm } from "@/modules/login/sign-in-forms";
 
-export const metadata = { title: "Choose your password" };
+export const metadata = { title: "Choose Your Password" };
 
 /** Staff choose their own password; required after the first sign-in with the default password. */
 async function Content() {

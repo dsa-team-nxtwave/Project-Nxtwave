@@ -16,7 +16,7 @@ import { Skeleton } from "@/common/ui/skeleton";
 import { TopKBoard, type TopKRow } from "@/modules/top-k/components/top-k-board";
 import { listTopK, seesAllTopK, topKCandidates, topKReady, type TopKStudent } from "@/modules/top-k/data";
 
-export const metadata = { title: "Titan batch" };
+export const metadata = { title: "Titan Batch" };
 
 const row = (s: RosterStudent | TopKStudent): TopKRow => ({
   niatId: s.niatId,
@@ -50,7 +50,7 @@ export default function TopKPage() {
   return (
     <>
       <PageHeader
-        title="Titan batch"
+        title="Titan Batch"
       />
       <Suspense fallback={<Skeleton className="h-[480px] rounded-xl" />}>
         <Content />

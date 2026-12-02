@@ -60,7 +60,7 @@ export function RecentLogs({
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border px-5 py-4">
         <div className="flex flex-col">
           <h2 id="recent-h" className="text-base font-semibold">
-            Recent interactions
+            Recent Interactions
           </h2>
           <span className="text-xs text-muted-foreground">
             {rows.length < total ? `Latest ${rows.length} of ${total.toLocaleString("en-IN")}` : `${total.toLocaleString("en-IN")} ${total === 1 ? "interaction" : "interactions"}`}

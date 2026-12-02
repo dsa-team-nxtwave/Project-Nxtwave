@@ -60,43 +60,43 @@ export const NAV: NavSection[] = [
     items: [
       { href: "/", label: "Home", icon: "home", roles: EVERYONE },
       // Senior instructors see every student under Students, and their own here.
-      { href: "/my-students", label: "My students", icon: "students", roles: ["senior_instructor"] },
+      { href: "/my-students", label: "My Students", icon: "students", roles: ["senior_instructor"] },
       { href: "/students", label: "Students", icon: "students", roles: EVERYONE },
-      { href: "/attendance", label: "DSA attendance", icon: "attendance", roles: EVERYONE },
+      { href: "/attendance", label: "DSA Attendance", icon: "attendance", roles: EVERYONE },
       { href: "/interactions", label: "Interactions", icon: "interactions", roles: EVERYONE },
       // Requests students raise for an interaction; each role sees its own queue (modules/interactions/frontend/requests).
-      { href: "/interaction-requests", label: "Interaction requests", icon: "requests", roles: EVERYONE },
-      { href: "/doubts", label: "Doubt tickets", icon: "doubts", roles: LOGGERS },
-      { href: "/log-interaction", label: "Log interaction", icon: "logany", roles: LOGGERS },
-      { href: "/tests", label: "Weekly tests", icon: "tests", roles: EVERYONE },
-      { href: "/contests", label: "Contests", icon: "contests", roles: EVERYONE },
+      { href: "/interaction-requests", label: "Interaction Requests", icon: "requests", roles: EVERYONE },
+      { href: "/doubts", label: "Doubt Tickets", icon: "doubts", roles: LOGGERS },
+      { href: "/log-interaction", label: "Log Interaction", icon: "logany", roles: LOGGERS },
+      { href: "/tests", label: "Weekly Tests", icon: "tests", roles: EVERYONE },
+      { href: "/contests", label: "Online Coding Contests", icon: "contests", roles: EVERYONE },
       // Everyone sees every Titan batch student; instructors mark their own, Senior SDIs their team, admins anyone.
-      { href: "/titan-batch", label: "Titan batch", icon: "topk", roles: EVERYONE },
+      { href: "/titan-batch", label: "Titan Batch", icon: "topk", roles: EVERYONE },
     ],
   },
   {
-    label: "Admin panel",
+    label: "Admin Panel",
     items: [
       { href: "/admin/assignments", label: "Assign POC", icon: "assignments", roles: PANEL },
-      { href: "/admin/staff", label: "Staff & roles", icon: "staff", roles: PANEL },
-      { href: "/admin/change-log", label: "Change log", icon: "changelog", roles: ADMINS },
-      { href: "/admin/student-access", label: "Student access", icon: "studentkey", roles: ADMINS },
+      { href: "/admin/staff", label: "Staff & Roles", icon: "staff", roles: PANEL },
+      { href: "/admin/change-log", label: "Change Log", icon: "changelog", roles: ADMINS },
+      { href: "/admin/student-access", label: "Student Access", icon: "studentkey", roles: ADMINS },
       { href: "/admin/curriculum", label: "Question Bank", icon: "curriculum", roles: PANEL },
       // Senior SDIs message their own team.
       { href: "/admin/messages", label: "Messages", icon: "messages", roles: PANEL },
-      { href: "/admin/attendance-analytics", label: "DSA attendance analytics", icon: "analytics", roles: ATTENDANCE_ANALYTICS },
+      { href: "/admin/attendance-analytics", label: "DSA Attendance Analytics", icon: "analytics", roles: ATTENDANCE_ANALYTICS },
     ],
   },
   {
-    label: "Super admin",
-    items: [{ href: "/superadmin", label: "Super admins", icon: "shield", roles: SUPER_ADMIN }],
+    label: "Super Admin",
+    items: [{ href: "/superadmin", label: "Super Admins", icon: "shield", roles: SUPER_ADMIN }],
   },
 ];
 
 /** Labels that depend on who is looking. */
 function labelFor(item: NavItem, role: Role) {
-  if (item.href === "/students" && (role === "instructor" || role === "success_coach")) return "My students";
-  if (item.href === "/admin/staff" && role === "senior_instructor") return "My team";
+  if (item.href === "/students" && (role === "instructor" || role === "success_coach")) return "My Students";
+  if (item.href === "/admin/staff" && role === "senior_instructor") return "My Team";
   return item.label;
 }
 
@@ -108,7 +108,7 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
   {
     items: [
       { href: "/" },
-      { href: "/admin/attendance-analytics", label: "DSA attendance" },
+      { href: "/admin/attendance-analytics", label: "DSA Attendance" },
       { href: "/interactions" },
       { href: "/contests" },
       { href: "/tests" },
@@ -119,11 +119,11 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
     ],
   },
   {
-    label: "Admin tools",
+    label: "Admin Tools",
     items: [
       { href: "/students" },
       // Mark hall, Calendar, Terms, Internships, Students, Import & export.
-      { href: "/attendance", label: "Attendance records" },
+      { href: "/attendance", label: "Attendance Records" },
       { href: "/log-interaction" },
       { href: "/admin/assignments" },
       { href: "/admin/staff" },
@@ -132,7 +132,7 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
       { href: "/admin/curriculum" },
     ],
   },
-  { label: "Super admin", items: [{ href: "/superadmin" }] },
+  { label: "Super Admin", items: [{ href: "/superadmin" }] },
 ];
 
 function adminNav(role: Role): NavSection[] {
@@ -151,7 +151,7 @@ export function navForRole(role: Role): NavSection[] {
   if (role === "owner" || role === "admin") return adminNav(role);
   return NAV.map((section) => ({
     ...section,
-    label: section.label === "Admin panel" && role === "senior_instructor" ? "Senior SDI panel" : section.label,
+    label: section.label === "Admin Panel" && role === "senior_instructor" ? "Senior SDI Panel" : section.label,
     items: section.items.filter((item) => item.roles.includes(role)).map((item) => ({ ...item, label: labelFor(item, role) })),
   })).filter((section) => section.items.length > 0);
 }
@@ -162,9 +162,9 @@ export function navForRole(role: Role): NavSection[] {
  */
 const PAGE_RULES: NavItem[] = [
   // DSA attendance › Students: the attendance service lets only Owners and admins list and edit students.
-  { href: "/attendance/students", label: "DSA attendance students", icon: "attendance", roles: ADMINS },
+  { href: "/attendance/students", label: "DSA Attendance Students", icon: "attendance", roles: ADMINS },
   // DSA attendance › Import & export (sheet imports and the export): admins and Senior SDIs.
-  { href: "/attendance/data", label: "DSA attendance import & export", icon: "import", roles: PANEL },
+  { href: "/attendance/data", label: "DSA Attendance Import & Export", icon: "import", roles: PANEL },
 ];
 
 /** Longest matching nav entry for a path, used for route guards. */

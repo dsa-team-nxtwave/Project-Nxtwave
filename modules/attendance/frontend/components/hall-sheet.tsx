@@ -299,7 +299,7 @@ export function HallSheet({
     ) : null;
 
   return (
-    <SectionCard title="Mark attendance" description="Pick a hall, then mark each student Present or Absent for the day." bodyClassName="flex flex-col gap-4">
+    <SectionCard title="Mark Attendance" description="Pick a hall, then mark each student Present or Absent for the day." bodyClassName="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2" role="group" aria-label="Hall">
         {halls.isLoading
           ? Array.from({ length: 10 }, (_, i) => <Skeleton key={i} className="h-10 w-24 rounded-lg" />)

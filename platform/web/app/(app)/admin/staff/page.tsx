@@ -17,7 +17,7 @@ import { listStaff } from "@/modules/admin/staff-data";
 import { AddStaffForm } from "@/modules/admin/components/staff-controls";
 import { StaffTable } from "@/modules/admin/components/staff-table";
 
-export const metadata = { title: "Staff and roles" };
+export const metadata = { title: "Staff and Roles" };
 
 async function StaffContent() {
   const user = await requireAccess("/admin/staff");
@@ -38,7 +38,7 @@ async function StaffContent() {
         actions={sample ? <StatusPill>Sample data · no database connected</StatusPill> : null}
       />
       {roles.length && !sample ? (
-        <SectionCard title="Add a person" description="They sign in with the default first password (or one you set here), then choose their own.">
+        <SectionCard title="Add a Person" description="They sign in with the default first password (or one you set here), then choose their own.">
           <AddStaffForm roles={roles} />
         </SectionCard>
       ) : null}

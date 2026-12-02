@@ -13,7 +13,7 @@ import { ThemeToggle } from "@/common/components/theme";
 import { authMode, devSessionAllowed } from "@/common/auth/config";
 import { DevRolePicker, PasswordForm } from "@/modules/login/sign-in-forms";
 
-export const metadata = { title: "Sign in" };
+export const metadata = { title: "Sign In" };
 
 
 /**
@@ -66,7 +66,7 @@ export default function LoginPage() {
       <main className="relative flex flex-1 items-center justify-center px-5 py-12 sm:px-10">
         <ThemeToggle compact className="absolute top-5 right-5" />
         <div className="flex w-full max-w-[420px] flex-col gap-8">
-          <h2 className="text-[32px] leading-tight font-semibold tracking-tight sm:text-[36px]">Sign in</h2>
+          <h2 className="text-[32px] leading-tight font-semibold tracking-tight sm:text-[36px]">Sign In</h2>
 
           <Suspense fallback={<PasswordForm enabled={false} />}>
             <SignInForm />

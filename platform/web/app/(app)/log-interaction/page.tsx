@@ -30,7 +30,7 @@ import { latestTestTotals } from "@/modules/tests/data";
 import { InteractionsTable } from "@/modules/students/components/interactions-table";
 import { LogSnapshot } from "@/modules/students/components/log-snapshot";
 
-export const metadata = { title: "Log interaction" };
+export const metadata = { title: "Log Interaction" };
 
 const NIAT = /^N\d{2}H\d{2}[AB]\d{4}$/;
 /** How many of your latest interactions for other instructors' students the page lists. */
@@ -62,7 +62,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     <section aria-labelledby="for-others-h" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="for-others-h" className="text-base font-semibold">
-          You logged recently for other students
+          You Logged Recently for Other Students
         </h2>
         <span className="text-xs text-muted-foreground">
           Only interactions you took yourself · latest {forOthers.length}
@@ -167,7 +167,7 @@ export default function LogInteractionPage({ searchParams }: PageProps<"/log-int
   return (
     <>
       <PageHeader
-        title="Log interaction"
+        title="Log Interaction"
       />
       <Suspense fallback={<Skeleton className="h-[480px] rounded-xl" />}>
         <Content searchParams={searchParams} />

@@ -18,14 +18,14 @@ import type { UpcomingContest } from "@/modules/students/upcoming-contests";
 /** The student portal's pages, in menu order (the side panel on large screens, a scrolling row on small ones). */
 const PAGES: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/me", label: "Home", icon: House },
-  { href: "/me/progress", label: "DSA progress", icon: ChartColumn },
+  { href: "/me/progress", label: "DSA Progress", icon: ChartColumn },
   { href: "/me/interactions", label: "Interactions", icon: MessageCircle },
-  { href: "/me/requests", label: "Interaction requests", icon: Ticket },
+  { href: "/me/requests", label: "Interaction Requests", icon: Ticket },
   { href: "/me/doubts", label: "Doubts", icon: CircleHelp },
-  { href: "/me/attendance", label: "DSA attendance", icon: CalendarCheck },
-  { href: "/me/contests", label: "Contests", icon: Trophy },
-  { href: "/me/tests", label: "Weekly tests", icon: ClipboardList },
-  { href: "/me/rooms", label: "Code rooms", icon: Code },
+  { href: "/me/attendance", label: "DSA Attendance", icon: CalendarCheck },
+  { href: "/me/contests", label: "Online Coding Contests", icon: Trophy },
+  { href: "/me/tests", label: "Weekly Tests", icon: ClipboardList },
+  { href: "/me/rooms", label: "Code Rooms", icon: Code },
 ];
 
 const isActive = (pathname: string, href: string) => (href === "/me" ? pathname === "/me" : pathname === href || pathname.startsWith(`${href}/`));

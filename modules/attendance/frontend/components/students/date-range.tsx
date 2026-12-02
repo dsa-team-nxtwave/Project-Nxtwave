@@ -183,7 +183,7 @@ export function DateRangeCard({
     <section aria-labelledby="att-range-h" className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4">
       <div>
         <h2 id="att-range-h" className="text-[15px] font-bold">
-          Attendance between dates
+          Attendance Between Dates
         </h2>
         <p className="text-[13px] text-muted-foreground">Pick a From and To date to see the working days, present and absent days and the % for just those days.</p>
       </div>

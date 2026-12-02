@@ -16,8 +16,8 @@ export const PROFILE_SECTIONS = [
   ["activity", "Activity"],
   ["interactions", "Interactions"],
   ["attendance", "DSA attendance"],
-  ["tests", "Weekly tests"],
-  ["contests", "Contests"],
+  ["tests", "Weekly Tests"],
+  ["contests", "Online Coding Contests"],
   ["records", "Records & history"],
   ["timeline", "Activity timeline"],
 ] as const;
@@ -32,8 +32,8 @@ const STUDENT_SECTIONS = [
   ["activity", "Activity"],
   ["interactions", "Interactions"],
   ["attendance", "DSA attendance"],
-  ["tests", "Weekly tests"],
-  ["contests", "Contests"],
+  ["tests", "Weekly Tests"],
+  ["contests", "Online Coding Contests"],
 ] as const;
 
 export function JumpBar({ forStudent = false }: { forStudent?: boolean } = {}) {

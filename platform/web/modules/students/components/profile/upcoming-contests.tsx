@@ -85,7 +85,7 @@ export function UpcomingContests({ contests }: { contests: UpcomingContest[] }) 
   return (
     <section aria-labelledby="upcoming-contests-h" className="flex flex-col gap-2.5">
       <h2 id="upcoming-contests-h" className="text-[15px] font-semibold">
-        Upcoming LeetCode contests
+        Upcoming LeetCode Contests
       </h2>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {shown.map((c, i) => (

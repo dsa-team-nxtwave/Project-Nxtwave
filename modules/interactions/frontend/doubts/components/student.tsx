@@ -111,7 +111,7 @@ export function RaiseDoubt({
             <CircleHelp aria-hidden="true" className="size-5" />
           </span>
           <div className="flex flex-col">
-            <h2 className="text-base font-semibold">Ask a doubt</h2>
+            <h2 className="text-base font-semibold">Ask a Doubt</h2>
             <p className="text-[13px] text-muted-foreground">
               It goes to the{" "}
               {sdis ? `${sdis} SDI${sdis === 1 ? "" : "s"}` : "SDIs"} of {hall}.

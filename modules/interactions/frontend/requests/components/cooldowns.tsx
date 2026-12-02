@@ -151,7 +151,7 @@ export function CooldownsPanel({ rows, exceptions, readOnly }: { rows: CooldownR
       {readOnly ? null : (
         <section aria-labelledby="grant-h" className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4">
           <h2 id="grant-h" className="text-sm font-semibold">
-            Grant for another student
+            Grant for Another Student
           </h2>
           <p className="text-xs text-muted-foreground">
             For a student of your team who isn&apos;t listed above, for example before an interaction you know will need a quick follow-up.
@@ -162,7 +162,7 @@ export function CooldownsPanel({ rows, exceptions, readOnly }: { rows: CooldownR
 
       <section aria-labelledby="ex-h" className="flex flex-col gap-2.5">
         <h2 id="ex-h" className="text-lg font-semibold">
-          Exceptions in the last 30 days
+          Exceptions in the Last 30 Days
         </h2>
         {exceptions.length ? (
           <ul className="flex flex-col gap-2">

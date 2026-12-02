@@ -11,7 +11,7 @@ import { TestsSection } from "@/modules/students/components/profile/sections";
 import { myRecord } from "@/modules/student/portal";
 import { PageSkeleton, RecordUnavailable } from "@/modules/student/components/page-title";
 
-export const metadata = { title: "Weekly tests" };
+export const metadata = { title: "Weekly Tests" };
 
 /** The student's weekly test results (its section heading is the page heading). */
 async function Content() {

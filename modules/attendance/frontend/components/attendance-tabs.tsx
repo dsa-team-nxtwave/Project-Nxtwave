@@ -14,7 +14,7 @@ import { useEffect, useRef } from "react";
 import { cn } from "@/common/lib/utils";
 
 const TABS = [
-  { href: "/attendance", label: "Mark hall" },
+  { href: "/attendance", label: "Mark Hall" },
   { href: "/attendance/calendar", label: "Calendar" },
   { href: "/attendance/terms", label: "Terms" },
   { href: "/attendance/internships", label: "Internships" },
@@ -26,7 +26,7 @@ const TABS = [
  */
 export function AttendanceTabs({ showStudents = false, showData = false }: { showStudents?: boolean; showData?: boolean }) {
   const pathname = usePathname();
-  const tabs = [...TABS, ...(showStudents ? [{ href: "/attendance/students", label: "Students" }] : []), ...(showData ? [{ href: "/attendance/data", label: "Import & export" }] : [])];
+  const tabs = [...TABS, ...(showStudents ? [{ href: "/attendance/students", label: "Students" }] : []), ...(showData ? [{ href: "/attendance/data", label: "Import & Export" }] : [])];
   const navRef = useRef<HTMLElement>(null);
 
   // On a phone the bar scrolls sideways: bring the current tab into view. Only the bar scrolls, never the page.

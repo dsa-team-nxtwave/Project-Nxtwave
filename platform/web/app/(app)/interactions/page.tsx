@@ -275,7 +275,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
             ))}
           </dl>
           <div className="flex flex-col gap-1.5">
-            <h3 className="text-[13px] font-semibold text-sidebar-foreground">Interactions per day</h3>
+            <h3 className="text-[13px] font-semibold text-sidebar-foreground">Interactions per Day</h3>
             {inRange.length ? (
               <>
                 <DailyBars data={daily} valueLabel="Interactions" />
@@ -293,7 +293,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
 
       {showPeople ? (
         <SectionCard
-          title="By person"
+          title="By Person"
           bodyClassName="px-0 pb-2"
         >
           <PocSummary rows={all.map((it) => ({ date: it.date, takenBy: it.takenBy, poc: it.pocAtTime }))} from={range.from} to={range.to} today={today} params={params} current={[takenBy, poc].filter((p): p is string => !!p)} />

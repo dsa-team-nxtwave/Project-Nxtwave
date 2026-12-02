@@ -15,7 +15,7 @@ import { SetupNotice } from "@nxtone/interactions-ui/requests/components/setup-n
 import { StudentRequests, StudentRequestsSkeleton } from "@nxtone/interactions-ui/requests/components/student";
 import { PageTitle } from "@/modules/student/components/page-title";
 
-export const metadata = { title: "Interaction requests" };
+export const metadata = { title: "Interaction Requests" };
 
 async function Content() {
   const student = await requireStudent();
@@ -35,7 +35,7 @@ async function Content() {
 export default function MyInteractionRequestsPage() {
   return (
     <>
-      <PageTitle title="Interaction requests" sub="Ask your POC for an interaction and follow it here." />
+      <PageTitle title="Interaction Requests" sub="Ask your POC for an interaction and follow it here." />
       <Suspense fallback={<StudentRequestsSkeleton />}>
         <Content />
       </Suspense>

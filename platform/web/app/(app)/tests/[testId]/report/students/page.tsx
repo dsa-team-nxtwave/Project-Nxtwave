@@ -23,7 +23,7 @@ import { REPORT_LANGS, reportLang } from "@/modules/tests/report-text";
 import { loadStudentReports } from "@/modules/tests/student-report";
 import { bandLabel } from "@/modules/tests/types";
 
-export const metadata = { title: "Student reports" };
+export const metadata = { title: "Student Reports" };
 
 /** More sheets than this on one page is slow to open and to save as PDF: pick an instructor instead. */
 const MAX_SHEETS = 80;
@@ -51,7 +51,7 @@ async function Content({ params, searchParams }: { params: Promise<{ testId: str
           <Link href={`/tests/${test.id}/report${instructor ? `?instructor=${encodeURIComponent(instructor)}` : ""}`} className="text-[13px] font-semibold text-primary hover:text-accent-strong">
             ← {test.name} · {bandLabel(test.band)} report
           </Link>
-          <h1 className="text-2xl font-semibold">Student reports</h1>
+          <h1 className="text-2xl font-semibold">Student Reports</h1>
           <p className="text-[13px] text-muted-foreground">
             {reports.length} student{reports.length === 1 ? "" : "s"} · one A4 page each
             {instructor ? ` · ${instructor}'s students` : user.role === "instructor" || user.role === "senior_instructor" ? " · your students" : ""}

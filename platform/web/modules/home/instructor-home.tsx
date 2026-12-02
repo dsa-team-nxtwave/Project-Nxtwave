@@ -183,7 +183,7 @@ export async function InstructorHome({ user, today }: { user: SessionUser; today
             <Tile href="/interactions" label="Interactions · last 7 days" value={fmt(thisWeek)} sub={`${fmt(logs.length)} in total`} />
             <Tile
               href={toSubmit.length === 1 ? `/tests/${toSubmit[0].id}` : "/tests"}
-              label="Weekly tests to submit"
+              label="Weekly Tests to submit"
               value={fmt(toSubmit.length)}
               sub={toSubmit.length ? toSubmit.map((t) => `${t.name} · ${bandLabel(t.band)}`).join(", ") : "All submitted"}
               warn={toSubmit.length > 0}
@@ -215,7 +215,7 @@ export async function InstructorHome({ user, today }: { user: SessionUser; today
               empty={`Everyone is at ${RISK_THRESHOLDS.attendancePct}% or above over the last 30 days.`}
             />
             <section className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-4">
-              <h2 className="text-[15px] font-semibold">Where your students are</h2>
+              <h2 className="text-[15px] font-semibold">Where Your Students Are</h2>
               <ul className="flex flex-col gap-2.5">
                 {levels.map((l) => (
                   <li key={l.level} className="flex items-center gap-3 text-[13px]">

@@ -136,7 +136,7 @@ export function Snapshot({ d }: { d: StudentDetail }) {
     },
     {
       id: "tests",
-      label: "Weekly tests",
+      label: "Weekly Tests",
       value: s.latestTest === null ? "—" : `${s.latestTest} / ${d.tests.max}`,
       sub: s.latestTest === null ? "No results recorded yet" : `Latest · avg ${s.testAvg} over ${d.tests.list.length} tests`,
       warn: s.latestTest !== null && s.latestTest < d.tests.passMark,

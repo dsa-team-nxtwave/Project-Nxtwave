@@ -113,7 +113,7 @@ export function ExportView({ embedded = false }: { embedded?: boolean } = {}) {
       {embedded ? (
         <p className="text-sm text-muted-foreground">{blurb}</p>
       ) : (
-        <PageHeader title="DSA attendance export" actions={downloadButton} />
+        <PageHeader title="DSA Attendance Export" actions={downloadButton} />
       )}
 
       <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4" aria-label="Dates to export">

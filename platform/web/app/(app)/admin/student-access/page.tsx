@@ -25,7 +25,7 @@ import { BulkIssue, ClearanceImport, StudentAccessTable } from "@/modules/admin/
 const CLEARANCE = { cleared: "Cleared (both)", no_fee: "Fee not paid", not_approved: "Not approved" } as const;
 type ClearanceFilter = keyof typeof CLEARANCE;
 
-export const metadata = { title: "Student access" };
+export const metadata = { title: "Student Access" };
 
 const PAGE = 50;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
@@ -63,7 +63,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   return (
     <>
       <PageHeader
-        title="Student access"
+        title="Student Access"
         actions={
           <div className="flex flex-wrap gap-2">
             <StatusPill tone="accent">{counts.active} active</StatusPill>
@@ -119,7 +119,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
         <StudentAccessTable rows={shown} />
       </SectionCard>
       <SectionCard
-        title="Interaction clearance from a file"
+        title="Interaction Clearance from a File"
         description="A student can raise interaction requests only when both Fee paid and Approved are on. Set them per student in the table, or for many at once from a file."
       >
         <ClearanceImport />

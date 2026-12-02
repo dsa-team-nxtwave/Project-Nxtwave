@@ -97,7 +97,7 @@ function Tiles({ a }: { a: StudentAnalytics }) {
 /** Q1–Q4: how often they solved it when they took part, against everyone (the tick). */
 function QuestionByQuestion({ a }: { a: StudentAnalytics }) {
   return (
-    <Panel title="Question by question" sub="When they took part: how often they solved each question, with everyone's rate as the tick.">
+    <Panel title="Question by Question" sub="When they took part: how often they solved each question, with everyone's rate as the tick.">
       <ul className="flex flex-col gap-3">
         {a.labels.map((label) => {
           const q = a.questions[label];
@@ -134,7 +134,7 @@ function QuestionByQuestion({ a }: { a: StudentAnalytics }) {
 function Charts({ a }: { a: StudentAnalytics }) {
   const solved = a.series.map((s) => ({ day: s.slug, label: shortTitle(s.title), value: s.status === "solved" || s.status === "zero" ? s.solved : null }));
   return (
-    <Panel title="Problems solved" sub="Per scanned contest; gaps are contests they missed.">
+    <Panel title="Problems Solved" sub="Per scanned contest; gaps are contests they missed.">
       {solved.length ? <DailyBars data={solved} valueLabel="Solved" height={200} /> : <p className="text-sm text-muted-foreground">No scanned contests yet.</p>}
     </Panel>
   );
@@ -143,7 +143,7 @@ function Charts({ a }: { a: StudentAnalytics }) {
 function RatingChart({ a }: { a: StudentAnalytics }) {
   const rating = a.rating.history.map((h) => ({ day: h.slug, label: shortTitle(h.title), value: Math.round(h.rating) }));
   return (
-    <Panel title="LeetCode rating" sub="After each rated contest, from LeetCode.">
+    <Panel title="LeetCode Rating" sub="After each rated contest, from LeetCode.">
       {/* Until LeetCode rates them, its history holds only the 1500 starting value: nothing to chart. */}
       {rating.length && a.rating.current !== null ? <ValueLine data={rating} valueLabel="Rating" height={220} /> : <p className="text-sm text-muted-foreground">Not rated by LeetCode yet.</p>}
     </Panel>
@@ -155,7 +155,7 @@ function History({ s }: { s: ContestStudent }) {
   return (
     <section aria-label="Contest history" className="overflow-hidden rounded-xl border border-border bg-card">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-3">
-        <h2 className="text-[15px] font-semibold">Contest history</h2>
+        <h2 className="text-[15px] font-semibold">Contest History</h2>
         <span className="text-xs text-muted-foreground">Newest first · profile rank is the rank on their LeetCode profile; the leaderboard rank opens that page of the contest leaderboard</span>
       </div>
       {!s.history.length ? (

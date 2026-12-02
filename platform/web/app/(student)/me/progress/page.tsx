@@ -12,7 +12,7 @@ import { studentInteractions } from "@/modules/students/components/profile/cards
 import { myRecord } from "@/modules/student/portal";
 import { PageSkeleton, RecordUnavailable } from "@/modules/student/components/page-title";
 
-export const metadata = { title: "DSA progress" };
+export const metadata = { title: "DSA Progress" };
 
 /** The student's roadmap: levels, topics and steps, with the interactions that covered each. */
 async function Content() {
@@ -26,7 +26,7 @@ export default function MyProgressPage() {
   return (
     <>
       {/* The roadmap card carries the visible "DSA progress" heading. */}
-      <h1 className="sr-only">DSA progress</h1>
+      <h1 className="sr-only">DSA Progress</h1>
       <Suspense fallback={<PageSkeleton />}>
         <Content />
       </Suspense>

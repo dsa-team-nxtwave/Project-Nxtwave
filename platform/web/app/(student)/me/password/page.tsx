@@ -11,7 +11,7 @@ import { Skeleton } from "@/common/ui/skeleton";
 import { requireStudent } from "@/common/auth/student/session";
 import { PasswordForm } from "@/modules/student/password-form";
 
-export const metadata = { title: "Choose your password" };
+export const metadata = { title: "Choose Your Password" };
 
 async function Content() {
   const student = await requireStudent();

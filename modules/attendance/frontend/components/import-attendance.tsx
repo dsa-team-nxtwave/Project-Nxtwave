@@ -110,7 +110,7 @@ export function ImportAttendance() {
 
   return (
     <SectionCard
-      title="Import attendance"
+      title="Import Attendance"
       description="Saves marks only, for students who already exist. To add or update students too, use Import students."
       action={<SampleLink kind="attendance" />}
       bodyClassName="flex flex-col gap-3"

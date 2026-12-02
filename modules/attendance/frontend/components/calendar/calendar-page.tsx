@@ -642,7 +642,7 @@ function EntryEditor({
       <div>
         <div className="flex items-center justify-between gap-2">
           <h3 id="cal-edit-h" className="scroll-mt-4 text-[15px] font-bold">
-            Edit days
+            Edit Days
           </h3>
           {from ? (
             <Button type="button" variant="ghost" size="sm" onClick={onClear}>
