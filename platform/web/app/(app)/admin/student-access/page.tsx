@@ -19,11 +19,7 @@ import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
 import { listAccess, MAX_ISSUE, type AccountStatus } from "@/modules/admin/student-access-data";
-import { BulkIssue, ClearanceImport, StudentAccessTable } from "@/modules/admin/components/student-access-controls";
-
-/** Interaction requests clearance filter: who can raise requests (both flags on), and who is missing which. */
-const CLEARANCE = { cleared: "Cleared (both)", no_fee: "Fee not paid", not_approved: "Not approved" } as const;
-type ClearanceFilter = keyof typeof CLEARANCE;
+import { BulkIssue, StudentAccessTable } from "@/modules/admin/components/student-access-controls";
 
 export const metadata = { title: "Student Access" };
 
@@ -48,12 +44,8 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   const match = searchMatcher(one(params.q));
   const hall = one(params.hall);
   const status = one(params.status) as AccountStatus | undefined;
-  const clearance = (one(params.clearance) ?? "") in CLEARANCE ? (one(params.clearance) as ClearanceFilter) : undefined;
-  const clearanceOk = (r: (typeof rows)[number]) =>
-    !clearance || (clearance === "cleared" ? r.feePaid && r.approved : clearance === "no_fee" ? !r.feePaid : !r.approved);
   const page = Math.max(1, Number(one(params.page)) || 1);
-  const filtered = rows.filter((r) => match(r.name, r.niatId, r.section) && (!hall || r.hall === hall) && (!status || r.status === status) && clearanceOk(r));
-  const clearedCount = rows.filter((r) => r.feePaid && r.approved).length;
+  const filtered = rows.filter((r) => match(r.name, r.niatId, r.section) && (!hall || r.hall === hall) && (!status || r.status === status));
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE));
   const shown = filtered.slice((Math.min(page, pageCount) - 1) * PAGE, Math.min(page, pageCount) * PAGE);
   const withoutSignIn = filtered.filter((r) => r.status === "none").map((r) => ({ niatId: r.niatId, name: r.name }));
@@ -69,7 +61,6 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
             <StatusPill tone="accent">{counts.active} active</StatusPill>
             <StatusPill tone="warning">{counts.waiting} not signed in yet</StatusPill>
             <StatusPill>{counts.none} without sign-in</StatusPill>
-            <StatusPill tone="accent">{clearedCount} cleared for interactions</StatusPill>
           </div>
         }
       />
@@ -97,15 +88,6 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
             className="w-44"
           />
         </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-          Interactions
-          <Dropdown
-            name="clearance"
-            defaultValue={clearance ?? ""}
-            options={[{ value: "", label: "Any" }, ...(Object.keys(CLEARANCE) as ClearanceFilter[]).map((c) => ({ value: c, label: CLEARANCE[c] }))]}
-            className="w-44"
-          />
-        </label>
         <Link href="/admin/student-access" className="flex h-10 items-center px-2 text-sm font-semibold text-primary hover:text-accent-strong">
           Clear
         </Link>
@@ -117,12 +99,6 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
       </LiveForm>
       <SectionCard title={`${filtered.length} students`} description={`Page ${Math.min(page, pageCount)} of ${pageCount}. Bulk issue works on the filtered list, up to ${MAX_ISSUE} at a time.`} bodyClassName="px-0 pb-2">
         <StudentAccessTable rows={shown} />
-      </SectionCard>
-      <SectionCard
-        title="Interaction Clearance from a File"
-        description="A student can raise interaction requests only when both Fee paid and Approved are on. Set them per student in the table, or for many at once from a file."
-      >
-        <ClearanceImport />
       </SectionCard>
       <nav aria-label="Pages" className="flex justify-between">
         {page > 1 ? (
