@@ -88,7 +88,7 @@ function TicketCard({ t, user, history }: { t: Ticket | TicketDetail; user: Sess
 }
 
 /** The periods All halls offers (days ending today), besides Custom from–to. */
-const PERIODS = [1, 7, 30, 90] as const;
+const PERIODS = [1] as const; // Today, then Custom
 
 /** The All halls table's columns, each sortable. */
 type HallSortKey = "hall" | "sdis" | "open" | "accepted" | "inProgress" | "waiting" | "raised" | "cleared";

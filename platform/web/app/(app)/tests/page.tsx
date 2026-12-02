@@ -15,25 +15,34 @@ import { NewTestForm } from "@/modules/tests/components/admin-tools";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
 import { isAdminRole } from "@/common/auth/roles";
-import { formatDate, todayIst } from "@/common/lib/dates";
+import { formatDate, isRealDate, todayIst } from "@/common/lib/dates";
+import type { SearchParamsRecord } from "@/common/lib/url";
 import { canCreateTests, getResults, listFormats, listSubmissions, listTests, studentsFor } from "@/modules/tests/data";
 import { getRoster, usingSampleData } from "@/common/data/roster";
-import { bandLabel, bandOf } from "@/modules/tests/types";
+import { BANDS, bandLabel, bandOf } from "@/modules/tests/types";
 
 export const metadata = { title: "Weekly Tests" };
 
 const dueLabel = (iso: string) =>
   new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
-async function Content() {
+async function Content({ searchParams }: { searchParams: Promise<SearchParamsRecord> }) {
   await connection();
+  const params = await searchParams;
   const user = await requireAccess("/tests");
   const admin = isAdminRole(user.role);
   const tests = await listTests();
   const myBands = new Set((await getRoster()).filter((s) => s.instructor === user.name).map((s) => bandOf(s.level)));
   const canCreate = canCreateTests(user.role);
   // Instructors see their own bands; a senior instructor also sees the tests they created.
-  const visible = admin ? tests : tests.filter((t) => myBands.has(t.band) || t.createdBy === user.name);
+  const mine = admin ? tests : tests.filter((t) => myBands.has(t.band) || t.createdBy === user.name);
+  // Filters (GET): band, and held between two dates (IST, both included).
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+  const band = (BANDS as readonly string[]).includes(one(params.band)) ? one(params.band) : "";
+  const from = isRealDate(one(params.from)) ? one(params.from) : "";
+  const to = isRealDate(one(params.to)) ? one(params.to) : "";
+  const visible = mine.filter((t) => (!band || t.band === band) && (!from || t.heldOn >= from) && (!to || t.heldOn <= to));
+  const filtering = !!(band || from || to);
   const now = new Date().toISOString();
 
   const rows = await Promise.all(
@@ -71,6 +80,36 @@ async function Content() {
         }
       />
       {canCreate ? <NewTestForm formats={formats} suggestedName={`Weekly Test ${nextNumber}`} today={todayIst()} /> : null}
+      <form method="get" className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+          Band
+          <select name="band" defaultValue={band} className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm text-foreground">
+            <option value="">All bands</option>
+            {BANDS.map((b) => (
+              <option key={b} value={b}>
+                {bandLabel(b)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+          Held from
+          <input type="date" name="from" defaultValue={from} max={todayIst()} className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm text-foreground" />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+          to
+          <input type="date" name="to" defaultValue={to} className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm text-foreground" />
+        </label>
+        <button type="submit" className="h-9 rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground hover:bg-primary/85">
+          Apply
+        </button>
+        {filtering ? (
+          <Link href="/tests" className="h-9 px-2 text-sm leading-9 text-primary hover:underline">
+            Clear
+          </Link>
+        ) : null}
+        <span className="ml-auto text-[13px] text-muted-foreground">{filtering ? `${visible.length} of ${mine.length} tests` : `${mine.length} test${mine.length === 1 ? "" : "s"}`}</span>
+      </form>
       <section aria-label="Tests" className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] border-collapse text-[13px]">
@@ -127,10 +166,10 @@ async function Content() {
   );
 }
 
-export default function TestsPage() {
+export default function TestsPage({ searchParams }: PageProps<"/tests">) {
   return (
     <Suspense fallback={<Skeleton className="h-[520px] rounded-xl" />}>
-      <Content />
+      <Content searchParams={searchParams} />
     </Suspense>
   );
 }

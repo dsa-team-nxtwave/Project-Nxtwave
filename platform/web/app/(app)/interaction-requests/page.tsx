@@ -36,7 +36,6 @@ import {
   managedSeniors,
   type Viewer,
   performance,
-  PERFORMANCE_PERIODS,
   cooldownList,
   exceptionList,
   slotPassedCount,
@@ -238,7 +237,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
       ) : null}
       <p className="-mt-2 text-[13px] text-muted-foreground">{tab.intro}</p>
       {tab.key === "performance" ? (
-        <Performance user={viewer} period={readPeriod({ ...params, days: params.days ?? params.period }, todayIst(), PERFORMANCE_PERIODS, 30)} keepAll={!!managing.length && everyone} />
+        <Performance user={viewer} period={readPeriod(params, todayIst(), [1], 1)} keepAll={!!managing.length && everyone} />
       ) : tab.key === "overview" ? (
         <TeamOverview user={user} />
       ) : tab.key === "cooldowns" ? (
@@ -300,7 +299,7 @@ async function Performance({ user, period, keepAll }: { user: SessionUser; perio
   ];
   return (
     <div className="flex flex-col gap-4">
-      <PeriodPicker period={period} basePath="/interaction-requests" keep={{ tab: "performance", ...(keepAll ? { scope: "all" } : {}) }} presets={PERFORMANCE_PERIODS} today={todayIst()} />
+      <PeriodPicker period={period} basePath="/interaction-requests" keep={{ tab: "performance", ...(keepAll ? { scope: "all" } : {}) }} presets={[1]} today={todayIst()} />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Interactions completed" value={String(t.completed)} sub={closed ? `${pct(t.completionRate)} of ${closed} closed requests` : "No closed requests yet"} />
         <StatCard label="Median wait to start" value={duration(t.medianWaitMin)} sub="From raised, or from a booked slot's time" />

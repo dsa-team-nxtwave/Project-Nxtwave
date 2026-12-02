@@ -36,19 +36,33 @@ export function readPeriod(params: Record<string, string | string[] | undefined>
   return { from: addDays(today, -(days - 1)), to: today, days, preset: days, label: days === 1 ? "Today" : `Last ${days} days` };
 }
 
-/** Quick choices and Custom from–to. `keep`: other URL params to carry along (the tab, a scope …). */
+/** A custom from–to in the URL, or null (for pages whose default isn't a period, e.g. the latest contests). */
+export function readCustomPeriod(params: Record<string, string | string[] | undefined>, today: string): Period | null {
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  return one(params.from) && one(params.to) ? (() => {
+    const p = readPeriod(params, today, [], 1);
+    return p.preset === null ? p : null;
+  })() : null;
+}
+
+/**
+ * Quick choices and Custom from–to. `keep`: other URL params to carry along (the tab, a scope …).
+ * `latest`: a first choice with no period at all (its label), selected when `period` is null.
+ */
 export function PeriodPicker({
   period,
   basePath,
   keep,
   presets,
   today,
+  latest,
 }: {
-  period: Period;
+  period: Period | null;
   basePath: string;
   keep: Record<string, string>;
   presets: readonly number[];
   today: string;
+  latest?: string;
 }) {
   const href = (extra: Record<string, string>) => `${basePath}?${new URLSearchParams({ ...keep, ...extra }).toString()}`;
   const chip = "rounded-full border px-3 py-1 text-[13px] font-medium";
@@ -58,13 +72,18 @@ export function PeriodPicker({
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <nav aria-label="Period" className="flex flex-wrap items-center gap-1.5">
+        {latest ? (
+          <Link href={href({})} scroll={false} aria-current={period === null ? "page" : undefined} className={cn(chip, period === null ? on : off)}>
+            {latest}
+          </Link>
+        ) : null}
         {presets.map((d) => (
-          <Link key={d} href={href({ days: String(d) })} scroll={false} aria-current={period.preset === d ? "page" : undefined} className={cn(chip, period.preset === d ? on : off)}>
+          <Link key={d} href={href({ days: String(d) })} scroll={false} aria-current={period?.preset === d ? "page" : undefined} className={cn(chip, period?.preset === d ? on : off)}>
             {d === 1 ? "Today" : `${d} days`}
           </Link>
         ))}
       </nav>
-      <form method="get" action={basePath} className={cn("flex flex-wrap items-center gap-1.5 rounded-full border px-2 py-1", period.preset === null ? "border-primary bg-primary/5" : "border-border")}>
+      <form method="get" action={basePath} className={cn("flex flex-wrap items-center gap-1.5 rounded-full border px-2 py-1", period && period.preset === null ? "border-primary bg-primary/5" : "border-border")}>
         {Object.entries(keep).map(([k, v]) => (
           <input key={k} type="hidden" name={k} value={v} />
         ))}
@@ -72,19 +91,19 @@ export function PeriodPicker({
         <label className="sr-only" htmlFor="period-from">
           From
         </label>
-        <input id="period-from" type="date" name="from" required defaultValue={period.from} max={today} className={field} />
+        <input id="period-from" type="date" name="from" required defaultValue={period?.from ?? ""} max={today} className={field} />
         <span aria-hidden="true" className="text-muted-foreground">
           –
         </span>
         <label className="sr-only" htmlFor="period-to">
           To
         </label>
-        <input id="period-to" type="date" name="to" required defaultValue={period.to} max={today} className={field} />
+        <input id="period-to" type="date" name="to" required defaultValue={period?.to ?? ""} max={today} className={field} />
         <button type="submit" className="h-8 rounded-full bg-primary px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary/85">
           Apply
         </button>
       </form>
-      <span className="text-[13px] text-muted-foreground">Showing {period.label}</span>
+      <span className="text-[13px] text-muted-foreground">Showing {period?.label ?? latest}</span>
     </div>
   );
 }

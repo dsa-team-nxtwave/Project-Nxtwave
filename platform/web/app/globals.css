@@ -220,6 +220,25 @@ Date : 14 Nov 2026
   }
 }
 
+/* ---- Date fields: the whole field opens the calendar (common/components/date-input-opener.tsx); a clear icon ---- */
+input[type="date"],
+input[type="datetime-local"] {
+  cursor: pointer;
+}
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.7;
+  padding: 3px;
+  border-radius: 6px;
+  transition: opacity 120ms, background-color 120ms;
+}
+input[type="date"]:hover::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]:hover::-webkit-calendar-picker-indicator {
+  opacity: 1;
+  background-color: color-mix(in oklch, var(--primary) 14%, transparent);
+}
+
 /* ---- Theme: native controls follow it; switching crossfades the page (common/components/theme.tsx) ---- */
 :root {
   color-scheme: light;

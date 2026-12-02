@@ -11,6 +11,7 @@ import { Inter, Noto_Sans_Telugu, Space_Grotesk } from "next/font/google";
 import { TooltipProvider } from "@/common/ui/tooltip";
 import { Toaster } from "@/common/ui/sonner";
 import { WebVitals } from "@/common/components/web-vitals";
+import { DateInputOpener } from "@/common/components/date-input-opener";
 import { ThemeProvider } from "@/common/components/theme";
 import { cn } from "@/common/lib/utils";
 import "./globals.css";
@@ -35,6 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <Toaster />
         </ThemeProvider>
         <WebVitals />
+        <DateInputOpener />
       </body>
     </html>
   );

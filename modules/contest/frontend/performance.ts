@@ -22,15 +22,25 @@ const TOOK_PART = "r.status IN ('solved', 'zero')";
 const HAS_HANDLE = "r.status NOT IN ('no_handle', 'invalid_handle', 'duplicate_handle')";
 const SCANNED = "EXISTS (SELECT 1 FROM contest.results x WHERE x.contest_slug = c.slug)";
 
+/** Contests held in a period of IST days, both ends included; null = no period (the latest N). */
+export type ContestPeriod = { from: string; to: string } | null;
+/** How many contests a period may cover at most (a few years of weekly and biweekly contests). */
+const PERIOD_CAP = 300;
+/** The contest's IST day is in the period ($a = first day, $b = last day; both null = any day). */
+const inPeriod = (a: number, b: number) =>
+  `($${a}::date IS NULL OR (to_timestamp(c.start_time) AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $${a}::date AND $${b}::date)`;
+const periodArgs = (period: ContestPeriod, limit: number) => ({ limit: period ? PERIOD_CAP : limit, from: period?.from ?? null, to: period?.to ?? null });
+
 export type ContestRow = { slug: string; title: string; day: string; handles: number; tookPart: number; avgSolved: number | null; solvedAll: number; bestRank: number | null };
 
 /** The latest scanned contests, for some students (null = everyone). */
-export async function contestPerformance(niatIds: string[] | null, limit = 10): Promise<ContestRow[]> {
+export async function contestPerformance(niatIds: string[] | null, limit = 10, period: ContestPeriod = null): Promise<ContestRow[]> {
   "use cache: remote";
   cacheLife({ stale: 300, revalidate: 900, expire: 3600 });
   cacheTag(TAGS.roster, "contests");
+  const a = periodArgs(period, limit);
   const { rows } = await getDb().query<{ slug: string; title: string; day: string; handles: number; took: number; avg: number | null; all4: number; best: number | null }>(
-    `WITH recent AS (SELECT slug, title, start_time FROM contest.contests c WHERE ${SCANNED} ORDER BY start_time DESC LIMIT $2)
+    `WITH recent AS (SELECT slug, title, start_time FROM contest.contests c WHERE ${SCANNED} AND ${inPeriod(3, 4)} ORDER BY start_time DESC LIMIT $2)
      SELECT c.slug, c.title, (to_timestamp(c.start_time) AT TIME ZONE 'Asia/Kolkata')::date::text AS day,
             count(*) FILTER (WHERE ${HAS_HANDLE})::int AS handles,
             count(*) FILTER (WHERE ${TOOK_PART})::int AS took,
@@ -43,7 +53,7 @@ export async function contestPerformance(niatIds: string[] | null, limit = 10): 
      WHERE $1::text[] IS NULL OR upper(s.roll_no) = ANY($1::text[])
      GROUP BY c.slug, c.title, c.start_time
      ORDER BY c.start_time DESC`,
-    [niatIds, limit],
+    [niatIds, a.limit, a.from, a.to],
   );
   return rows.map((r) => ({ slug: r.slug, title: r.title, day: r.day, handles: r.handles, tookPart: r.took, avgSolved: r.avg, solvedAll: r.all4, bestRank: r.best }));
 }
@@ -61,19 +71,20 @@ export type CollegeRow = {
 };
 
 /** Every NxtWave student, per college, over the latest scanned contests. */
-export async function collegePerformance(limit = 8): Promise<{ contests: { slug: string; title: string; day: string }[]; colleges: CollegeRow[] }> {
+export async function collegePerformance(limit = 8, period: ContestPeriod = null): Promise<{ contests: { slug: string; title: string; day: string }[]; colleges: CollegeRow[] }> {
   "use cache: remote";
   cacheLife({ stale: 300, revalidate: 900, expire: 3600 });
   cacheTag(TAGS.roster, "contests");
+  const a = periodArgs(period, limit);
   const db = getDb();
   const [contests, perContest, roster] = await Promise.all([
     db.query<{ slug: string; title: string; day: string }>(
       `SELECT slug, title, (to_timestamp(start_time) AT TIME ZONE 'Asia/Kolkata')::date::text AS day
-       FROM contest.contests c WHERE ${SCANNED} ORDER BY start_time DESC LIMIT $1`,
-      [limit],
+       FROM contest.contests c WHERE ${SCANNED} AND ${inPeriod(2, 3)} ORDER BY start_time DESC LIMIT $1`,
+      [a.limit, a.from, a.to],
     ),
     db.query<{ college: string; slug: string; handles: number; took: number; solved_sum: number; all4: number; best: number | null }>(
-      `WITH recent AS (SELECT slug FROM contest.contests c WHERE ${SCANNED} ORDER BY start_time DESC LIMIT $1)
+      `WITH recent AS (SELECT slug FROM contest.contests c WHERE ${SCANNED} AND ${inPeriod(2, 3)} ORDER BY start_time DESC LIMIT $1)
        SELECT cs.college, r.contest_slug AS slug,
               count(*) FILTER (WHERE ${HAS_HANDLE})::int AS handles,
               count(*) FILTER (WHERE ${TOOK_PART})::int AS took,
@@ -85,7 +96,7 @@ export async function collegePerformance(limit = 8): Promise<{ contests: { slug:
        JOIN contest.students s ON s.id = r.student_id
        JOIN core.students cs ON cs.niat_id = upper(s.roll_no) AND cs.status = 'active'
        GROUP BY cs.college, r.contest_slug`,
-      [limit],
+      [a.limit, a.from, a.to],
     ),
     db.query<{ college: string; students: number; with_handle: number }>(
       `SELECT cs.college, count(*)::int AS students,
@@ -135,13 +146,14 @@ export type TopKRank = {
  * (so taking part regularly counts, not one good contest), then how often they took part, then
  * their best global rank.
  */
-export async function topKRanking(niatIds: string[], limit = 10): Promise<TopKRank[]> {
+export async function topKRanking(niatIds: string[], limit = 10, period: ContestPeriod = null): Promise<TopKRank[]> {
   "use cache: remote";
   cacheLife({ stale: 300, revalidate: 900, expire: 3600 });
   cacheTag(TAGS.roster, "contests");
+  const a = periodArgs(period, limit);
   if (!niatIds.length) return [];
   const { rows } = await getDb().query<{ niat: string; name: string; scanned: number; took: number; solved: number; avg: number | null; best: number | null; last_title: string | null; last_status: string | null; last_solved: number | null }>(
-    `WITH recent AS (SELECT slug, title, start_time FROM contest.contests c WHERE ${SCANNED} ORDER BY start_time DESC LIMIT $2),
+    `WITH recent AS (SELECT slug, title, start_time FROM contest.contests c WHERE ${SCANNED} AND ${inPeriod(3, 4)} ORDER BY start_time DESC LIMIT $2),
      per AS (
        SELECT upper(trim(s.roll_no)) AS niat, s.name, c.title, c.start_time, r.status, r.solved_count, r.global_rank
        FROM recent c JOIN contest.results r ON r.contest_slug = c.slug JOIN contest.students s ON s.id = r.student_id
@@ -156,7 +168,7 @@ export async function topKRanking(niatIds: string[], limit = 10): Promise<TopKRa
             (array_agg(status ORDER BY start_time DESC))[1] AS last_status,
             (array_agg(solved_count ORDER BY start_time DESC))[1] AS last_solved
      FROM per GROUP BY niat`,
-    [niatIds, limit],
+    [niatIds, a.limit, a.from, a.to],
   );
   return rows
     .map((r) => ({
@@ -173,13 +185,14 @@ export async function topKRanking(niatIds: string[], limit = 10): Promise<TopKRa
 }
 
 /** The latest scanned contests' best three among these students (by solved, then global rank). */
-export async function topThreeByContest(niatIds: string[], limit = 10): Promise<Record<string, { niatId: string; name: string; solved: number; rank: number | null }[]>> {
+export async function topThreeByContest(niatIds: string[], limit = 10, period: ContestPeriod = null): Promise<Record<string, { niatId: string; name: string; solved: number; rank: number | null }[]>> {
   "use cache: remote";
   cacheLife({ stale: 300, revalidate: 900, expire: 3600 });
   cacheTag(TAGS.roster, "contests");
+  const a = periodArgs(period, limit);
   if (!niatIds.length) return {};
   const { rows } = await getDb().query<{ slug: string; niat: string; name: string; solved: number; rank: number | null }>(
-    `WITH recent AS (SELECT slug FROM contest.contests c WHERE ${SCANNED} ORDER BY start_time DESC LIMIT $2),
+    `WITH recent AS (SELECT slug FROM contest.contests c WHERE ${SCANNED} AND ${inPeriod(3, 4)} ORDER BY start_time DESC LIMIT $2),
      took AS (
        SELECT r.contest_slug AS slug, upper(trim(s.roll_no)) AS niat, s.name, r.solved_count AS solved, NULLIF(r.global_rank, 0) AS rank,
               row_number() OVER (PARTITION BY r.contest_slug ORDER BY r.solved_count DESC, r.global_rank ASC NULLS LAST) AS n
@@ -187,7 +200,7 @@ export async function topThreeByContest(niatIds: string[], limit = 10): Promise<
        WHERE upper(trim(s.roll_no)) = ANY($1::text[]) AND r.status IN ('solved', 'zero')
      )
      SELECT slug, niat, name, solved, rank FROM took WHERE n <= 3 ORDER BY slug, n`,
-    [niatIds, limit],
+    [niatIds, a.limit, a.from, a.to],
   );
   const out: Record<string, { niatId: string; name: string; solved: number; rank: number | null }[]> = {};
   for (const r of rows) (out[r.slug] ??= []).push({ niatId: r.niat, name: r.name, solved: r.solved, rank: r.rank });

@@ -21,7 +21,9 @@ import { requireAccess } from "@/common/auth/guard";
 import { shortDay } from "@/common/lib/range";
 import type { SearchParamsRecord } from "@/common/lib/url";
 import { cn } from "@/common/lib/utils";
-import { collegePerformance, contestPerformance, topKRanking, topThreeByContest, type ContestRow } from "@nxtone/contest-ui/performance";
+import { collegePerformance, contestPerformance, topKRanking, topThreeByContest, type ContestPeriod, type ContestRow } from "@nxtone/contest-ui/performance";
+import { PeriodPicker, readCustomPeriod } from "@/common/components/period-picker";
+import { todayIst } from "@/common/lib/dates";
 import { listTopK, seesAllTopK, topKReady, type TopKStudent } from "@/modules/top-k/data";
 import { canAccess } from "@/common/lib/nav";
 import { LiveForm } from "@/common/components/live-form";
@@ -108,8 +110,8 @@ function MyContests({ rows, students }: { rows: ContestRow[]; students: number }
   );
 }
 
-async function Colleges() {
-  const { contests, colleges } = await collegePerformance(8);
+async function Colleges({ period }: { period: ContestPeriod }) {
+  const { contests, colleges } = await collegePerformance(8, period);
   if (!contests.length) return <EmptyState title="No scanned contests yet" description="Results show here after the scanner reads a contest." />;
   const span = `${shortTitle(contests[0].title)} – ${shortTitle(contests.at(-1)!.title)}`;
   return (
@@ -174,7 +176,7 @@ async function Colleges() {
  * senior instructors and admins) ranked among themselves over the latest contests, then each
  * contest's Titan batch turnout and best three.
  */
-async function TopKContests({ students, seesAll, poc, db, ready }: { students: TopKStudent[]; seesAll: boolean; poc: string; db: boolean; ready: boolean }) {
+async function TopKContests({ students, seesAll, poc, db, ready, period }: { students: TopKStudent[]; seesAll: boolean; poc: string; db: boolean; ready: boolean; period: ContestPeriod }) {
   if (!ready) return <EmptyState title="The Titan batch isn't set up yet" description="Its table hasn't been added to this database." />;
   if (!db) return <EmptyState title="Titan batch contest results need the database" description="Contest results are read from the contest data." />;
   const pocs = [...new Set(students.map((s) => s.instructor))].sort();
@@ -185,7 +187,7 @@ async function TopKContests({ students, seesAll, poc, db, ready }: { students: T
   if (!ids.length) {
     return <EmptyState title={seesAll ? "No Titan batch students yet" : "Your Titan batch is empty"} description="Pick Titan batch students on the Titan batch page; their contest results show here." />;
   }
-  const [ranking, contests, top3] = await Promise.all([topKRanking(ids, 10), contestPerformance(ids, 10), topThreeByContest(ids, 10)]);
+  const [ranking, contests, top3] = await Promise.all([topKRanking(ids, 10, period), contestPerformance(ids, 10, period), topThreeByContest(ids, 10, period)]);
   const missing = ids.length - ranking.length;
   const whose = seesAll ? (picked ? `${picked}’s Titan batch` : "Every instructor’s Titan batch") : "Your Titan batch";
   return (
@@ -217,12 +219,12 @@ async function TopKContests({ students, seesAll, poc, db, ready }: { students: T
 
       <section aria-label="Titan batch ranking" className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-5 py-3">
-          <h2 className="text-base font-semibold">Titan batch ranking · last 10 contests</h2>
+          <h2 className="text-base font-semibold">Titan batch ranking · {period ? "contests in the period" : "last 10 contests"}</h2>
           <span className="text-xs text-muted-foreground">By total problems solved, then how often they took part, then best rank</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] border-collapse text-[13px]">
-            <caption className="sr-only">Titan batch students ranked over the last 10 contests</caption>
+            <caption className="sr-only">Titan batch students ranked over {period ? "the contests in the period" : "the last 10 contests"}</caption>
             <thead>
               <tr className="bg-surface-subtle text-left text-xs text-muted-foreground">
                 {["#", "Student", ...(seesAll ? ["POC"] : []), "Total solved", "Took part", "Avg solved", "Best global rank", "Last contest"].map((h) => (
@@ -334,16 +336,31 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   ];
   const asked = typeof params.view === "string" ? (params.view as View) : null;
   const view: View = asked && views.some(([k]) => k === asked) ? asked : hasMine ? "mine" : "all";
+  // My students, By college and Titan batch: the latest contests, or those held in a custom period.
+  const today = todayIst();
+  const picked = readCustomPeriod(params, today);
+  const period: ContestPeriod = picked ? { from: picked.from, to: picked.to } : null;
+  const withPeriod = view === "mine" || view === "colleges" || view === "topk";
 
   return (
     <div className="flex flex-col gap-5">
       {views.length > 1 ? <Tabs view={view} views={views} /> : null}
+      {withPeriod ? (
+        <PeriodPicker
+          period={picked}
+          basePath="/contests"
+          keep={{ view, ...(typeof params.poc === "string" && params.poc ? { poc: params.poc } : {}) }}
+          presets={[]}
+          today={today}
+          latest={view === "colleges" ? "Latest 8 contests" : "Latest 10 contests"}
+        />
+      ) : null}
       {view === "mine" ? (
-        <MyContests rows={await contestPerformance(myIds, 10)} students={myIds.length} />
+        <MyContests rows={await contestPerformance(myIds, 10, period)} students={myIds.length} />
       ) : view === "colleges" ? (
-        <Colleges />
+        <Colleges period={period} />
       ) : view === "topk" ? (
-        <TopKContests students={await listTopK(user)} seesAll={seesAllTopK(user)} poc={typeof params.poc === "string" ? params.poc : ""} db={db} ready={await topKReady()} />
+        <TopKContests students={await listTopK(user)} seesAll={seesAllTopK(user)} poc={typeof params.poc === "string" ? params.poc : ""} db={db} ready={await topKReady()} period={period} />
       ) : view === "topics" ? (
         <TopicsView colleges={await idsByCollege()} myIds={myIds} />
       ) : (
