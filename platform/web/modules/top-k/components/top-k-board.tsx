@@ -18,9 +18,10 @@ import { EmptyState } from "@/common/components/empty-state";
 import { Pager, usePages } from "@/common/components/pager";
 import { searchMatcher } from "@/common/lib/search";
 import { cn } from "@/common/lib/utils";
-import { markTopKAction } from "@/modules/top-k/actions";
+import { setBatchAction } from "@/modules/top-k/actions";
+import { BATCHES, batchName, type BatchNo } from "@/modules/top-k/batches";
 
-/** One Titan batch student (or a student who could be added), only what the page shows. */
+/** One DSA batch student (or a student who could be added), only what the page shows. */
 export type TopKRow = {
   niatId: string;
   name: string;
@@ -32,43 +33,47 @@ export type TopKRow = {
   attendance30d: number | null;
   lastInteractionDays: number | null;
   contestsAttended: number;
-  /** Set for students already in the Titan batch. */
+  /** The days (YYYY-MM-DD) an interaction was logged with them, for the "no interaction" filter. */
+  interactionDays: string[];
+  /** Set for students already in a batch. */
+  batch?: BatchNo;
   markedBy?: string;
   markedAt?: string;
-  source?: "nxtone" | "nxtrank";
+  source?: "nxtone" | "nxtrank" | "sheet";
 };
 
 const field = "h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 const ago = (d: number | null) => (d === null ? "never" : d === 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`);
 const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }) : "");
+const ymdLabel = (ymd: string) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const todayIst = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
-function useMark() {
+/** Add students who are in no batch yet to the batch on screen. */
+function AddPanel({ candidates, mine, batch }: { candidates: TopKRow[]; mine: boolean; batch: BatchNo }) {
   const router = useRouter();
+  const [q, setQ] = useState("");
   const [pending, start] = useTransition();
-  const mark = (ids: string[], on: boolean, label: string) =>
+  const name = batchName(batch);
+  const add = (s: TopKRow) =>
     start(async () => {
-      const r = await markTopKAction(ids, on);
+      const r = await setBatchAction([s.niatId], batch);
       if (!r.ok) {
         toast.error(r.error);
         return;
       }
-      toast.success(on ? `${label} added to the Titan batch.` : `${label} removed from the Titan batch.`);
+      toast.success(`${s.name} added to the ${name} batch.`);
       router.refresh();
     });
-  return { mark, pending };
-}
-
-/** Add students: search the ones this person may still mark. */
-function AddPanel({ candidates, mine }: { candidates: TopKRow[]; mine: boolean }) {
-  const [q, setQ] = useState("");
-  const { mark, pending } = useMark();
   const match = searchMatcher(q);
   const found = q.trim() ? candidates.filter((s) => match(s.name, s.niatId, s.instructor, s.section, s.college)).slice(0, 8) : [];
   return (
-    <section aria-label="Add to the Titan batch" className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4">
+    <section aria-label={`Add to the ${name} batch`} className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4">
       <div>
-        <h2 className="text-[15px] font-semibold">Add to the Titan Batch</h2>
-        <p className="text-xs text-muted-foreground">{mine ? `Your students who aren't in your Titan batch yet (${candidates.length}).` : `Any student who isn't in the Titan batch yet (${candidates.length}).`}</p>
+        <h2 className="text-[15px] font-semibold">Add to the {name} Batch</h2>
+        <p className="text-xs text-muted-foreground">
+          {mine ? `Your students who aren't in any batch yet (${candidates.length}).` : `Students who aren't in any batch yet (${candidates.length}).`} To move a student between batches, use the
+          Batch column below.
+        </p>
       </div>
       <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a name or NIAT ID" aria-label="Find a student to add" className={cn(field, "w-full sm:w-96")} />
       {q.trim() ? (
@@ -87,76 +92,107 @@ function AddPanel({ candidates, mine }: { candidates: TopKRow[]; mine: boolean }
                 <button
                   type="button"
                   disabled={pending}
-                  onClick={() => mark([s.niatId], true, s.name)}
+                  onClick={() => add(s)}
                   className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
                 >
                   <Plus aria-hidden="true" className="size-3.5" />
-                  Add
+                  Add to {name}
                 </button>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-[13px] text-muted-foreground">No match{mine ? " among your students" : ""}.</p>
+          <p className="text-[13px] text-muted-foreground">No match{mine ? " among your students" : ""} outside the batches.</p>
         )
       ) : null}
     </section>
   );
 }
 
-/** Removing asks first: a pop-up names the student and only removes after "Remove". */
-function RemoveButton({ s }: { s: TopKRow }) {
+/** Moving to another batch, or taking a student out, asks first: a pop-up names the student and the change. */
+function BatchControls({ s }: { s: TopKRow }) {
   const { ask, dialog, pending } = useConfirm();
+  const from = batchName(s.batch ?? 1);
+  const who = [
+    { label: "Student", after: `${s.name} · ${s.niatId}` },
+    { label: "POC", after: s.instructor || "—" },
+  ];
+  const move = (to: BatchNo) =>
+    ask({
+      title: `Move ${s.name} to the ${batchName(to)} batch?`,
+      description: `They leave the ${from} batch.`,
+      changes: [...who, { label: "Batch", before: from, after: batchName(to) }],
+      confirmLabel: "Move",
+      action: async () => {
+        const r = await setBatchAction([s.niatId], to);
+        return r.ok ? { ok: true as const, message: `${s.name} moved to the ${batchName(to)} batch.` } : { ok: false as const, error: r.error };
+      },
+    });
   const remove = () =>
     ask({
-      title: `Remove ${s.name} from the Titan batch?`,
-      description: "They leave the Titan batch and its contest results. You can add them back any time.",
-      changes: [
-        { label: "Student", after: `${s.name} · ${s.niatId}` },
-        { label: "POC", after: s.instructor || "—" },
-        ...(s.markedBy ? [{ label: "Added by", after: `${s.markedBy}${s.markedAt ? ` · ${day(s.markedAt)}` : ""}` }] : []),
-      ],
+      title: `Remove ${s.name} from the ${from} batch?`,
+      description: `They won't be in any batch${s.batch === 1 ? " (and leave the Titan batch's contest results)" : ""}. You can add them back any time.`,
+      changes: [...who, ...(s.markedBy ? [{ label: "Added by", after: `${s.markedBy}${s.markedAt ? ` · ${day(s.markedAt)}` : ""}` }] : [])],
       confirmLabel: "Remove",
       danger: true,
       action: async () => {
-        const r = await markTopKAction([s.niatId], false);
-        return r.ok ? { ok: true as const, message: `${s.name} removed from the Titan batch.` } : { ok: false as const, error: r.error };
+        const r = await setBatchAction([s.niatId], null);
+        return r.ok ? { ok: true as const, message: `${s.name} removed from the ${from} batch.` } : { ok: false as const, error: r.error };
       },
     });
   return (
-    <>
+    <div className="flex items-center justify-end gap-1.5">
+      <select
+        value={String(s.batch ?? 1)}
+        disabled={pending}
+        onChange={(e) => move(Number(e.target.value) as BatchNo)}
+        aria-label={`Batch for ${s.name}`}
+        title="Move to another batch"
+        className="h-8 rounded-lg border border-input bg-card px-2 text-xs text-foreground disabled:opacity-50"
+      >
+        {BATCHES.map((b) => (
+          <option key={b.n} value={String(b.n)}>
+            {b.name}
+          </option>
+        ))}
+      </select>
       <button
         type="button"
         disabled={pending}
         onClick={remove}
-        aria-label={`Remove ${s.name} from the Titan batch`}
-        title="Remove from the Titan batch"
+        aria-label={`Remove ${s.name} from the ${from} batch`}
+        title={`Remove from the ${from} batch`}
         className="inline-flex size-8 items-center justify-center rounded-lg border border-input text-muted-foreground hover:border-warning-border hover:text-warning disabled:opacity-50"
       >
         <X aria-hidden="true" className="size-4" />
       </button>
       {dialog}
-    </>
+    </div>
   );
 }
 
-function StudentTable({ rows, showPoc, canEdit }: { rows: TopKRow[]; showPoc: boolean; canEdit: (s: TopKRow) => boolean }) {
+const addedText = (s: TopKRow) => (s.source === "sheet" ? `Batch division sheet · ${day(s.markedAt)}` : s.source === "nxtrank" ? "From NxtRank" : `${day(s.markedAt)} · ${s.markedBy}`);
+
+function StudentTable({ rows, batch, showPoc, canEdit }: { rows: TopKRow[]; batch: BatchNo; showPoc: boolean; canEdit: (s: TopKRow) => boolean }) {
   const pg = usePages(rows, 15);
+  const anyEdit = rows.some(canEdit);
   return (
     <>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[820px] border-collapse text-[13px]">
-          <caption className="sr-only">Titan batch students</caption>
+        <table className="w-full min-w-[880px] border-collapse text-[13px]">
+          <caption className="sr-only">{batchName(batch)} batch students</caption>
           <thead>
             <tr className="bg-surface-subtle text-left text-xs text-muted-foreground">
-              {["Student", ...(showPoc ? ["POC (instructor)"] : []), "Level · topic", "DSA attendance · 30 days", "Last interaction", "Contests", "In Titan batch since"].map((h) => (
+              {["Student", ...(showPoc ? ["POC (instructor)"] : []), "Level · topic", "DSA attendance · 30 days", "Last interaction", "Contests", "Added"].map((h) => (
                 <th key={h} scope="col" className="border-b border-border px-3 py-2.5 font-semibold first:pl-5">
                   {h}
                 </th>
               ))}
-              <th scope="col" className="border-b border-border py-2.5 pr-5 pl-3">
-                <span className="sr-only">Remove</span>
-              </th>
+              {anyEdit ? (
+                <th scope="col" className="border-b border-border py-2.5 pr-5 pl-3 text-right font-semibold">
+                  Batch
+                </th>
+              ) : null}
             </tr>
           </thead>
           <tbody>
@@ -183,29 +219,27 @@ function StudentTable({ rows, showPoc, canEdit }: { rows: TopKRow[]; showPoc: bo
                     {s.contestsAttended} taken part
                   </Link>
                 </td>
-                <td className="border-b border-muted px-3 py-2.5 text-xs text-muted-foreground">
-                  {s.source === "nxtrank" ? "From NxtRank" : `${day(s.markedAt)} · ${s.markedBy}`}
-                </td>
-                <td className="border-b border-muted py-2.5 pr-5 pl-3 text-right">{canEdit(s) ? <RemoveButton s={s} /> : null}</td>
+                <td className="border-b border-muted px-3 py-2.5 text-xs text-muted-foreground">{addedText(s)}</td>
+                {anyEdit ? <td className="border-b border-muted py-2.5 pr-5 pl-3 text-right">{canEdit(s) ? <BatchControls s={s} /> : null}</td> : null}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <Pager {...pg} label="Titan batch pages" className="px-5 py-3" />
+      <Pager {...pg} label={`${batchName(batch)} batch pages`} className="px-5 py-3" />
     </>
   );
 }
 
-/** Instructor-wise: each instructor's Titan batch together. */
-function ByInstructor({ rows, onPick }: { rows: TopKRow[]; onPick: (instructor: string) => void }) {
+/** Instructor-wise: each instructor's students in the batch together. */
+function ByInstructor({ rows, batch, onPick }: { rows: TopKRow[]; batch: BatchNo; onPick: (instructor: string) => void }) {
   const groups = [...rows.reduce((m, s) => m.set(s.instructor, [...(m.get(s.instructor) ?? []), s]), new Map<string, TopKRow[]>())].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
   return (
     <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
       {groups.map(([instructor, list]) => (
-        <section key={instructor} aria-label={`${instructor}'s Titan batch`} className="flex flex-col gap-2 rounded-lg border border-border p-3">
+        <section key={instructor} aria-label={`${instructor}'s ${batchName(batch)} batch`} className="flex flex-col gap-2 rounded-lg border border-border p-3">
           <div className="flex items-baseline justify-between gap-2">
-            <button type="button" onClick={() => onPick(instructor)} className="truncate text-left font-semibold hover:text-primary hover:underline" title="Show only this instructor's Titan batch">
+            <button type="button" onClick={() => onPick(instructor)} className="truncate text-left font-semibold hover:text-primary hover:underline" title="Show only this instructor's students">
               {instructor}
             </button>
             <span className="shrink-0 rounded-md bg-muted px-1.5 text-xs font-semibold tabular">{list.length}</span>
@@ -225,90 +259,182 @@ function ByInstructor({ rows, onPick }: { rows: TopKRow[]; onPick: (instructor: 
   );
 }
 
-export function TopKBoard({ rows, candidates, editsAll, canAdd, me }: { rows: TopKRow[]; candidates: TopKRow[]; editsAll: boolean; canAdd: boolean; me: string }) {
-  // Everyone sees every Titan batch student; what they may change is scoped (editsAll: senior instructors and admins).
-  const seesAll = true;
+export function TopKBoard({
+  rows: all,
+  candidates,
+  editsAll,
+  canAdd,
+  me,
+  initialBatch = 1,
+}: {
+  rows: TopKRow[];
+  candidates: TopKRow[];
+  editsAll: boolean;
+  canAdd: boolean;
+  me: string;
+  initialBatch?: BatchNo;
+}) {
+  // Everyone sees every batch; what they may change is scoped (editsAll: senior instructors and admins).
+  const [batch, setBatchTab] = useState<BatchNo>(initialBatch);
   const [q, setQ] = useState("");
   const [instructor, setInstructor] = useState("");
   const [view, setView] = useState<"students" | "instructors">("students");
   // Level filter: "" = every level; the choices are the levels the batch's students are on.
   const [level, setLevel] = useState("");
+  // No interaction logged from … to … (both days included); empty = no date filter.
+  const [quietFrom, setQuietFrom] = useState("");
+  const [quietTo, setQuietTo] = useState("");
+  const today = todayIst();
+
+  const rows = all.filter((s) => s.batch === batch);
+  const name = batchName(batch);
   const levels = [...new Set(rows.map((s) => s.level))].sort((a, b) => a - b);
-  const match = searchMatcher(q);
-  const shown = rows.filter((s) => (!instructor || s.instructor === instructor) && (level === "" || s.level === Number(level)) && match(s.name, s.niatId, s.instructor, s.section, s.college, s.topic));
   const instructors = [...new Set(rows.map((s) => s.instructor))].sort();
+  const quietOn = !!(quietFrom || quietTo);
+  const quiet = (s: TopKRow) => !quietOn || !s.interactionDays.some((d) => (!quietFrom || d >= quietFrom) && (!quietTo || d <= quietTo));
+  const match = searchMatcher(q);
+  const shown = rows.filter(
+    (s) => (!instructor || s.instructor === instructor) && (level === "" || s.level === Number(level)) && quiet(s) && match(s.name, s.niatId, s.instructor, s.section, s.college, s.topic),
+  );
   const canEdit = (s: TopKRow) => canAdd && (editsAll || s.instructor === me);
+  const quietLabel = quietFrom && quietTo ? `${ymdLabel(quietFrom)} – ${ymdLabel(quietTo)}` : quietFrom ? `since ${ymdLabel(quietFrom)}` : quietTo ? `up to ${ymdLabel(quietTo)}` : "";
+
+  const pickBatch = (n: BatchNo) => {
+    setBatchTab(n);
+    setLevel("");
+    setInstructor("");
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("batch", BATCHES.find((b) => b.n === n)!.key);
+      window.history.replaceState(null, "", url);
+    } catch {
+      // The tab still switches; only the shareable address stays as it was.
+    }
+  };
 
   return (
     <div className="flex flex-col gap-5">
-      {canAdd ? <AddPanel candidates={candidates} mine={!editsAll} /> : null}
-      <section aria-label="Titan batch students" className="overflow-hidden rounded-xl border border-border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-          <div>
-            <h2 className="text-[15px] font-semibold">{seesAll ? "Titan batch students" : "Your Titan batch"}</h2>
-            <p className="text-xs text-muted-foreground">
-              {shown.length === rows.length ? `${rows.length} students` : `${shown.length} of ${rows.length} students`}
-              {seesAll ? ` · ${instructors.length} instructors` : ""}
-            </p>
+      <div role="tablist" aria-label="DSA batches" className="grid gap-2 sm:grid-cols-3">
+        {BATCHES.map((b) => {
+          const n = all.filter((s) => s.batch === b.n).length;
+          const on = b.n === batch;
+          return (
+            <button
+              key={b.n}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => pickBatch(b.n)}
+              className={cn(
+                "flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors",
+                on ? "border-primary bg-accent text-accent-strong shadow-sm" : "border-border bg-card hover:border-primary/50 hover:bg-surface-subtle",
+              )}
+            >
+              <span>
+                <span className="block text-[15px] font-semibold">{b.name}</span>
+                <span className={cn("block text-xs", on ? "text-accent-strong/80" : "text-muted-foreground")}>Batch {b.n}</span>
+              </span>
+              <span className="text-xl font-semibold tabular">{n}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {canAdd ? <AddPanel candidates={candidates} mine={!editsAll} batch={batch} /> : null}
+
+      <section aria-label={`${name} batch students`} className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="flex flex-col gap-3 border-b border-border px-5 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[15px] font-semibold">{name} Batch Students</h2>
+              <p className="text-xs text-muted-foreground">
+                {shown.length === rows.length ? `${rows.length} students` : `${shown.length} of ${rows.length} students`} · {instructors.length} instructors
+                {quietOn ? ` · no interaction ${quietLabel}` : ""}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, NIAT ID, topic" aria-label={`Search the ${name} batch`} className={cn(field, "w-full sm:w-60")} />
+              <select value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Level" className={cn(field, "w-full sm:w-40")}>
+                <option value="">All levels</option>
+                {levels.map((l) => (
+                  <option key={l} value={String(l)}>
+                    Level {l} ({rows.filter((s) => s.level === l).length})
+                  </option>
+                ))}
+              </select>
+              <select value={instructor} onChange={(e) => setInstructor(e.target.value)} aria-label="Instructor (POC)" className={cn(field, "w-full sm:w-56")}>
+                <option value="">All instructors</option>
+                {instructors.map((n) => (
+                  <option key={n} value={n}>
+                    {n} ({rows.filter((s) => s.instructor === n).length})
+                  </option>
+                ))}
+              </select>
+              <div role="group" aria-label="View" className="flex gap-1 rounded-lg bg-muted p-1">
+                {(
+                  [
+                    ["students", "By student"],
+                    ["instructors", "By instructor"],
+                  ] as const
+                ).map(([v, label]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={view === v}
+                    onClick={() => setView(v)}
+                    className={cn("h-8 rounded-md px-3 text-xs font-semibold", view === v ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, NIAT ID, topic" aria-label="Search Titan batch" className={cn(field, "w-full sm:w-60")} />
-            <select value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Level" className={cn(field, "w-full sm:w-40")}>
-              <option value="">All levels</option>
-              {levels.map((l) => (
-                <option key={l} value={String(l)}>
-                  Level {l} ({rows.filter((s) => s.level === l).length})
-                </option>
-              ))}
-            </select>
-            {seesAll ? (
-              <>
-                <select value={instructor} onChange={(e) => setInstructor(e.target.value)} aria-label="Instructor (POC)" className={cn(field, "w-full sm:w-56")}>
-                  <option value="">All instructors</option>
-                  {instructors.map((name) => (
-                    <option key={name} value={name}>
-                      {name} ({rows.filter((s) => s.instructor === name).length})
-                    </option>
-                  ))}
-                </select>
-                <div role="group" aria-label="View" className="flex gap-1 rounded-lg bg-muted p-1">
-                  {(
-                    [
-                      ["students", "By student"],
-                      ["instructors", "By instructor"],
-                    ] as const
-                  ).map(([v, label]) => (
-                    <button
-                      key={v}
-                      type="button"
-                      aria-pressed={view === v}
-                      onClick={() => setView(v)}
-                      className={cn("h-8 rounded-md px-3 text-xs font-semibold", view === v ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : null}
+          <div role="group" aria-label="No interaction between dates" className="flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="font-medium text-muted-foreground">No interaction from</span>
+            <input
+              type="date"
+              aria-label="No interaction from"
+              value={quietFrom}
+              max={quietTo || today}
+              onChange={(e) => setQuietFrom(e.target.value)}
+              className={cn(field, "h-9 w-40")}
+            />
+            <span className="font-medium text-muted-foreground">to</span>
+            <input type="date" aria-label="No interaction to" value={quietTo} min={quietFrom || undefined} max={today} onChange={(e) => setQuietTo(e.target.value)} className={cn(field, "h-9 w-40")} />
+            {quietOn ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuietFrom("");
+                  setQuietTo("");
+                }}
+                className="rounded-md px-2 py-1 font-medium text-primary hover:bg-muted"
+              >
+                Clear
+              </button>
+            ) : (
+              <span className="text-xs text-muted-foreground">Pick dates to list the students with no interaction logged in that period.</span>
+            )}
           </div>
         </div>
         {!rows.length ? (
           <div className="p-5">
-            <EmptyState title={seesAll ? "No Titan batch students yet" : "Your Titan batch is empty"} description={seesAll ? "Instructors add their best students here." : "Add the students you count among your best, using the search above."} />
+            <EmptyState title={`No ${name} batch students yet`} description="Add students using the search above." />
           </div>
         ) : !shown.length ? (
-          <p className="px-5 py-6 text-center text-[13px] text-muted-foreground">No Titan batch student matches.</p>
-        ) : view === "instructors" && seesAll ? (
+          <p className="px-5 py-6 text-center text-[13px] text-muted-foreground">{quietOn ? `Every matching ${name} batch student had an interaction ${quietLabel}.` : `No ${name} batch student matches.`}</p>
+        ) : view === "instructors" ? (
           <ByInstructor
             rows={shown}
-            onPick={(name) => {
-              setInstructor(name);
+            batch={batch}
+            onPick={(n) => {
+              setInstructor(n);
               setView("students");
             }}
           />
         ) : (
-          <StudentTable key={`${instructor}|${q}`} rows={shown} showPoc={seesAll} canEdit={canEdit} />
+          <StudentTable key={`${batch}|${instructor}|${level}|${q}|${quietFrom}|${quietTo}`} rows={shown} batch={batch} showPoc canEdit={canEdit} />
         )}
       </section>
     </div>

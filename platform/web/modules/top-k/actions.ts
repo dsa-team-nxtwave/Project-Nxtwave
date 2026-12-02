@@ -10,13 +10,15 @@ Date : 27 Nov 2026
 
 import { revalidatePath } from "next/cache";
 import { getSessionUser, viewOnly } from "@/common/auth/session";
-import { setTopK, type MarkResult } from "@/modules/top-k/data";
+import { isBatchNo, type BatchNo } from "@/modules/top-k/batches";
+import { setBatch, type MarkResult } from "@/modules/top-k/data";
 
-/** Marks or unmarks students as Titan batch (permission checked in setTopK), then refreshes the pages that show it. */
-export async function markTopKAction(niatIds: string[], on: boolean): Promise<MarkResult> {
+/** Puts students in a DSA batch, moves them, or (batch null) takes them out (permission checked in setBatch), then refreshes the pages that show it. */
+export async function setBatchAction(niatIds: string[], batch: BatchNo | null): Promise<MarkResult> {
   const blocked = await viewOnly();
   if (blocked) return blocked;
-  const result = await setTopK(await getSessionUser(), niatIds, on);
+  if (batch !== null && !isBatchNo(batch)) return { ok: false, error: "Pick Titan, Platinum or Diamond." };
+  const result = await setBatch(await getSessionUser(), niatIds, batch);
   if (result.ok) {
     revalidatePath("/titan-batch");
     revalidatePath("/contests");
