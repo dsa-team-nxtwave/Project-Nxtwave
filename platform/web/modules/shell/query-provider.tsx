@@ -11,6 +11,7 @@ Date : 14 Nov 2026
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError } from "@/common/lib/api-client";
+import { LiveQueries } from "@/common/components/live";
 
 /** A backend service that is starting up (it answers once awake). */
 export const waking = (error: unknown) => error instanceof ApiError && (error.status === 502 || error.status === 504);
@@ -33,5 +34,10 @@ export function QueryProvider({ children }: { children: React.ReactNode }) {
         },
       }),
   );
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={client}>
+      <LiveQueries />
+      {children}
+    </QueryClientProvider>
+  );
 }

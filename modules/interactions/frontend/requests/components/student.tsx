@@ -57,7 +57,7 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
       return (await res.json()) as StudentView;
     },
     initialData: initial,
-    refetchInterval: 10_000,
+    meta: { live: true },
   });
   const v = q.data;
   const [pending, startTransition] = useTransition();

@@ -15,10 +15,11 @@ import { useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/common/ui/button";
 import { markReadAction } from "../actions";
-import { INBOX_POLL_MS, inboxKey, messagesApi } from "../api";
+import { inboxKey, messagesApi } from "../api";
 
 function useInbox() {
-  return useQuery({ queryKey: inboxKey, queryFn: messagesApi.inbox, refetchInterval: INBOX_POLL_MS, refetchOnWindowFocus: true });
+  // Refreshed by the shared timer (common/lib/live.ts), or by the page's own refresh where it brings this along.
+  return useQuery({ queryKey: inboxKey, queryFn: messagesApi.inbox, meta: { live: true, inbox: true } });
 }
 
 /** Bell in the sidebar with the unread count. */

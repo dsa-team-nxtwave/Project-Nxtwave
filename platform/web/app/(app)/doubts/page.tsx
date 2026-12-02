@@ -12,6 +12,9 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { EmptyState } from "@/common/components/empty-state";
 import { PageHeader } from "@/common/components/page-header";
+import { LiveRefresh, SeedQuery } from "@/common/components/live";
+import { inbox } from "@/modules/messages/data";
+import { inboxKey } from "@/modules/messages/api";
 import { StatCard } from "@/common/components/stat-card";
 import { requireAccess } from "@/common/auth/guard";
 import { isAdminRole, type SessionUser } from "@/common/auth/roles";
@@ -357,8 +360,13 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     );
   }
 
+  // Updates by itself every minute (common/lib/live.ts); the bell's messages come in the same refresh.
+  const messages = await inbox(user);
+
   return (
     <>
+      <LiveRefresh seedsInbox />
+      <SeedQuery queryKey={inboxKey} data={{ messages, unread: messages.filter((m) => !m.readAt).length }} />
       <nav aria-label="Doubt tickets" className="flex flex-wrap gap-1 border-b border-border">
         {tabs.map((t) => (
           <Link

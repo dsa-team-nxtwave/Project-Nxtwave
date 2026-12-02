@@ -12,6 +12,9 @@ import { Suspense } from "react";
 import { ChevronLeft } from "lucide-react";
 import { EmptyState } from "@/common/components/empty-state";
 import { PageHeader } from "@/common/components/page-header";
+import { LiveRefresh, SeedQuery } from "@/common/components/live";
+import { inbox } from "@/modules/messages/data";
+import { inboxKey } from "@/modules/messages/api";
 import { requireAccess } from "@/common/auth/guard";
 import { Skeleton } from "@/common/ui/skeleton";
 import { doubtsReady, getTicket, seesAllHalls, studentTickets } from "@nxtone/interactions-ui/doubts/data";
@@ -29,10 +32,13 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
   if (!(await doubtsReady())) return <EmptyState title="Doubt tickets aren't set up on this database yet" />;
   const t = /^\d{1,12}$/.test(id) ? await getTicket(user, id) : null;
   if (!t) return <EmptyState title={`There's no ticket #DSA${id}`} description="Check the number and try again." />;
-  const others = (await studentTickets(t.niatId, 20)).filter((x) => x.id !== t.id);
+  const [others, messages] = await Promise.all([studentTickets(t.niatId, 20).then((l) => l.filter((x) => x.id !== t.id)), inbox(user)]);
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      {/* Updates by itself every minute; the bell's messages come in the same refresh. */}
+      <LiveRefresh seedsInbox />
+      <SeedQuery queryKey={inboxKey} data={{ messages, unread: messages.filter((m) => !m.readAt).length }} />
       <section aria-label={`Ticket ${t.code}`} className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-6 shadow-xs">
         <TicketHead t={t} />
         <TicketBody t={t} full />

@@ -15,6 +15,7 @@ import { doubtsReady, myStudentTickets, studentContext } from "@nxtone/interacti
 import { RaiseDoubt, StudentTicket } from "@nxtone/interactions-ui/doubts/components/student";
 import type { DoubtTopic } from "@nxtone/interactions-ui/doubts/lib/types";
 import { EmptyState } from "@/common/components/empty-state";
+import { LiveRefresh } from "@/common/components/live";
 import { PageTitle, PageSkeleton } from "@/modules/student/components/page-title";
 
 export const metadata = { title: "Doubts" };
@@ -34,6 +35,8 @@ async function Content() {
 
   return (
     <>
+      {/* Status updates by itself every minute (common/lib/live.ts). */}
+      <LiveRefresh />
       <RaiseDoubt topics={topics} level={ctx.level} hall={ctx.hall} active={ctx.active} sdis={ctx.sdis} />
       <section aria-labelledby="active-h" className="flex flex-col gap-3">
         <h2 id="active-h" className="text-base font-semibold">

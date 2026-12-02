@@ -16,12 +16,12 @@ import { SearchField } from "@/common/components/search-field";
 import { searchMatcher } from "@/common/lib/search";
 import { Skeleton } from "@/common/ui/skeleton";
 import { cn } from "@/common/lib/utils";
-import { messagesApi, SENT_POLL_MS, sentKey, timeAgo } from "../api";
+import { messagesApi, sentKey, timeAgo } from "../api";
 import { PRIORITY_INFO } from "../audience";
 
 /** Sent messages with delivery / read / acknowledged counts, refreshed every few seconds. */
 export function SentList() {
-  const q = useQuery({ queryKey: sentKey, queryFn: messagesApi.sent, refetchInterval: SENT_POLL_MS });
+  const q = useQuery({ queryKey: sentKey, queryFn: messagesApi.sent, meta: { live: true } });
   const [open, setOpen] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const match = searchMatcher(query);

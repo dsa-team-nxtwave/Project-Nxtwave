@@ -21,6 +21,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Skeleton } from "@/common/ui/skeleton";
 import { Textarea } from "@/common/ui/textarea";
 import { cn } from "@/common/lib/utils";
+import { INBOX_KEY as inboxKey, shareInbox } from "@/common/lib/live";
 import { decideAction, feedbackAction, notTakenAction, noteAction, reassignAction, remindAction, startRequestAction } from "../actions";
 import {
   MIN_REASON,
@@ -37,11 +38,11 @@ import {
 import { at, slotLabel, waited } from "./format";
 
 /*
- * Staff side of interaction requests: one tab of a queue (polled every 10 s), the request cards, and the
+ * Staff side of interaction requests: one tab of a queue (refreshed every minute by the shared timer,
+ * common/lib/live.ts), the request cards, and the
  * details drawer with every action the person may take on that request (the server decides which).
  */
 
-export const POLL_MS = 10_000;
 
 const STATUS_TONE: Record<RequestStatus, "accent" | "warning" | "danger" | "neutral"> = {
   requested: "neutral",
@@ -233,17 +234,22 @@ export function QueueTab({
   everyone?: boolean;
 }) {
   const now = useNow();
+  const qc = useQueryClient();
   const [open, setOpen] = useState<string | null>(null);
   const [f, setF] = useState<Filters>(NO_FILTERS);
   const q = useQuery({
     queryKey: ["requests", "queue", tab, !!allClosed, !!everyone],
     queryFn: async () => {
-      const res = await fetch(`/api/requests/queue?tab=${tab}${allClosed ? "&all=1" : ""}${everyone ? "&scope=all" : ""}`, { cache: "no-store" });
+      const res = await fetch(`/api/requests/queue?tab=${tab}${allClosed ? "&all=1" : ""}${everyone ? "&scope=all" : ""}&inbox=1`, { cache: "no-store" });
       if (!res.ok) throw new Error(res.status === 401 ? "Sign in again." : "Couldn't load the queue.");
-      return (await res.json()) as { items: QueueItem[]; approvals: number };
+      const body = (await res.json()) as { items: QueueItem[]; approvals: number; inbox?: unknown };
+      if (body.inbox) qc.setQueryData(inboxKey, body.inbox); // the bell, from the same call
+      return body;
     },
-    refetchInterval: POLL_MS,
+    meta: { live: true },
   });
+  // While the queue is on screen it brings the bell's data, so the bell skips its own call.
+  useEffect(() => shareInbox(), []);
   if (q.isPending) return <QueueSkeleton />;
   if (q.isError && !q.data) {
     return (
@@ -311,7 +317,6 @@ export function RequestSheet({ id, onClose }: { id: string | null; onClose: () =
       if (!res.ok) throw new Error(res.status === 404 ? "This request isn't available to you." : "Couldn't load the request.");
       return (await res.json()) as RequestDetail;
     },
-    refetchInterval: id ? POLL_MS : false,
   });
   return (
     <Sheet open={!!id} onOpenChange={(o) => (!o ? onClose() : null)}>

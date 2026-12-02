@@ -21,7 +21,7 @@ import { Button } from "@/common/ui/button";
 import { Skeleton } from "@/common/ui/skeleton";
 import { cn } from "@/common/lib/utils";
 import { markReadAction } from "../actions";
-import { INBOX_POLL_MS, inboxKey, messagesApi, timeAgo } from "../api";
+import { inboxKey, messagesApi, timeAgo } from "../api";
 import { PRIORITY_INFO } from "../audience";
 
 /**
@@ -31,7 +31,7 @@ import { PRIORITY_INFO } from "../audience";
 export function Inbox() {
   const queryClient = useQueryClient();
   const router = useRouter();
-  const q = useQuery({ queryKey: inboxKey, queryFn: messagesApi.inbox, refetchInterval: INBOX_POLL_MS });
+  const q = useQuery({ queryKey: inboxKey, queryFn: messagesApi.inbox, meta: { live: true, inbox: true } });
   const [open, setOpen] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [pending, startTransition] = useTransition();
