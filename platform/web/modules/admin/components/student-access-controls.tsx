@@ -8,12 +8,18 @@ Date : 18 Nov 2026
 
 "use client";
 
+import { UserPlus } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
 import { StatusPill } from "@/common/components/chips";
 import { useConfirm } from "@/common/components/confirm";
+import { Dropdown } from "@/common/components/dropdown";
+import { cn } from "@/common/lib/utils";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/common/ui/dialog";
 import { Button } from "@/common/ui/button";
-import { issuePasswordsAction, studentAccessAction } from "@/modules/admin/actions";
+import { addStudentAction, issuePasswordsAction, studentAccessAction } from "@/modules/admin/actions";
 import type { AccessRow, AccountStatus, Issued } from "@/modules/admin/student-access-data";
 
 const STATUS: Record<AccountStatus, { label: string; tone: "accent" | "warning" | "neutral" }> = {
@@ -191,3 +197,159 @@ export function StudentAccessTable({ rows }: { rows: AccessRow[] }) {
   );
 }
 
+
+const FIELD =
+  "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
+
+/**
+ * Add student: one student onto the roster (every page's student list), optionally with their portal
+ * sign-in. The temporary password is shown once, here, and never stored.
+ */
+export function AddStudent({ colleges, sections, halls }: { colleges: string[]; sections: string[]; halls: string[] }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ niatId: string; name: string; password: string | null } | null>(null);
+  const [college, setCollege] = useState(colleges[0] ?? "");
+  const form = useRef<HTMLFormElement>(null);
+
+  const reset = () => {
+    setError(null);
+    setDone(null);
+    form.current?.reset();
+  };
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const text = (k: string) => String(data.get(k) ?? "");
+    start(async () => {
+      const result = await addStudentAction({
+        niatId: text("niatId"),
+        name: text("name"),
+        college,
+        section: text("section"),
+        hall: text("hall"),
+        joinedOn: text("joinedOn"),
+        giveSignIn: data.get("giveSignIn") === "on",
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setError(null);
+      setDone(result);
+      toast.success(`${result.name} added.`);
+      router.refresh();
+    });
+  };
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => {
+          reset();
+          setOpen(true);
+        }}
+      >
+        <UserPlus aria-hidden="true" className="size-4" /> Add student
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="gap-4 p-6 sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-lg">Add student</DialogTitle>
+            <DialogDescription className="text-[13px]">One student onto the list every page uses. Set their POC on Assign POC afterwards.</DialogDescription>
+          </DialogHeader>
+          {done ? (
+            <div className="flex flex-col gap-3 text-sm">
+              <p>
+                <b>{done.name}</b> ({done.niatId}) is on the list.
+              </p>
+              {done.password ? (
+                <div className="flex flex-col gap-1.5 rounded-lg border border-primary/40 bg-primary/5 p-3">
+                  <span className="text-xs text-muted-foreground">Temporary password, shown once. They sign in with their NIAT ID and choose their own.</span>
+                  <span className="flex items-center gap-2">
+                    <code className="rounded bg-card px-2 py-1 text-base font-semibold tracking-wide">{done.password}</code>
+                    <Button type="button" size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(done.password ?? "").then(() => toast.success("Copied."))}>
+                      Copy
+                    </Button>
+                  </span>
+                </div>
+              ) : (
+                <p className="text-muted-foreground">No sign-in yet: give it from the table when they need it.</p>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={reset}>
+                  Add another
+                </Button>
+                <Button type="button" onClick={() => setOpen(false)}>
+                  Done
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <form ref={form} onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                NIAT ID
+                <input name="niatId" required maxLength={20} autoComplete="off" placeholder="N24H01A0077" className={cn(FIELD, "uppercase")} />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                Full name
+                <input name="name" required maxLength={120} autoComplete="off" placeholder="A Medha" className={FIELD} />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                College
+                <Dropdown value={college} onValueChange={setCollege} options={colleges.map((c) => ({ value: c, label: c }))} className="w-full" />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                Section
+                <input name="section" required maxLength={30} list="add-student-sections" placeholder="IB-1" className={FIELD} />
+                <datalist id="add-student-sections">
+                  {sections.map((s) => (
+                    <option key={s} value={s} />
+                  ))}
+                </datalist>
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                <span>
+                  Hall <span className="font-normal">(optional)</span>
+                </span>
+                <input name="hall" maxLength={30} list="add-student-halls" placeholder="Hall 8" className={FIELD} />
+                <datalist id="add-student-halls">
+                  {halls.map((h) => (
+                    <option key={h} value={h} />
+                  ))}
+                </datalist>
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                <span>
+                  Joined on <span className="font-normal">(optional)</span>
+                </span>
+                <input name="joinedOn" type="date" className={FIELD} />
+              </label>
+              <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                <input type="checkbox" name="giveSignIn" defaultChecked className="size-4 accent-primary" />
+                Give sign-in now (a temporary password, shown once)
+              </label>
+              {error ? (
+                <p role="alert" className="text-sm text-destructive sm:col-span-2">
+                  {error}
+                </p>
+              ) : null}
+              <div className="flex justify-end gap-2 sm:col-span-2">
+                <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={pending || !college}>
+                  {pending ? "Adding…" : "Add student"}
+                </Button>
+              </div>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

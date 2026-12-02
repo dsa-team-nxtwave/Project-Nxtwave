@@ -14,6 +14,7 @@ import { isAdminRole, type SessionUser } from "@/common/auth/roles";
 import { getRoster } from "@/common/data/roster";
 import { withChange } from "@/common/db/change";
 import { getDb } from "@/common/db/pool";
+import { isRealDate } from "@/common/lib/dates";
 import { readTable } from "@/modules/admin/assignments-data";
 
 /**
@@ -75,6 +76,64 @@ export async function listAccess(viewer: SessionUser): Promise<AccessRow[] | nul
       approved: cleared.get(s.niatId)?.approved ?? false,
     };
   });
+}
+
+/** NIAT IDs the roster accepts: real ones (N24H01A0077) and test ones (NIATTEST1234), as core.students checks. */
+const NIAT_ID = /^(N\d{2}H\d{2}[AB]\d{4}|NIATTEST\d{4})$/;
+
+export type NewStudent = { niatId: string; name: string; college: string; section: string; hall: string; joinedOn: string; giveSignIn: boolean };
+
+/** The colleges a new student can belong to (core.colleges). */
+export async function collegeCodes(): Promise<string[]> {
+  if (authMode() !== "database") return [];
+  const { rows } = await getDb().query<{ code: string }>("SELECT code FROM core.colleges ORDER BY code");
+  return rows.map((r) => r.code);
+}
+
+/**
+ * Adds one student to the roster (core.students), the list every page reads; with giveSignIn, also
+ * their portal sign-in with a temporary password, returned once and never stored. Their POC is set on
+ * Assign POC as for anyone else.
+ */
+export async function addStudent(viewer: SessionUser, input: NewStudent): Promise<{ ok: true; niatId: string; name: string; password: string | null } | Fail> {
+  if (authMode() !== "database") return { ok: false, error: "Adding students needs the database." };
+  if (!isAdminRole(viewer.role)) return { ok: false, error: "Only admins add students." };
+  const niatId = input.niatId.trim().toUpperCase();
+  const name = input.name.trim().replace(/\s+/g, " ");
+  const section = input.section.trim();
+  const hall = input.hall.trim();
+  if (!NIAT_ID.test(niatId)) return { ok: false, error: "NIAT ID looks like N24H01A0077 (or NIATTEST1234 for a test student)." };
+  if (name.length < 2 || name.length > 120) return { ok: false, error: "Enter the student's full name." };
+  if (!section || section.length > 30) return { ok: false, error: "Enter the section, e.g. IB-1 or S001." };
+  if (hall.length > 30) return { ok: false, error: "Keep the hall short, e.g. Hall 8." };
+  if (input.joinedOn && !isRealDate(input.joinedOn)) return { ok: false, error: "Pick a valid joining date." };
+  const { rows: found } = await getDb().query<{ full_name: string; status: string }>("SELECT full_name, status FROM core.students WHERE niat_id = $1", [niatId]);
+  if (found[0]) {
+    return {
+      ok: false,
+      error: found[0].status === "active" ? `${niatId} is already on the list (${found[0].full_name}).` : `${niatId} is on the list as dropped (${found[0].full_name}).`,
+    };
+  }
+  const password = input.giveSignIn ? temporaryPassword() : null;
+  const hash = password ? await hashPassword(password) : null;
+  try {
+    await withChange(viewer, "ui", "added on Student Access", async (db) => {
+      await db.query(
+        "INSERT INTO core.students (niat_id, full_name, college, section, hall, joined_on) VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, '')::date)",
+        [niatId, name, input.college, section, hall, input.joinedOn],
+      );
+      if (hash) {
+        await db.query("INSERT INTO core.student_accounts (niat_id, password_hash, must_change_password, active) VALUES ($1, $2, true, true)", [niatId, hash]);
+      }
+    });
+  } catch (err) {
+    const pg = err as { code?: string };
+    if (pg.code === "23503") return { ok: false, error: "Pick a college from the list." };
+    if (pg.code === "23505") return { ok: false, error: `${niatId} is already on the list.` };
+    if (pg.code === "23514") return { ok: false, error: "Check the NIAT ID and name." };
+    throw err;
+  }
+  return { ok: true, niatId, name, password };
 }
 
 /** New temporary passwords for these students (creating their sign-in if needed). Shown once, never stored. */

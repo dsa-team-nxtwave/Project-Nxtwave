@@ -25,7 +25,7 @@ import {
 import { addStaff, deactivateStaff, deleteStaff, reactivateStaff, setStaffManager, setStaffRole, setStaffSenior, resetStaffPassword } from "@/modules/admin/staff-data";
 import {
   applyClearanceImport,
-  issuePasswords,
+  addStudent, issuePasswords,
   previewClearanceImport,
   setClearance,
   setStudentAccess,
@@ -206,6 +206,30 @@ export async function applyImportAction(importId: string): Promise<ActionResult>
 }
 
 // ---------------------------------------------------------------- student sign-in
+
+export async function addStudentAction(input: unknown): Promise<{ ok: true; niatId: string; name: string; password: string | null } | { ok: false; error: string }> {
+  const blocked = await viewOnly(); // read-only while viewing as someone
+  if (blocked) return blocked;
+  const user = await getSessionUser();
+  const parsed = z
+    .object({
+      niatId: z.string().max(20),
+      name: z.string().max(120),
+      college: z.string().max(10),
+      section: z.string().max(30),
+      hall: z.string().max(30),
+      joinedOn: z.string().max(10),
+      giveSignIn: z.boolean(),
+    })
+    .safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Check the form and try again." };
+  const result = await addStudent(user, parsed.data);
+  if (result.ok) {
+    invalidateRoster(result.niatId);
+    revalidatePath("/admin/student-access");
+  }
+  return result;
+}
 
 export async function issuePasswordsAction(niatIds: string[]): Promise<{ ok: true; issued: Issued[] } | { ok: false; error: string }> {
   const blocked = await viewOnly(); // read-only while viewing as someone

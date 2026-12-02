@@ -18,8 +18,8 @@ import { SectionCard } from "@/common/components/section-card";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
-import { listAccess, MAX_ISSUE, type AccountStatus } from "@/modules/admin/student-access-data";
-import { BulkIssue, StudentAccessTable } from "@/modules/admin/components/student-access-controls";
+import { collegeCodes, listAccess, MAX_ISSUE, type AccountStatus } from "@/modules/admin/student-access-data";
+import { AddStudent, BulkIssue, StudentAccessTable } from "@/modules/admin/components/student-access-controls";
 
 export const metadata = { title: "Student Access" };
 
@@ -37,7 +37,7 @@ const STATUS: Record<AccountStatus, { label: string; tone: "accent" | "warning" 
 async function Content({ searchParams }: { searchParams: Promise<SearchParamsRecord> }) {
   const user = await requireAccess("/admin/student-access");
   const params = await searchParams;
-  const rows = await listAccess(user);
+  const [rows, colleges] = await Promise.all([listAccess(user), collegeCodes()]);
   if (!rows) {
     return <p className="rounded-xl border border-border bg-card px-4 py-3.5 text-sm text-muted-foreground">Student sign-in needs the database.</p>;
   }
@@ -57,7 +57,8 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
       <PageHeader
         title="Student Access"
         actions={
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <AddStudent colleges={colleges} sections={[...new Set(rows.map((r) => r.section))].sort()} halls={halls} />
             <StatusPill tone="accent">{counts.active} active</StatusPill>
             <StatusPill tone="warning">{counts.waiting} not signed in yet</StatusPill>
             <StatusPill>{counts.none} without sign-in</StatusPill>
