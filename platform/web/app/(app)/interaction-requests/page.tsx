@@ -15,6 +15,7 @@ import { EmptyState } from "@/common/components/empty-state";
 import { PageHeader } from "@/common/components/page-header";
 import { SectionCard } from "@/common/components/section-card";
 import { FilterPanel } from "@/common/components/filter-panel";
+import { MultiDropdown } from "@/common/components/multi-dropdown";
 import { X } from "lucide-react";
 import { StatCard } from "@/common/components/stat-card";
 import { DailyBars } from "@/common/components/charts";
@@ -528,22 +529,32 @@ async function AdminTable({ user, params, keepAll }: { user: SessionUser; params
     to: "To",
   };
   const when = (v: string) => (v.includes("T") ? v.replace("T", ", ") : v);
-  // Applied filters, each with a link that removes just that one (search stays in the box, not a chip).
+  // These take several values at once (comma-separated in the URL): any of them matches.
+  const MULTI = new Set(["sdi", "senior", "status", "outcome", "approval", "level"]);
+  // Applied filters: one chip per picked value, each with a link that removes just that value
+  // (search stays in the box, not a chip).
   const applied = Object.entries(values)
     .filter(([k, v]) => v && k !== "q")
-    .map(([k, v]) => ({
-      key: k,
-      // "Level 1" already says what it is; the rest read "Status: Completed", "From: 2026-11-01, 09:00".
-      text:
-        k === "level"
-          ? (OPTIONS.level.find((o) => o.value === v)?.label ?? `Level ${v}`)
-          : `${NAMES[k]}: ${k === "from" || k === "to" ? when(v) : (OPTIONS[k]?.find((o) => o.value === v)?.label ?? v)}`,
-      href: withParams("/interaction-requests", params, { [k]: null }),
-    }));
+    .flatMap(([k, v]) =>
+      (MULTI.has(k) ? v.split(",").filter(Boolean) : [v]).map((one) => {
+        const label = OPTIONS[k]?.find((o) => o.value === one)?.label;
+        const rest = v.split(",").filter((x) => x && x !== one).join(",");
+        return {
+          key: `${k}:${one}`,
+          // "Level 1" already says what it is; the rest read "Status: Completed", "From: 2026-11-01, 09:00".
+          text: k === "level" ? (label ?? `Level ${one}`) : `${NAMES[k]}: ${k === "from" || k === "to" ? when(one) : (label ?? one)}`,
+          href: withParams("/interaction-requests", params, { [k]: MULTI.has(k) && rest ? rest : null }),
+        };
+      }),
+    );
   const select = (name: string, label: string, width = "w-full") => (
     <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
       {label}
-      <Dropdown name={name} defaultValue={values[name]} options={[{ value: "", label: "Any" }, ...OPTIONS[name]]} className={cn(width, values[name] && PICKED)} />
+      {MULTI.has(name) ? (
+        <MultiDropdown name={name} defaultValue={values[name]} options={OPTIONS[name]} searchPlaceholder={`Search ${label.toLowerCase()}…`} className={cn(width, values[name] && PICKED)} />
+      ) : (
+        <Dropdown name={name} defaultValue={values[name]} options={[{ value: "", label: "Any" }, ...OPTIONS[name]]} className={cn(width, values[name] && PICKED)} />
+      )}
     </label>
   );
   const group = (title: string, children: React.ReactNode) => (

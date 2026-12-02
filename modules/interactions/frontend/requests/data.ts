@@ -19,6 +19,7 @@ import {
   MAX_TOPICS,
   MIN_REASON,
   OPEN_STATUSES,
+  REQUEST_STATUSES,
   type Allowed,
   type AssignmentRecord,
   type RefusalRecord,
@@ -464,7 +465,11 @@ export async function slotPassedCount(user: SessionUser): Promise<number> {
   return rows[0]?.n ?? 0;
 }
 
-/** Admin / super admin table: server-side filters and paging. */
+/**
+ * Admin / super admin table: server-side filters and paging. POC, Senior SDI, status, outcome,
+ * approval and level each take one value or several, comma-separated ("requested,postponed"): any of
+ * them matches. Different filters narrow each other.
+ */
 export type AdminFilter = {
   sdi?: string;
   senior?: string;
@@ -491,24 +496,33 @@ export async function adminList(user: SessionUser, f: AdminFilter): Promise<{ ro
     params.push(value);
     where.push(sql(`$${params.length}`));
   };
-  if (f.sdi && /^\d+$/.test(f.sdi)) add((p) => `q.sdi_id = ${p}::bigint`, f.sdi);
-  if (f.senior === "none") where.push("q.senior_id IS NULL");
-  else if (f.senior && /^\d+$/.test(f.senior)) add((p) => `q.senior_id = ${p}::bigint`, f.senior);
+  // One filter with several values: any of them. `special` values (e.g. "none") bring their own condition.
+  const anyOf = (value: string | undefined, ok: (v: string) => boolean, list: (p: string) => string, special: Record<string, string> = {}) => {
+    const picked = [...new Set((value ?? "").split(",").map((v) => v.trim()))];
+    const plain = picked.filter((v) => !(v in special) && ok(v));
+    const parts = picked.filter((v) => v in special).map((v) => special[v]);
+    if (plain.length) {
+      params.push(plain);
+      parts.push(list(`$${params.length}`));
+    }
+    if (parts.length) where.push(parts.length === 1 ? parts[0] : `(${parts.join(" OR ")})`);
+  };
+  const id = (v: string) => /^\d+$/.test(v);
+  anyOf(f.sdi, id, (p) => `q.sdi_id = ANY(${p}::bigint[])`);
+  anyOf(f.senior, id, (p) => `q.senior_id = ANY(${p}::bigint[])`, { none: "q.senior_id IS NULL" });
   if (f.from && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(f.from)) add((p) => `q.requested_at >= (${p}::timestamp AT TIME ZONE 'Asia/Kolkata')`, f.from);
   if (f.to && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(f.to))
     add((p) => (f.to!.includes("T") ? `q.requested_at <= (${p}::timestamp AT TIME ZONE 'Asia/Kolkata')` : `q.requested_at < ((${p}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`), f.to);
-  if (f.status === "slot_passed") where.push(SLOT_PASSED_SQL);
-  else if (f.status) add((p) => `q.status = ${p}`, f.status);
-  if (f.outcome === "taken" || f.outcome === "not_taken") add((p) => `q.sdi_outcome = ${p}`, f.outcome);
-  else if (f.outcome === "none") where.push("q.sdi_outcome IS NULL");
-  if (f.approval === "pending" || f.approval === "approved" || f.approval === "rejected") add((p) => `q.approval_status = ${p}`, f.approval);
+  anyOf(f.status, (v) => (REQUEST_STATUSES as readonly string[]).includes(v), (p) => `q.status::text = ANY(${p}::text[])`, { slot_passed: SLOT_PASSED_SQL });
+  anyOf(f.outcome, (v) => v === "taken" || v === "not_taken", (p) => `q.sdi_outcome::text = ANY(${p}::text[])`, { none: "q.sdi_outcome IS NULL" });
+  anyOf(f.approval, (v) => v === "pending" || v === "approved" || v === "rejected", (p) => `q.approval_status::text = ANY(${p}::text[])`);
   if (f.hasResponse) {
     where.push(
       `${f.hasResponse === "yes" ? "" : "NOT "}EXISTS (SELECT 1 FROM core.interaction_request_events e WHERE e.request_id = q.id AND e.author_staff_id IS NOT NULL AND e.kind <> 'status')`,
     );
   }
   if (f.hasFeedback) where.push(`${f.hasFeedback === "yes" ? "" : "NOT "}EXISTS (SELECT 1 FROM core.interaction_feedback fb WHERE fb.request_id = q.id)`);
-  if (f.level && /^\d{1,2}$/.test(f.level)) add((p) => `q.level = ${p}::smallint`, f.level);
+  anyOf(f.level, (v) => /^\d{1,2}$/.test(v), (p) => `q.level = ANY(${p}::smallint[])`);
   if (f.topic?.trim())
     add((p) => `EXISTS (SELECT 1 FROM core.interaction_request_topics t WHERE t.request_id = q.id AND (t.topic ILIKE ${p} OR t.subtopic ILIKE ${p}))`, `%${f.topic.trim()}%`);
   if (f.q?.trim()) add((p) => `(q.niat_id ILIKE ${p} OR s.full_name ILIKE ${p})`, `%${f.q.trim()}%`);
