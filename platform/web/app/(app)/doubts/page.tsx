@@ -46,7 +46,7 @@ import { TicketTable } from "@nxtone/interactions-ui/doubts/components/ticket-ta
 import { TicketBody, TicketHead, TicketTimeline } from "@nxtone/interactions-ui/doubts/components/ticket-parts";
 import type { Ticket, TicketDetail } from "@nxtone/interactions-ui/doubts/lib/types";
 
-export const metadata = { title: "Student Doubt Requests" };
+export const metadata = { title: "Doubt Requests" };
 
 type Tab = { key: string; label: string };
 
@@ -362,7 +362,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
 export default function DoubtsPage({ searchParams }: PageProps<"/doubts">) {
   return (
     <>
-      <PageHeader title="Student Doubt Requests" description="Students' DSA doubts, hall by hall." actions={<TicketSearch />} />
+      <PageHeader title="Doubt Requests" description="Students' DSA doubts, hall by hall." actions={<TicketSearch />} />
       <Suspense fallback={<Skeleton className="h-[480px] rounded-xl" />}>
         <Content searchParams={searchParams} />
       </Suspense>

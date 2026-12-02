@@ -53,7 +53,7 @@ import { SetupNotice } from "@nxtone/interactions-ui/requests/components/setup-n
 import { at, slotLabel } from "@nxtone/interactions-ui/requests/components/format";
 import { REQUEST_STATUSES, STATUS_LABEL } from "@nxtone/interactions-ui/requests/lib/types";
 
-export const metadata = { title: "Student Interaction Requests" };
+export const metadata = { title: "Interaction Requests" };
 
 type TabDef = { key: string; label: string; intro: string; empty: string; queue?: string; allClosed?: boolean; filters?: boolean };
 
@@ -129,7 +129,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   if (!requestsAvailable()) {
     return (
       <>
-        <PageHeader title="Student Interaction Requests" />
+        <PageHeader title="Interaction Requests" />
         <EmptyState title="Interaction requests need the database" description="This copy of NxtOne runs on sample data, so requests can't be raised or worked here." />
       </>
     );
@@ -139,7 +139,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   if (!setup.ready) {
     return (
       <>
-        <PageHeader title="Student Interaction Requests" />
+        <PageHeader title="Interaction Requests" />
         <SetupNotice setup={setup} details={isAdminRole(user.role)} />
       </>
     );
@@ -160,7 +160,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   } catch (error) {
     return (
       <>
-        <PageHeader title="Student Interaction Requests" />
+        <PageHeader title="Interaction Requests" />
         <LoadFailed user={user} error={error} what="pending approvals" />
       </>
     );
@@ -174,7 +174,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     <>
       {fromLink && /^\d{1,18}$/.test(fromLink) ? <OpenRequestOnLoad id={fromLink} /> : null}
       <PageHeader
-        title="Student Interaction Requests"
+        title="Interaction Requests"
         actions={
           approvals || passed || inactive ? (
             <span className="flex flex-wrap items-center gap-2">
