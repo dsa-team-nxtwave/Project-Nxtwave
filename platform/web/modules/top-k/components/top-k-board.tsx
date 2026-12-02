@@ -231,13 +231,11 @@ export function TopKBoard({ rows, candidates, editsAll, canAdd, me }: { rows: To
   const [q, setQ] = useState("");
   const [instructor, setInstructor] = useState("");
   const [view, setView] = useState<"students" | "instructors">("students");
-  // In the Titan batch since … (IST dates, both included); empty = any date.
-  const [sinceFrom, setSinceFrom] = useState("");
-  const [sinceTo, setSinceTo] = useState("");
-  const sinceDay = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : "");
-  const inSince = (s: TopKRow) => (!sinceFrom && !sinceTo) || (!!s.markedAt && (!sinceFrom || sinceDay(s.markedAt) >= sinceFrom) && (!sinceTo || sinceDay(s.markedAt) <= sinceTo));
+  // Level filter: "" = every level; the choices are the levels the batch's students are on.
+  const [level, setLevel] = useState("");
+  const levels = [...new Set(rows.map((s) => s.level))].sort((a, b) => a - b);
   const match = searchMatcher(q);
-  const shown = rows.filter((s) => (!instructor || s.instructor === instructor) && inSince(s) && match(s.name, s.niatId, s.instructor, s.section, s.college, s.topic));
+  const shown = rows.filter((s) => (!instructor || s.instructor === instructor) && (level === "" || s.level === Number(level)) && match(s.name, s.niatId, s.instructor, s.section, s.college, s.topic));
   const instructors = [...new Set(rows.map((s) => s.instructor))].sort();
   const canEdit = (s: TopKRow) => canAdd && (editsAll || s.instructor === me);
 
@@ -255,6 +253,14 @@ export function TopKBoard({ rows, candidates, editsAll, canAdd, me }: { rows: To
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, NIAT ID, topic" aria-label="Search Titan batch" className={cn(field, "w-full sm:w-60")} />
+            <select value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Level" className={cn(field, "w-full sm:w-40")}>
+              <option value="">All levels</option>
+              {levels.map((l) => (
+                <option key={l} value={String(l)}>
+                  Level {l} ({rows.filter((s) => s.level === l).length})
+                </option>
+              ))}
+            </select>
             {seesAll ? (
               <>
                 <select value={instructor} onChange={(e) => setInstructor(e.target.value)} aria-label="Instructor (POC)" className={cn(field, "w-full sm:w-56")}>
@@ -265,26 +271,6 @@ export function TopKBoard({ rows, candidates, editsAll, canAdd, me }: { rows: To
                     </option>
                   ))}
                 </select>
-                <div className="flex items-center gap-1.5 text-[13px]">
-                  <span className="font-medium text-muted-foreground">Since</span>
-                  <input type="date" aria-label="In the Titan batch since, from" value={sinceFrom} max={sinceTo || undefined} onChange={(e) => setSinceFrom(e.target.value)} className={cn(field, "w-40")} />
-                  <span aria-hidden="true" className="text-muted-foreground">
-                    –
-                  </span>
-                  <input type="date" aria-label="In the Titan batch since, to" value={sinceTo} min={sinceFrom || undefined} onChange={(e) => setSinceTo(e.target.value)} className={cn(field, "w-40")} />
-                  {sinceFrom || sinceTo ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSinceFrom("");
-                        setSinceTo("");
-                      }}
-                      className="rounded-md px-2 py-1 text-primary hover:bg-muted"
-                    >
-                      Clear
-                    </button>
-                  ) : null}
-                </div>
                 <div role="group" aria-label="View" className="flex gap-1 rounded-lg bg-muted p-1">
                   {(
                     [
