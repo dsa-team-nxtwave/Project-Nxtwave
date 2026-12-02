@@ -1059,17 +1059,22 @@ export async function postponeRequest(user: SessionUser, id: string, untilIso: s
 export const PERFORMANCE_PERIODS = [7, 30, 90] as const;
 
 /**
- * The team's results over the last `days` days (Senior SDI: their team and themselves; admins: every
- * POC), computed from the requests and their histories when the page loads. Each closed request counts
- * for the SDI who had it when it closed; refusals and escalations for the SDI who had it at the time.
+ * The team's results over a period of whole IST days, both ends included (Senior SDI: their team and
+ * themselves; admins: every POC), computed from the requests and their histories when the page loads.
+ * Each closed request counts for the SDI who had it when it closed; refusals and escalations for the SDI
+ * who had it at the time.
  */
-export async function performance(user: SessionUser, days: number): Promise<Performance | null> {
+export async function performance(user: SessionUser, range: { from: string; to: string; days: number }): Promise<Performance | null> {
   if (!requestsAvailable() || !(isAdminRole(user.role) || user.role === "senior_instructor")) return null;
-  const period = (PERFORMANCE_PERIODS as readonly number[]).includes(days) ? days : 30;
   const admin = isAdminRole(user.role);
-  const params: unknown[] = [period, admin ? null : staffId(user)];
+  const params: unknown[] = [range.from, admin ? null : staffId(user)];
   const mine = managed(user);
   if (mine) params.push(mine);
+  // The period's last day, as the last parameter ($1 is its first day).
+  params.push(range.to);
+  const TO = `$${params.length}`;
+  const START = `($1::date::timestamp AT TIME ZONE 'Asia/Kolkata')`;
+  const STOP = `((${TO}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`;
   const team = `team AS (
     SELECT s.id, s.name FROM core.staff s
     WHERE s.active AND s.left_on IS NULL AND s.deleted_at IS NULL
@@ -1101,32 +1106,32 @@ export async function performance(user: SessionUser, days: number): Promise<Perf
   // One row per SDI plus the team total (GROUPING SETS), so medians are true team medians.
   const { rows } = await db.query<Raw>(
     `WITH ${team},
-     since AS (SELECT now() - make_interval(days => $1) AS t),
+     since AS (SELECT ${START} AS t, ${STOP} AS u),
      closed AS (
        SELECT q.sdi_id, q.status, q.started_at, q.closed_at,
               GREATEST(q.requested_at, (sl.slot_date + sl.start_time) AT TIME ZONE 'Asia/Kolkata') AS due_at
        FROM core.interaction_requests q LEFT JOIN core.interaction_slots sl ON sl.id = q.slot_id
-       WHERE q.sdi_id IN (SELECT id FROM team) AND q.closed_at > (SELECT t FROM since) AND q.status IN ('completed', 'not_taken', 'no_show')
+       WHERE q.sdi_id IN (SELECT id FROM team) AND q.closed_at >= (SELECT t FROM since) AND q.closed_at < (SELECT u FROM since) AND q.status IN ('completed', 'not_taken', 'no_show')
      ),
      started AS (
        SELECT q.sdi_id, EXTRACT(EPOCH FROM q.started_at - GREATEST(q.requested_at, (sl.slot_date + sl.start_time) AT TIME ZONE 'Asia/Kolkata')) / 60 AS wait_min
        FROM core.interaction_requests q LEFT JOIN core.interaction_slots sl ON sl.id = q.slot_id
-       WHERE q.sdi_id IN (SELECT id FROM team) AND q.started_at > (SELECT t FROM since)
+       WHERE q.sdi_id IN (SELECT id FROM team) AND q.started_at >= (SELECT t FROM since) AND q.started_at < (SELECT u FROM since)
          -- really picked up: started (In progress) or taken; a refusal without Start only gets a start time on paper
          AND (q.status = 'completed' OR EXISTS (SELECT 1 FROM core.interaction_request_status_history h WHERE h.request_id = q.id AND h.to_status = 'in_progress'))
      ),
      refusals AS (
        SELECT r.sdi_id, r.decision FROM core.interaction_refusal_approvals r
-       WHERE r.sdi_id IN (SELECT id FROM team) AND r.requested_at > (SELECT t FROM since)
+       WHERE r.sdi_id IN (SELECT id FROM team) AND r.requested_at >= (SELECT t FROM since) AND r.requested_at < (SELECT u FROM since)
      ),
      escalations AS (
        SELECT a.sdi_id FROM core.interaction_request_escalations x
        JOIN core.interaction_request_assignments a ON a.request_id = x.request_id AND a.assigned_at <= x.escalated_at AND (a.ended_at IS NULL OR a.ended_at > x.escalated_at)
-       WHERE a.sdi_id IN (SELECT id FROM team) AND x.escalated_at > (SELECT t FROM since)
+       WHERE a.sdi_id IN (SELECT id FROM team) AND x.escalated_at >= (SELECT t FROM since) AND x.escalated_at < (SELECT u FROM since)
      ),
      ratings AS (
        SELECT q.sdi_id, r.rating FROM core.interaction_student_ratings r JOIN core.interaction_requests q ON q.id = r.request_id
-       WHERE q.sdi_id IN (SELECT id FROM team) AND r.created_at > (SELECT t FROM since)
+       WHERE q.sdi_id IN (SELECT id FROM team) AND r.created_at >= (SELECT t FROM since) AND r.created_at < (SELECT u FROM since)
      ),
      facts AS (
        SELECT sdi_id, status, CASE WHEN status = 'completed' THEN EXTRACT(EPOCH FROM closed_at - started_at) / 60 END AS take_min,
@@ -1177,13 +1182,13 @@ export async function performance(user: SessionUser, days: number): Promise<Perf
     `WITH ${team}
      SELECT round(percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM r.decided_at - r.requested_at) / 60))::int AS min
      FROM core.interaction_refusal_approvals r
-     WHERE r.sdi_id IN (SELECT id FROM team) AND r.decided_at > now() - make_interval(days => $1) AND r.decided_by IS DISTINCT FROM r.requested_by`,
+     WHERE r.sdi_id IN (SELECT id FROM team) AND r.decided_at >= ${START} AND r.decided_at < ${STOP} AND r.decided_by IS DISTINCT FROM r.requested_by`,
     params,
   );
   const { rows: daily } = await db.query<{ day: string; value: number }>(
     `WITH ${team}
      SELECT d::date::text AS day, count(q.id)::int AS value
-     FROM generate_series((now() AT TIME ZONE 'Asia/Kolkata')::date - ($1 - 1), (now() AT TIME ZONE 'Asia/Kolkata')::date, interval '1 day') d
+     FROM generate_series($1::date, ${TO}::date, interval '1 day') d
      LEFT JOIN core.interaction_requests q ON q.status = 'completed' AND q.sdi_id IN (SELECT id FROM team)
        AND (q.closed_at AT TIME ZONE 'Asia/Kolkata')::date = d::date
      GROUP BY d ORDER BY d`,
@@ -1191,7 +1196,7 @@ export async function performance(user: SessionUser, days: number): Promise<Perf
   );
   const all = rows.map(toRow);
   return {
-    days: period,
+    days: range.days,
     rows: all.filter((r) => r.sdiId !== null),
     team: all.find((r) => r.sdiId === null) ?? toRow({ sdi_id: null, name: "Team", completed: 0, not_taken: 0, missed: 0, wait_min: null, take_min: null, refusals: 0, approved: 0, rejected: 0, escalations: 0, rating_avg: null, ratings: 0 }),
     medianDecisionMin: decision[0]?.min ?? null,

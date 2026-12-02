@@ -89,7 +89,7 @@ export function FlagsBanner({ d }: { d: StudentDetail }) {
   if (!d.flags.length) {
     return (
       <p className="rounded-xl border border-accent-border bg-accent px-4 py-3 text-sm font-medium text-accent-foreground">
-        On track · no warning signs across attendance, interactions, weekly tests and contests.
+        No flag · no warning signs across attendance, interactions, weekly tests and contests.
       </p>
     );
   }

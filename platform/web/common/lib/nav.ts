@@ -61,12 +61,12 @@ export const NAV: NavSection[] = [
       { href: "/", label: "Home", icon: "home", roles: EVERYONE },
       // Senior instructors see every student under Students, and their own here.
       { href: "/my-students", label: "My Students", icon: "students", roles: ["senior_instructor"] },
-      { href: "/students", label: "Students", icon: "students", roles: EVERYONE },
+      { href: "/students", label: "Student DSA Evaluations", icon: "students", roles: EVERYONE },
       { href: "/attendance", label: "DSA Attendance", icon: "attendance", roles: EVERYONE },
       { href: "/interactions", label: "Interactions", icon: "interactions", roles: EVERYONE },
       // Requests students raise for an interaction; each role sees its own queue (modules/interactions/frontend/requests).
-      { href: "/interaction-requests", label: "Interaction Requests", icon: "requests", roles: EVERYONE },
-      { href: "/doubts", label: "Doubt Tickets", icon: "doubts", roles: LOGGERS },
+      { href: "/interaction-requests", label: "Student Interaction Requests", icon: "requests", roles: EVERYONE },
+      { href: "/doubts", label: "Student Doubt Requests", icon: "doubts", roles: LOGGERS },
       { href: "/log-interaction", label: "Log Interaction", icon: "logany", roles: LOGGERS },
       { href: "/tests", label: "Weekly Tests", icon: "tests", roles: EVERYONE },
       { href: "/contests", label: "Online Coding Contests", icon: "contests", roles: EVERYONE },
@@ -108,7 +108,7 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
   {
     items: [
       { href: "/" },
-      { href: "/admin/attendance-analytics", label: "DSA Attendance" },
+      { href: "/admin/attendance-analytics", label: "DSA Attendance Analytics" },
       { href: "/interactions" },
       { href: "/contests" },
       { href: "/tests" },
@@ -123,7 +123,7 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
     items: [
       { href: "/students" },
       // Mark hall, Calendar, Terms, Internships, Students, Import & export.
-      { href: "/attendance", label: "Attendance Records" },
+      { href: "/attendance", label: "DSA Attendance" },
       { href: "/log-interaction" },
       { href: "/admin/assignments" },
       { href: "/admin/staff" },

@@ -56,7 +56,7 @@ function SortHeader({
 const SHOWN_FLAGS = 2;
 const FLAG_PILL = "rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-destructive";
 
-/** A student's warning signs as small pills: the first two, then "+N more" naming the rest (on hover and for screen readers). */
+/** A student's warning signs as small pills: the first two, then "+N more", which shows the rest when clicked (and names them on hover). */
 function FlagPills({ flags }: { flags: FlagWithDetail[] }) {
   const shown = flags.length > SHOWN_FLAGS + 1 ? flags.slice(0, SHOWN_FLAGS) : flags;
   const rest = flags.slice(shown.length);
@@ -68,9 +68,24 @@ function FlagPills({ flags }: { flags: FlagWithDetail[] }) {
         </li>
       ))}
       {rest.length ? (
-        <li title={rest.map((f) => `${FLAG_LABEL[f.key]}: ${f.detail}`).join("\n")} className={cn(FLAG_PILL, "bg-muted text-sidebar-foreground")}>
-          <span aria-hidden="true">+{rest.length} more</span>
-          <span className="sr-only">Also: {rest.map((f) => FLAG_LABEL[f.key]).join(", ")}</span>
+        <li>
+          {/* Click "+N more" to see the rest here; click again to hide them. */}
+          <details className="group">
+            <summary
+              title={rest.map((f) => `${FLAG_LABEL[f.key]}: ${f.detail}`).join("\n")}
+              className={cn(FLAG_PILL, "cursor-pointer list-none bg-muted text-sidebar-foreground hover:bg-muted/70 [&::-webkit-details-marker]:hidden")}
+            >
+              <span className="group-open:hidden">+{rest.length} more</span>
+              <span className="hidden group-open:inline">Show less</span>
+            </summary>
+            <ul className="mt-1 flex flex-wrap gap-1">
+              {rest.map((f) => (
+                <li key={f.key} title={f.detail} className={FLAG_PILL}>
+                  {FLAG_LABEL[f.key]}
+                </li>
+              ))}
+            </ul>
+          </details>
         </li>
       ) : null}
     </ul>
@@ -167,7 +182,7 @@ export function StudentsTable({
                 </td>
                 {/* Up to two flags as red pills, then "+N more"; hovering one shows this student's own numbers behind it. */}
                 <td className="border-b border-muted px-3 py-2.5">
-                  {s.flags.length ? <FlagPills flags={flagsWithDetail(s.flags, s.risk)} /> : <span className="text-xs text-muted-foreground">On track</span>}
+                  {s.flags.length ? <FlagPills flags={flagsWithDetail(s.flags, s.risk)} /> : <span className="text-xs text-muted-foreground">No flag</span>}
                 </td>
                 <td className="border-b border-muted py-2 pr-5 pl-3">
                   <StudentRowActions niatId={s.niatId} name={s.name} logHref={logHrefFor(viewer, s)} />

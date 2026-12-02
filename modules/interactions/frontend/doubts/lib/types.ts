@@ -62,8 +62,9 @@ export type HallStats = {
   accepted: number;
   inProgress: number;
   waiting: number;
-  clearedToday: number;
-  raisedToday: number;
+  /** In the chosen period. */
+  cleared: number;
+  raised: number;
 };
 
 /** Totals for a period (Senior SDI and admin). */

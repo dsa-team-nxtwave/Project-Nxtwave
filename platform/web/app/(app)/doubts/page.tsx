@@ -12,6 +12,8 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { EmptyState } from "@/common/components/empty-state";
 import { PageHeader } from "@/common/components/page-header";
+import { PeriodPicker, readPeriod } from "@/common/components/period-picker";
+import { todayIst } from "@/common/lib/dates";
 import { LiveRefresh, SeedQuery } from "@/common/components/live";
 import { bellData } from "@/modules/messages/bell";
 import { inboxKey } from "@/modules/messages/api";
@@ -44,7 +46,7 @@ import { TicketTable } from "@nxtone/interactions-ui/doubts/components/ticket-ta
 import { TicketBody, TicketHead, TicketTimeline } from "@nxtone/interactions-ui/doubts/components/ticket-parts";
 import type { Ticket, TicketDetail } from "@nxtone/interactions-ui/doubts/lib/types";
 
-export const metadata = { title: "Doubt Tickets" };
+export const metadata = { title: "Student Doubt Requests" };
 
 type Tab = { key: string; label: string };
 
@@ -85,8 +87,11 @@ function TicketCard({ t, user, history }: { t: Ticket | TicketDetail; user: Sess
   );
 }
 
+/** The periods All halls offers (days ending today), besides Custom from–to. */
+const PERIODS = [1, 7, 30, 90] as const;
+
 /** The All halls table's columns, each sortable. */
-type HallSortKey = "hall" | "sdis" | "open" | "accepted" | "inProgress" | "waiting" | "raisedToday" | "clearedToday";
+type HallSortKey = "hall" | "sdis" | "open" | "accepted" | "inProgress" | "waiting" | "raised" | "cleared";
 const HALL_SORTS: { key: HallSortKey; label: string }[] = [
   { key: "hall", label: "Hall" },
   { key: "sdis", label: "SDIs" },
@@ -94,8 +99,8 @@ const HALL_SORTS: { key: HallSortKey; label: string }[] = [
   { key: "accepted", label: "Accepted" },
   { key: "inProgress", label: "In progress" },
   { key: "waiting", label: "Waiting for student" },
-  { key: "raisedToday", label: "Raised today" },
-  { key: "clearedToday", label: "Cleared today" },
+  { key: "raised", label: "Raised" },
+  { key: "cleared", label: "Cleared" },
 ];
 
 const minutes = (m: number | null) => (m == null ? "—" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
@@ -202,7 +207,10 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
       </>
     );
   } else if (tab === "halls") {
-    const [byHall, today, week, active] = await Promise.all([hallStats(), ticketStats(1), ticketStats(7), allActive()]);
+    // The period the cards and the hall table count (today by default).
+    const period = readPeriod(params, todayIst(), PERIODS, 1);
+    const keepPeriod: Record<string, string> = period.preset === null ? { from: period.from, to: period.to } : { days: String(period.days) };
+    const [byHall, stats, active] = await Promise.all([hallStats(period), ticketStats(period), allActive()]);
     const f = typeof params.hall === "string" ? params.hall : "";
     const shown = f ? active.filter((t) => `${t.college}|${t.hall}` === f) : active;
     // Sorting: a column header sorts by it (numbers biggest first, the hall A–Z); again flips it.
@@ -215,15 +223,22 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     });
     const sortHref = (key: HallSortKey) => {
       const next = key === sortKey ? (dir === "asc" ? "desc" : "asc") : key === "hall" ? "asc" : "desc";
-      return `/doubts?tab=halls&sort=${key}&dir=${next}${f ? `&hall=${encodeURIComponent(f)}` : ""}`;
+      return `/doubts?${new URLSearchParams({ tab: "halls", sort: key, dir: next, ...keepPeriod, ...(f ? { hall: f } : {}) }).toString()}`;
     };
     body = (
       <>
+        <PeriodPicker
+          period={period}
+          basePath="/doubts"
+          keep={{ tab: "halls", ...(sortKey !== "hall" ? { sort: sortKey, dir } : {}), ...(f ? { hall: f } : {}) }}
+          presets={PERIODS}
+          today={todayIst()}
+        />
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard label="Raised today" value={String(today.raised)} sub={`${week.raised} in 7 days`} />
-          <StatCard label="Cleared today" value={String(today.cleared)} sub={`${week.cleared} in 7 days`} />
-          <StatCard label="Time to pick up" value={minutes(week.pickupMinutes)} sub="median, 7 days" />
-          <StatCard label="Time to solve" value={minutes(week.solveMinutes)} sub={`median, 7 days · ${week.stillStuck} still stuck`} />
+          <StatCard label="Raised" value={String(stats.raised)} sub={period.label} />
+          <StatCard label="Cleared" value={String(stats.cleared)} sub={`${stats.cancelled} cancelled · ${period.label}`} />
+          <StatCard label="Time to pick up" value={minutes(stats.pickupMinutes)} sub={`median · ${period.label}`} />
+          <StatCard label="Time to solve" value={minutes(stats.solveMinutes)} sub={`median · ${stats.stillStuck} still stuck`} />
         </div>
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full text-sm">
@@ -264,7 +279,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
                 return (
                   <tr key={key} className={cn("border-b border-border/60 last:border-0", f === key && "bg-accent/40")}>
                     <td className="px-4 py-2.5">
-                      <Link href={`/doubts?tab=halls&sort=${sortKey}&dir=${dir}${f === key ? "" : `&hall=${encodeURIComponent(key)}`}`} scroll={false} className="font-medium hover:underline">
+                      <Link href={`/doubts?${new URLSearchParams({ tab: "halls", sort: sortKey, dir, ...keepPeriod, ...(f === key ? {} : { hall: key }) }).toString()}`} scroll={false} className="font-medium hover:underline">
                         {h.college} · {h.hall}
                       </Link>
                     </td>
@@ -273,8 +288,8 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
                     <td className="px-4 py-2.5 text-right tabular-nums">{h.accepted}</td>
                     <td className="px-4 py-2.5 text-right tabular-nums">{h.inProgress}</td>
                     <td className="px-4 py-2.5 text-right tabular-nums">{h.waiting}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{h.raisedToday}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{h.clearedToday}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{h.raised}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{h.cleared}</td>
                   </tr>
                 );
               })}
@@ -324,7 +339,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     <>
       <LiveRefresh seedsInbox />
       <SeedQuery queryKey={inboxKey} data={bell} />
-      <nav aria-label="Doubt tickets" className="flex flex-wrap gap-1 border-b border-border">
+      <nav aria-label="Student doubt requests" className="flex flex-wrap gap-1 border-b border-border">
         {tabs.map((t) => (
           <Link
             key={t.key}
@@ -347,7 +362,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
 export default function DoubtsPage({ searchParams }: PageProps<"/doubts">) {
   return (
     <>
-      <PageHeader title="Doubt Tickets" description="Students' DSA doubts, hall by hall." actions={<TicketSearch />} />
+      <PageHeader title="Student Doubt Requests" description="Students' DSA doubts, hall by hall." actions={<TicketSearch />} />
       <Suspense fallback={<Skeleton className="h-[480px] rounded-xl" />}>
         <Content searchParams={searchParams} />
       </Suspense>

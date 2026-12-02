@@ -273,8 +273,14 @@ export async function doubtLoggers(): Promise<{ id: string; name: string }[]> {
 
 // ---------------------------------------------------------------- Senior SDI and admin
 
-/** Every hall that has students or SDIs, with its tickets right now and today's numbers (IST). */
-export async function hallStats(): Promise<HallStats[]> {
+/** A period of whole IST days, both ends included (YYYY-MM-DD). */
+export type DayRange = { from: string; to: string };
+const todayIst = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+const RANGE_SQL = `range AS (SELECT ($1::date::timestamp AT TIME ZONE 'Asia/Kolkata') AS start, (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata') AS stop)`;
+
+/** Every hall that has students or SDIs: its tickets right now, and those raised and cleared in the period (IST; today by default). */
+export async function hallStats(period?: DayRange): Promise<HallStats[]> {
+  const p = period ?? { from: todayIst(), to: todayIst() };
   const { rows } = await getDb().query<{
     college: string;
     hall: string;
@@ -283,24 +289,25 @@ export async function hallStats(): Promise<HallStats[]> {
     accepted: number;
     in_progress: number;
     waiting: number;
-    cleared_today: number;
-    raised_today: number;
+    cleared: number;
+    raised: number;
   }>(
     `WITH halls AS (
        SELECT college, hall FROM core.hall_staff
        UNION SELECT college, hall FROM core.doubt_tickets
-     ), today AS (SELECT (date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata') AS start)
+     ), ${RANGE_SQL}
      SELECT h.college, h.hall,
             (SELECT count(*) FROM core.hall_staff x WHERE x.college = h.college AND x.hall = h.hall)::int AS sdis,
             count(t.id) FILTER (WHERE t.status = 'open')::int AS open,
             count(t.id) FILTER (WHERE t.status = 'accepted')::int AS accepted,
             count(t.id) FILTER (WHERE t.status = 'in_progress')::int AS in_progress,
             count(t.id) FILTER (WHERE t.status = 'resolved')::int AS waiting,
-            count(t.id) FILTER (WHERE t.status = 'closed' AND t.closed_at >= (SELECT start FROM today))::int AS cleared_today,
-            count(t.id) FILTER (WHERE t.raised_at >= (SELECT start FROM today))::int AS raised_today
+            count(t.id) FILTER (WHERE t.status = 'closed' AND t.closed_at >= (SELECT start FROM range) AND t.closed_at < (SELECT stop FROM range))::int AS cleared,
+            count(t.id) FILTER (WHERE t.raised_at >= (SELECT start FROM range) AND t.raised_at < (SELECT stop FROM range))::int AS raised
      FROM halls h LEFT JOIN core.doubt_tickets t ON t.college = h.college AND t.hall = h.hall
      GROUP BY h.college, h.hall
      ORDER BY h.college, NULLIF(regexp_replace(h.hall, '\\D', '', 'g'), '')::int NULLS LAST, h.hall`,
+    [p.from, p.to],
   );
   return rows.map((r) => ({
     college: r.college,
@@ -310,13 +317,13 @@ export async function hallStats(): Promise<HallStats[]> {
     accepted: r.accepted,
     inProgress: r.in_progress,
     waiting: r.waiting,
-    clearedToday: r.cleared_today,
-    raisedToday: r.raised_today,
+    cleared: r.cleared,
+    raised: r.raised,
   }));
 }
 
-/** Totals over the last `days` days (IST, including today). */
-export async function ticketStats(days: number): Promise<TicketStats> {
+/** Totals for the tickets raised in the period (IST, both days included). */
+export async function ticketStats(period: DayRange): Promise<TicketStats> {
   const { rows } = await getDb().query<{
     raised: number;
     cleared: number;
@@ -325,9 +332,9 @@ export async function ticketStats(days: number): Promise<TicketStats> {
     solve: number | null;
     stuck: number;
   }>(
-    `WITH p AS (
+    `WITH ${RANGE_SQL}, p AS (
        SELECT * FROM core.doubt_tickets
-       WHERE raised_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata') - make_interval(days => $1 - 1)
+       WHERE raised_at >= (SELECT start FROM range) AND raised_at < (SELECT stop FROM range)
      )
      SELECT count(*)::int AS raised,
             count(*) FILTER (WHERE status = 'closed')::int AS cleared,
@@ -338,7 +345,7 @@ export async function ticketStats(days: number): Promise<TicketStats> {
               FILTER (WHERE resolved_at IS NOT NULL) AS solve,
             (SELECT count(*) FROM core.doubt_ticket_events e JOIN p ON p.id = e.ticket_id WHERE e.kind = 'still_stuck')::int AS stuck
      FROM p`,
-    [days],
+    [period.from, period.to],
   );
   const r = rows[0];
   return {

@@ -13,6 +13,7 @@ import { StatusPill } from "@/common/components/chips";
 import { Dropdown } from "@/common/components/dropdown";
 import { EmptyState } from "@/common/components/empty-state";
 import { PageHeader } from "@/common/components/page-header";
+import { PeriodPicker, readPeriod, type Period } from "@/common/components/period-picker";
 import { SectionCard } from "@/common/components/section-card";
 import { FilterPanel } from "@/common/components/filter-panel";
 import { MultiDropdown } from "@/common/components/multi-dropdown";
@@ -52,7 +53,7 @@ import { SetupNotice } from "@nxtone/interactions-ui/requests/components/setup-n
 import { at, slotLabel } from "@nxtone/interactions-ui/requests/components/format";
 import { REQUEST_STATUSES, STATUS_LABEL } from "@nxtone/interactions-ui/requests/lib/types";
 
-export const metadata = { title: "Interaction Requests" };
+export const metadata = { title: "Student Interaction Requests" };
 
 type TabDef = { key: string; label: string; intro: string; empty: string; queue?: string; allClosed?: boolean; filters?: boolean };
 
@@ -128,7 +129,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   if (!requestsAvailable()) {
     return (
       <>
-        <PageHeader title="Interaction Requests" />
+        <PageHeader title="Student Interaction Requests" />
         <EmptyState title="Interaction requests need the database" description="This copy of NxtOne runs on sample data, so requests can't be raised or worked here." />
       </>
     );
@@ -138,7 +139,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   if (!setup.ready) {
     return (
       <>
-        <PageHeader title="Interaction Requests" />
+        <PageHeader title="Student Interaction Requests" />
         <SetupNotice setup={setup} details={isAdminRole(user.role)} />
       </>
     );
@@ -159,7 +160,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   } catch (error) {
     return (
       <>
-        <PageHeader title="Interaction Requests" />
+        <PageHeader title="Student Interaction Requests" />
         <LoadFailed user={user} error={error} what="pending approvals" />
       </>
     );
@@ -173,7 +174,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     <>
       {fromLink && /^\d{1,18}$/.test(fromLink) ? <OpenRequestOnLoad id={fromLink} /> : null}
       <PageHeader
-        title="Interaction Requests"
+        title="Student Interaction Requests"
         actions={
           approvals || passed || inactive ? (
             <span className="flex flex-wrap items-center gap-2">
@@ -237,7 +238,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
       ) : null}
       <p className="-mt-2 text-[13px] text-muted-foreground">{tab.intro}</p>
       {tab.key === "performance" ? (
-        <Performance user={viewer} period={Number(one(params.period)) || 30} keepAll={!!managing.length && everyone} />
+        <Performance user={viewer} period={readPeriod({ ...params, days: params.days ?? params.period }, todayIst(), PERFORMANCE_PERIODS, 30)} keepAll={!!managing.length && everyone} />
       ) : tab.key === "overview" ? (
         <TeamOverview user={user} />
       ) : tab.key === "cooldowns" ? (
@@ -276,7 +277,7 @@ const pct = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}%
 const dayLabel = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** The team's results over 7 / 30 / 90 days: headline tiles, completed per day, and one row per SDI. */
-async function Performance({ user, period, keepAll }: { user: SessionUser; period: number; keepAll?: boolean }) {
+async function Performance({ user, period, keepAll }: { user: SessionUser; period: Period; keepAll?: boolean }) {
   let perf: Awaited<ReturnType<typeof performance>>;
   try {
     perf = await performance(user, period);
@@ -299,22 +300,7 @@ async function Performance({ user, period, keepAll }: { user: SessionUser; perio
   ];
   return (
     <div className="flex flex-col gap-4">
-      <nav aria-label="Period" className="flex flex-wrap items-center gap-1.5 text-[13px]">
-        <span className="mr-1 text-muted-foreground">Last</span>
-        {PERFORMANCE_PERIODS.map((d) => (
-          <Link
-            key={d}
-            href={withParams("/interaction-requests", {}, { tab: "performance", period: String(d), ...(keepAll ? { scope: "all" } : {}) })}
-            aria-current={d === perf.days ? "page" : undefined}
-            className={cn(
-              "rounded-full border px-3 py-1 font-semibold",
-              d === perf.days ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {d} days
-          </Link>
-        ))}
-      </nav>
+      <PeriodPicker period={period} basePath="/interaction-requests" keep={{ tab: "performance", ...(keepAll ? { scope: "all" } : {}) }} presets={PERFORMANCE_PERIODS} today={todayIst()} />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Interactions completed" value={String(t.completed)} sub={closed ? `${pct(t.completionRate)} of ${closed} closed requests` : "No closed requests yet"} />
         <StatCard label="Median wait to start" value={duration(t.medianWaitMin)} sub="From raised, or from a booked slot's time" />

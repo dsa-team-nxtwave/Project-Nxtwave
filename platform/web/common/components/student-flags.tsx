@@ -75,7 +75,7 @@ export function StudentFlags({ flags, name, className }: { flags: FlagWithDetail
     return (
       <span className="inline-grid size-5 place-items-center align-middle">
         <CircleCheck aria-hidden="true" className="size-4 text-emerald-600 dark:text-emerald-400" />
-        <span className="sr-only">On track, no flags</span>
+        <span className="sr-only">No flag</span>
       </span>
     );
   }
@@ -168,7 +168,7 @@ export function FlagLegend() {
           ))}
           <li className="flex items-start gap-2.5 text-[13px]">
             <CircleCheck aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            <span className="font-semibold text-foreground">On track, no flags</span>
+            <span className="font-semibold text-foreground">No flag</span>
           </li>
         </ul>
         <p className="mt-2.5 text-xs text-muted-foreground">A row shows up to two dots; +N counts the rest. Hover a row&apos;s flags to see them all.</p>

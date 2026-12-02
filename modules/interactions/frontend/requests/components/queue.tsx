@@ -238,6 +238,9 @@ export function QueueTab({
   const qc = useQueryClient();
   const [open, setOpen] = useState<string | null>(null);
   const [f, setF] = useState<Filters>(NO_FILTERS);
+  // Raised between these dates (IST, both included); empty = any date.
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const q = useQuery({
     queryKey: ["requests", "queue", tab, !!allClosed, !!everyone],
     queryFn: async () => {
@@ -263,12 +266,43 @@ export function QueueTab({
     );
   }
   const all = q.data?.items ?? [];
-  const items = filters ? applyFilters(all, f) : all;
+  const raisedDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const inDates = (i: QueueItem) => (!from || raisedDay(i.requestedAt) >= from) && (!to || raisedDay(i.requestedAt) <= to);
+  const items = (filters ? applyFilters(all, f) : all).filter(inDates);
+  const dateField = "h-8 rounded-lg border border-input bg-background px-2 text-[13px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
   return (
     <>
       {filters && all.length ? <FilterBar items={all} f={f} set={setF} /> : null}
+      {all.length ? (
+        <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
+          <span className="font-medium text-muted-foreground">Raised</span>
+          <label className="sr-only" htmlFor={`raised-from-${tab}`}>
+            Raised from
+          </label>
+          <input id={`raised-from-${tab}`} type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={dateField} />
+          <span aria-hidden="true" className="text-muted-foreground">
+            –
+          </span>
+          <label className="sr-only" htmlFor={`raised-to-${tab}`}>
+            Raised to
+          </label>
+          <input id={`raised-to-${tab}`} type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={dateField} />
+          {from || to ? (
+            <button
+              type="button"
+              onClick={() => {
+                setFrom("");
+                setTo("");
+              }}
+              className="rounded-md px-2 py-1 text-primary hover:bg-muted"
+            >
+              Clear dates
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <p className="text-xs text-muted-foreground" aria-live="polite">
-        {items.length !== all.length ? `${items.length} of ${all.length} requests` : `${items.length} request${items.length === 1 ? "" : "s"}`} · updates every 10 seconds
+        {items.length !== all.length ? `${items.length} of ${all.length} requests` : `${items.length} request${items.length === 1 ? "" : "s"}`} · updates every minute
         {q.isError ? " · couldn't refresh just now" : ""}
       </p>
       {!items.length && all.length ? (
