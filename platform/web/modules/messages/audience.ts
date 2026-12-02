@@ -46,7 +46,6 @@ export const ROLE_PLURAL: Record<Role, string> = {
   senior_instructor: "Senior instructors",
   instructor: "Instructors",
   success_coach: "Success coaches",
-  viewer: "Stakeholders",
 };
 
 export function describeAudience(audience: Audience, directory: DirectoryEntry[]): string {

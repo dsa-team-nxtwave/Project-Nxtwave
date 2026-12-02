@@ -42,8 +42,7 @@ export async function sendMessageAction(input: unknown): Promise<ActionResult> {
 }
 
 export async function markReadAction(id: string, acknowledge = false): Promise<ActionResult> {
-  // Read-only while viewing as someone; a Stakeholder may still mark their own messages read.
-  const blocked = await viewOnly({ ownAccount: true });
+  const blocked = await viewOnly(); // read-only while viewing as someone
   if (blocked) return blocked;
   const user = await getSessionUser();
   const result = await markRead(user, String(id), !!acknowledge);

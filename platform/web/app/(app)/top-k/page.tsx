@@ -43,7 +43,7 @@ async function Content() {
     return <EmptyState title="Top K isn't set up yet" description="Its table (migration 20261127000002_top_k) hasn't been added to this database." />;
   }
   const [students, candidates] = await Promise.all([listTopK(user), topKCandidates(user)]);
-  return <TopKBoard rows={students.map(row)} candidates={candidates.map(row)} editsAll={seesAllTopK(user)} canAdd={user.role !== "success_coach" && user.role !== "viewer"} me={user.name} />;
+  return <TopKBoard rows={students.map(row)} candidates={candidates.map(row)} editsAll={seesAllTopK(user)} canAdd={user.role !== "success_coach"} me={user.name} />;
 }
 
 export default function TopKPage() {

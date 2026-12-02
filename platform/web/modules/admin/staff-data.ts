@@ -87,7 +87,6 @@ function sampleRows(viewer: SessionUser): StaffListRow[] {
     senior_instructor: [{ module: "platform", role: "senior_instructor" }, { module: "logs", role: "senior_instructor" }],
     instructor: [{ module: "platform", role: "instructor" }, { module: "logs", role: "instructor" }, { module: "contest", role: "instructor" }],
     success_coach: [{ module: "platform", role: "success_coach" }],
-    viewer: [{ module: "platform", role: "viewer" }],
   };
   const visible = new Set(visibleRoles(viewer.role));
   return STAFF.filter((s) => visible.has(s.role)).map((s, i) => ({

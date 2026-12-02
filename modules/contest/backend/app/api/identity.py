@@ -31,8 +31,7 @@ LEEWAY_SECS = 5  # clock difference allowed between the web app and this service
 OWNER_STAND_IN_ID = -1
 ADMIN_STAND_IN_ID = -2
 VIEWER_STAND_IN_ID = -3
-# "viewer" is NxtOne's Stakeholder: analytics and reports, read-only, as the others here
-HUB_VIEWER_ROLES = ("senior_instructor", "instructor", "success_coach", "viewer")
+HUB_VIEWER_ROLES = ("senior_instructor", "instructor", "success_coach")
 NO_PASSWORD = "!"  # not a hash any password produces
 
 

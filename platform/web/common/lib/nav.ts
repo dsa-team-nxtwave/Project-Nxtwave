@@ -39,42 +39,39 @@ export type NavItem = {
 
 export type NavSection = {
   label?: string;
-  /** A line above the section (no heading). */
+  /** A line above the section. */
   divider?: boolean;
   items: NavItem[];
 };
 
 const EVERYONE: readonly Role[] = ["owner", "admin", "senior_instructor", "instructor", "success_coach"];
-/** Everyone, plus stakeholders ("viewer"): the read-only pages they use. */
-const ALL_READERS: readonly Role[] = [...EVERYONE, "viewer"];
 /** Who can log an interaction for any student by NIAT ID (taken by themselves). */
 const LOGGERS: readonly Role[] = ["owner", "admin", "senior_instructor", "instructor"];
 /** Admin panel (admins) and Senior SDI panel (senior instructors). */
 const PANEL: readonly Role[] = ["owner", "admin", "senior_instructor"];
 const ADMINS: readonly Role[] = ["owner", "admin"];
 const SUPER_ADMIN: readonly Role[] = ["owner"];
-/** Attendance analytics: Owners, admins, success coaches and stakeholders. */
-const ATTENDANCE_ANALYTICS: readonly Role[] = ["owner", "admin", "success_coach", "viewer"];
+/** Attendance analytics: Owners and success coaches. */
+const ATTENDANCE_ANALYTICS: readonly Role[] = ["owner", "admin", "success_coach"];
 
 /** Single source for the sidebar and for route access checks. */
 export const NAV: NavSection[] = [
   {
     items: [
-      { href: "/", label: "Home", icon: "home", roles: ALL_READERS },
+      { href: "/", label: "Home", icon: "home", roles: EVERYONE },
       // Senior instructors see every student under Students, and their own here.
       { href: "/my-students", label: "My students", icon: "students", roles: ["senior_instructor"] },
-      // Stakeholders open students from the reports (it isn't in their sidebar).
-      { href: "/students", label: "Students", icon: "students", roles: ALL_READERS },
+      { href: "/students", label: "Students", icon: "students", roles: EVERYONE },
       { href: "/attendance", label: "DSA attendance", icon: "attendance", roles: EVERYONE },
-      { href: "/interactions", label: "Interactions", icon: "interactions", roles: ALL_READERS },
+      { href: "/interactions", label: "Interactions", icon: "interactions", roles: EVERYONE },
       // Requests students raise for an interaction; each role sees its own queue (modules/interactions/frontend/requests).
-      { href: "/interaction-requests", label: "Interaction requests", icon: "requests", roles: ALL_READERS },
+      { href: "/interaction-requests", label: "Interaction requests", icon: "requests", roles: EVERYONE },
       { href: "/doubts", label: "Doubt tickets", icon: "doubts", roles: LOGGERS },
       { href: "/log-interaction", label: "Log interaction", icon: "logany", roles: LOGGERS },
-      { href: "/tests", label: "Weekly tests", icon: "tests", roles: ALL_READERS },
-      { href: "/contests", label: "Contests", icon: "contests", roles: ALL_READERS },
+      { href: "/tests", label: "Weekly tests", icon: "tests", roles: EVERYONE },
+      { href: "/contests", label: "Contests", icon: "contests", roles: EVERYONE },
       // Everyone sees every Top K student; instructors mark their own, Senior SDIs their team, admins anyone.
-      { href: "/top-k", label: "Top K", icon: "topk", roles: ALL_READERS },
+      { href: "/top-k", label: "Top K", icon: "topk", roles: EVERYONE },
     ],
   },
   {
@@ -88,7 +85,7 @@ export const NAV: NavSection[] = [
       // Senior SDIs message their own team.
       { href: "/admin/messages", label: "Messages", icon: "messages", roles: PANEL },
       { href: "/admin/attendance-analytics", label: "DSA attendance analytics", icon: "analytics", roles: ATTENDANCE_ANALYTICS },
-      { href: "/analytics", label: "Analytics", icon: "analytics", roles: [...ADMINS, "viewer"] },
+      { href: "/analytics", label: "Analytics", icon: "analytics", roles: ADMINS },
     ],
   },
   {
@@ -105,27 +102,56 @@ function labelFor(item: NavItem, role: Role) {
 }
 
 /**
- * Stakeholders ("viewer"): analytics and reports only, in their own order, read-only. Every page here
- * also lets them in through NAV above (the route guard); Messages (/messages) is everyone's inbox.
+ * Admins and super admins are the stakeholders: their sidebar leads with the analytics and reports,
+ * in this order, then a line, Others (the analytics overview) and their admin tools. Only the order
+ * and the grouping differ: each entry is the NAV entry with that href (its roles, its route guard).
  */
-const STAKEHOLDER_NAV: NavSection[] = [
+const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; label?: string }[] }[] = [
   {
     items: [
-      { href: "/", label: "Home", icon: "home", roles: ["viewer"] },
-      { href: "/admin/attendance-analytics", label: "DSA attendance", icon: "attendance", roles: ["viewer"] },
-      { href: "/interactions", label: "Interactions", icon: "interactions", roles: ["viewer"] },
-      { href: "/contests", label: "Contests", icon: "contests", roles: ["viewer"] },
-      { href: "/tests", label: "Weekly tests", icon: "tests", roles: ["viewer"] },
-      { href: "/top-k", label: "Top K", icon: "topk", roles: ["viewer"] },
-      { href: "/interaction-requests", label: "Interaction requests", icon: "requests", roles: ["viewer"] },
-      { href: "/messages", label: "Messages", icon: "messages", roles: ["viewer"] },
+      { href: "/" },
+      { href: "/admin/attendance-analytics", label: "DSA attendance" },
+      { href: "/interactions" },
+      { href: "/contests" },
+      { href: "/tests" },
+      { href: "/top-k" },
+      { href: "/interaction-requests" },
+      { href: "/admin/messages" },
     ],
   },
-  { divider: true, items: [{ href: "/analytics", label: "Others", icon: "analytics", roles: ["viewer"] }] },
+  { divider: true, items: [{ href: "/analytics", label: "Others" }] },
+  {
+    label: "Admin tools",
+    items: [
+      { href: "/students" },
+      // Mark hall, Calendar, Terms, Internships, Students, Import & export.
+      { href: "/attendance", label: "Attendance records" },
+      { href: "/doubts" },
+      { href: "/log-interaction" },
+      { href: "/admin/assignments" },
+      { href: "/admin/staff" },
+      { href: "/admin/change-log" },
+      { href: "/admin/student-access" },
+      { href: "/admin/curriculum" },
+    ],
+  },
+  { label: "Super admin", items: [{ href: "/superadmin" }] },
 ];
 
+function adminNav(role: Role): NavSection[] {
+  const byHref = new Map(NAV.flatMap((section) => section.items).map((item) => [item.href, item]));
+  return ADMIN_LAYOUT.map((section) => ({
+    label: section.label,
+    divider: section.divider,
+    items: section.items.flatMap(({ href, label }) => {
+      const item = byHref.get(href);
+      return item && item.roles.includes(role) ? [{ ...item, label: label ?? item.label }] : [];
+    }),
+  })).filter((section) => section.items.length > 0);
+}
+
 export function navForRole(role: Role): NavSection[] {
-  if (role === "viewer") return STAKEHOLDER_NAV;
+  if (role === "owner" || role === "admin") return adminNav(role);
   return NAV.map((section) => ({
     ...section,
     label: section.label === "Admin panel" && role === "senior_instructor" ? "Senior SDI panel" : section.label,

@@ -30,10 +30,6 @@ type Run = (actor: Actor) => Promise<Response>;
 async function withActor(c: Context, run: Run, roles?: InstructorRole[]): Promise<Response> {
   try {
     const actor = await actorFrom(c.req.header('authorization'));
-    // NxtOne Stakeholders ("viewer") only read.
-    if (actor.webRole === 'viewer' && c.req.method !== 'GET' && c.req.method !== 'HEAD') {
-      return c.json({ error: 'Stakeholders can view only; nothing can be saved.' }, 403);
-    }
     if (roles && !roles.includes(actor.role)) return c.json({ error: 'You do not have access to this.' }, 403);
     return await run(actor);
   } catch (err) {
