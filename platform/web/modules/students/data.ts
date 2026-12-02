@@ -55,7 +55,8 @@ export type StudentQuery = {
   coach?: string;
   level?: string;
   standing?: Standing;
-  flag?: FlagFilter;
+  /** Quick filters, combined: a student must have every one picked ("any" = at least one flag). */
+  flag?: FlagFilter[];
   sort?: SortKey;
   dir?: "asc" | "desc";
   page?: number;
@@ -79,11 +80,23 @@ export function parseStudentQuery(params: Record<string, string | string[] | und
     instructor: one(params.instructor) || undefined,
     level: one(params.level) || undefined,
     standing: isStanding(one(params.standing)) ? (one(params.standing) as Standing) : undefined,
-    flag: (FLAG_FILTERS as readonly string[]).includes(flag ?? "") ? (flag as FlagFilter) : undefined,
+    flag: parseFlags(flag),
     sort: (SORT_KEYS as readonly string[]).includes(sort ?? "") ? (sort as SortKey) : undefined,
     dir: dir === "desc" ? "desc" : dir === "asc" ? "asc" : undefined,
     page: Number.isInteger(page) && page > 1 ? page : 1,
   };
+}
+
+/** "attendance,interaction" → both; unknown values dropped; "any" only on its own (the others already imply it). */
+export function parseFlags(value: string | undefined): FlagFilter[] | undefined {
+  const picked = [...new Set((value ?? "").split(",").filter((f): f is FlagFilter => (FLAG_FILTERS as readonly string[]).includes(f)))];
+  const specific = picked.filter((f) => f !== "any");
+  const out = specific.length ? specific : picked;
+  return out.length ? out : undefined;
+}
+
+function hasFlag(s: RosterStudent, f: FlagFilter) {
+  return f === "any" ? s.flags.length > 0 : s.flags.includes(f as FlagKey);
 }
 
 function matches(s: RosterStudent, q: StudentQuery, ignoreFlag = false) {
@@ -95,9 +108,7 @@ function matches(s: RosterStudent, q: StudentQuery, ignoreFlag = false) {
   if (q.coach && s.coach !== q.coach) return false;
   if (q.level && String(s.level) !== q.level) return false;
   if (q.standing && s.standing !== q.standing) return false;
-  if (!ignoreFlag && q.flag) {
-    if (q.flag === "any" ? s.flags.length === 0 : !s.flags.includes(q.flag as FlagKey)) return false;
-  }
+  if (!ignoreFlag && q.flag && !q.flag.every((f) => hasFlag(s, f))) return false;
   return true;
 }
 
@@ -114,7 +125,7 @@ export type StudentListResult = {
   total: number;
   page: number;
   pageCount: number;
-  /** Counts per quick filter, with the other filters applied. */
+  /** Counts per quick filter: how many would show with it added to the filters already applied ("all": none). */
   flagCounts: Record<FlagFilter | "all", number>;
   options: { sections: string[]; halls: string[]; instructors: string[] };
 };
@@ -124,14 +135,11 @@ const hallNumber = (hall: string) => Number(hall.match(/\d+/)?.[0] ?? Number.MAX
 export async function listStudents(query: StudentQuery): Promise<StudentListResult> {
   const roster = await getRoster();
   const base = roster.filter((s) => matches(s, query, true));
+  const picked = (query.flag ?? []).filter((f) => f !== "any");
+  const withFlag = (f: FlagFilter) => base.filter((s) => hasFlag(s, f) && picked.every((p) => hasFlag(s, p))).length;
   const flagCounts = {
     all: base.length,
-    any: base.filter((s) => s.flags.length > 0).length,
-    attendance: base.filter((s) => s.flags.includes("attendance")).length,
-    interaction: base.filter((s) => s.flags.includes("interaction")).length,
-    contests: base.filter((s) => s.flags.includes("contests")).length,
-    tests: base.filter((s) => s.flags.includes("tests")).length,
-    level: base.filter((s) => s.flags.includes("level")).length,
+    ...(Object.fromEntries(FLAG_FILTERS.map((f) => [f, withFlag(f)])) as Record<FlagFilter, number>),
   };
   const filtered = base.filter((s) => matches(s, query));
   const sort = query.sort ?? "name";

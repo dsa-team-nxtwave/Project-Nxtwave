@@ -6,6 +6,7 @@ Date : 21 Nov 2026
 
 */
 
+import { Check } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 import { EmptyState } from "@/common/components/empty-state";
@@ -56,7 +57,16 @@ export async function StudentsResults({ searchParams, mine = false }: { searchPa
   const query = { ...parseStudentQuery(params), ...(scope ?? {}) };
   const result = await listStudents(query);
   if (scope?.instructor) result.options.instructors = [scope.instructor];
-  const activeChip = query.flag ?? "all";
+  const picked = query.flag ?? [];
+  // Clicking a chip adds or removes it; several can be on at once (a student must match all of them).
+  // "Needs attention" and "All students" each stand alone.
+  const hrefFor = (key: FlagFilter | "all") => {
+    if (key === "all") return withParams(basePath, params, { flag: null });
+    if (key === "any") return withParams(basePath, params, { flag: picked.includes("any") ? null : "any" });
+    const rest = picked.filter((f) => f !== "any");
+    const next = rest.includes(key) ? rest.filter((f) => f !== key) : [...rest, key];
+    return withParams(basePath, params, { flag: next.join(",") || null });
+  };
   const first = (result.page - 1) * PAGE_SIZE + 1;
 
   if (mine && result.flagCounts.all === 0) {
@@ -76,20 +86,22 @@ export async function StudentsResults({ searchParams, mine = false }: { searchPa
         <StudentsFilters options={result.options} hide={scope?.instructor ? ["college", "section", "hall", "instructor"] : []} />
       </Suspense>
 
-      <nav aria-label="Quick filters" className="flex flex-wrap gap-2">
+      <nav aria-label="Quick filters (pick one or more)" className="flex flex-wrap gap-2">
         {CHIPS.map((chip) => {
-          const active = activeChip === chip.key;
+          const active = chip.key === "all" ? picked.length === 0 : picked.includes(chip.key);
           return (
             <Link
               key={chip.key}
-              href={withParams(basePath, params, { flag: chip.key === "all" ? null : chip.key })}
+              href={hrefFor(chip.key)}
               scroll={false}
-              aria-current={active ? "true" : undefined}
+              aria-pressed={chip.key === "all" ? undefined : active}
+              aria-current={chip.key === "all" && active ? "true" : undefined}
               className={cn(
                 "flex min-h-10 items-center gap-2 rounded-full border px-3.5 text-[13px] font-semibold",
                 active ? "border-foreground bg-foreground text-background" : "border-input bg-card text-sidebar-foreground hover:bg-muted",
               )}
             >
+              {active && chip.key !== "all" ? <Check aria-hidden="true" className="size-3.5" /> : null}
               {chip.label}
               <span className="font-medium opacity-80 tabular">{result.flagCounts[chip.key]}</span>
             </Link>
