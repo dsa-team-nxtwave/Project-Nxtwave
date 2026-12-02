@@ -90,6 +90,12 @@ export async function listBatches(user: SessionUser): Promise<TopKStudent[]> {
     .sort((a, b) => a.instructor.localeCompare(b.instructor) || a.name.localeCompare(b.name));
 }
 
+/** One student's DSA batch ("Titan · Batch 1"), or null when they're in none (the student portal and profile show it). */
+export async function studentBatch(niatId: string): Promise<string | null> {
+  const mark = (await marks()).get(niatId.trim().toUpperCase());
+  return mark ? `${batchName(mark.batch)} · Batch ${mark.batch}` : null;
+}
+
 /** Every Titan batch (batch 1) student, with their roster details (contests read this). */
 export async function listTopK(user: SessionUser): Promise<TopKStudent[]> {
   return (await listBatches(user)).filter((s) => s.mark.batch === 1);

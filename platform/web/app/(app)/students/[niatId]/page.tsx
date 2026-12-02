@@ -27,6 +27,7 @@ import { getStudent, type StudentDetail } from "@/modules/students/data";
 import { RoomsList } from "@nxtone/interactions-ui/room/components/rooms-list";
 import { usingSampleData } from "@/common/data/roster";
 import { ViewAsButton } from "@/modules/shell/view-as";
+import { studentBatch } from "@/modules/top-k/data";
 
 export const metadata = { title: "Student" };
 
@@ -83,7 +84,7 @@ async function StudentContent({ params }: { params: Promise<{ niatId: string }> 
   const d = await getStudent(niatId);
   if (!d) notFound();
   if (!canViewStudent(user, d.student)) redirect("/forbidden");
-  const [{ raw, cards }, structure] = await Promise.all([studentInteractions(d.student.niatId), getStructure()]);
+  const [{ raw, cards }, structure, batch] = await Promise.all([studentInteractions(d.student.niatId), getStructure(), studentBatch(d.student.niatId)]);
   const stepLabel = structure.steps.find((x) => x.code === d.snapshot.step)?.label ?? null;
 
   return (
@@ -97,7 +98,7 @@ async function StudentContent({ params }: { params: Promise<{ niatId: string }> 
           <ViewAsButton niatId={d.student.niatId} name={d.student.name} label="View as student" variant="outline" />
         ) : null}
       </div>
-      <HybridHeader d={d} stepLabel={stepLabel} logHref={logHrefFor(user, d.student)} />
+      <HybridHeader d={d} stepLabel={stepLabel} logHref={logHrefFor(user, d.student)} batch={batch} />
       {/* Only when something needs attention. */}
       {d.flags.length ? <FlagsBanner d={d} /> : null}
       <StatCards d={d} interactions={raw} />

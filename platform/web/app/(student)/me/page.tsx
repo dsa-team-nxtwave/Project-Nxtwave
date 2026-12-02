@@ -17,6 +17,7 @@ import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
 import { JoinBanner } from "@nxtone/interactions-ui/room/components/join-banner";
 import { openRoomsFor } from "@nxtone/interactions-ui/room/data";
 import { StudentRequestsCard } from "@nxtone/interactions-ui/requests/components/student-card";
+import { studentBatch } from "@/modules/top-k/data";
 
 export const metadata = { title: "Home" };
 
@@ -30,17 +31,18 @@ async function Content() {
   const { student, d } = await myRecord();
   if (!d) return <RecordUnavailable />;
   const s = d.student;
-  const [openRooms, contests, { raw }, structure] = await Promise.all([
+  const [openRooms, contests, { raw }, structure, batch] = await Promise.all([
     openRoomsFor(student.niatId),
     upcomingContests(),
     studentInteractions(s.niatId, true),
     getStructure(),
+    studentBatch(s.niatId),
   ]);
   const stepLabel = structure.steps.find((x) => x.code === d.snapshot.step)?.label ?? null;
   return (
     <>
       <JoinBanner initial={openRooms} />
-      <HybridHeader d={d} stepLabel={stepLabel} logHref={null} title={`Hi, ${s.name.split(" ")[0]}`} />
+      <HybridHeader d={d} stepLabel={stepLabel} logHref={null} title={`Hi, ${s.name.split(" ")[0]}`} batch={batch} />
       {/* The next LeetCode contests with a live countdown, as NxtRank showed them. */}
       <UpcomingContests contests={contests} />
       <Suspense fallback={null}>

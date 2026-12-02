@@ -6,7 +6,7 @@ Date : 30 Nov 2026
 
 */
 
-import { Building2, Flag, GraduationCap, Layers, ListChecks, Map as MapIcon, User } from "lucide-react";
+import { Building2, Flag, Gem, GraduationCap, Layers, ListChecks, Map as MapIcon, User } from "lucide-react";
 import Link from "next/link";
 import { STANDING_LABEL, type Standing } from "@/common/domain/standing";
 import { addDays, todayIst } from "@/common/lib/dates";
@@ -47,6 +47,7 @@ export function HybridHeader({
   logHref,
   title,
   action,
+  batch,
 }: {
   d: StudentDetail;
   stepLabel: string | null;
@@ -55,6 +56,8 @@ export function HybridHeader({
   title?: string;
   /** The page's main action, top right (the student's own page: Raise request). */
   action?: React.ReactNode;
+  /** Their DSA batch ("Titan · Batch 1"), when they're in one. */
+  batch?: string | null;
 }) {
   const s = d.student;
   const step = d.snapshot.step;
@@ -96,6 +99,12 @@ export function HybridHeader({
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-[28px] leading-tight font-semibold">{title ?? s.name}</h1>
               <span className="rounded-full bg-muted px-2.5 py-0.5 font-mono text-xs font-medium text-muted-foreground">{s.niatId}</span>
+              {batch ? (
+                <span title="DSA batch" className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-accent-strong">
+                  <Gem aria-hidden="true" className="size-3.5" />
+                  {batch}
+                </span>
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-sidebar-foreground">
               <span className="flex items-center gap-1.5">
