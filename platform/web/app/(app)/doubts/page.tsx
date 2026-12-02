@@ -68,7 +68,7 @@ function TicketCard({ t, user, history }: { t: Ticket | TicketDetail; user: Sess
       <TicketHead t={t} href={`/doubts/ticket/${t.id}`} />
       <TicketBody t={t} />
       <div className="mt-auto border-t border-border pt-3">
-        <TicketActions t={t} me={staffNum(user)} seesAll={seesAllHalls(user)} />
+        <TicketActions t={t} me={staffNum(user)} seesAll={seesAllHalls(user)} canDelete={isAdminRole(user.role) && !user.viewedBy} />
       </div>
       {history && "events" in t && t.events.length ? (
         <details className="group">

@@ -16,6 +16,7 @@ import { LiveRefresh, SeedQuery } from "@/common/components/live";
 import { bellData } from "@/modules/messages/bell";
 import { inboxKey } from "@/modules/messages/api";
 import { requireAccess } from "@/common/auth/guard";
+import { isAdminRole } from "@/common/auth/roles";
 import { Skeleton } from "@/common/ui/skeleton";
 import { doubtsReady, getTicket, seesAllHalls, studentTickets } from "@nxtone/interactions-ui/doubts/data";
 import { TicketActions, TicketSearch } from "@nxtone/interactions-ui/doubts/components/staff";
@@ -43,7 +44,7 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
         <TicketHead t={t} />
         <TicketBody t={t} full />
         <div className="border-t border-border pt-4">
-          <TicketActions t={t} me={/^\d+$/.test(user.id) ? user.id : null} seesAll={seesAllHalls(user)} />
+          <TicketActions t={t} me={/^\d+$/.test(user.id) ? user.id : null} seesAll={seesAllHalls(user)} canDelete={isAdminRole(user.role) && !user.viewedBy} />
         </div>
         <div className="flex flex-col gap-2 border-t border-border pt-4">
           <h2 className="text-sm font-semibold">History</h2>

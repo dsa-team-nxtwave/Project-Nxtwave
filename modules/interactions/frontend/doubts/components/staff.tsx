@@ -9,7 +9,7 @@ Date : 02 Dec 2026
 "use client";
 
 import { Search, X } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useConfirm } from "@/common/components/confirm";
@@ -19,6 +19,7 @@ import { cn } from "@/common/lib/utils";
 import {
   acceptTicketAction,
   addHallStaffAction,
+  deleteTicketAction,
   findTicketAction,
   logDoubtAction,
   rejectTicketAction,
@@ -37,12 +38,17 @@ export function TicketActions({
   t,
   me,
   seesAll,
+  canDelete = false,
 }: {
   t: Ticket;
   me: string | null;
   seesAll: boolean;
+  /** Admins and super admins: a Delete ticket button (any status). */
+  canDelete?: boolean;
 }) {
   const { ask, dialog } = useConfirm();
+  const router = useRouter();
+  const pathname = usePathname();
   const [mode, setMode] = useState<null | "log" | "reject">(null);
   const [text, setText] = useState("");
   const fieldId = useId();
@@ -51,13 +57,43 @@ export function TicketActions({
     (t.status === "accepted" || t.status === "in_progress") &&
     (mine || seesAll);
 
-  if (t.status === "resolved")
+  const remove = canDelete ? (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+      onClick={() =>
+        ask({
+          title: `Delete ${t.code}?`,
+          description:
+            "The ticket and its history go for good, for the student and the SDIs alike. This can't be undone; the change log keeps a record of the deletion.",
+          changes: [
+            { label: "Student", after: `${t.studentName} · ${t.niatId} · ${t.hall}` },
+            { label: "Topic", after: whereOf(t) },
+            { label: "Ticket", before: t.code, after: "Deleted" },
+          ],
+          confirmLabel: "Delete ticket",
+          danger: true,
+          action: () => deleteTicketAction(t.id),
+          // On the ticket's own page there's nothing left to show: back to the list.
+          onSuccess: () => {
+            if (pathname.startsWith("/doubts/ticket/")) router.push("/doubts");
+          },
+        })
+      }
+    >
+      Delete ticket
+    </Button>
+  ) : null;
+
+  if (t.status === "resolved" || t.status === "closed" || t.status === "cancelled")
     return (
-      <p className="text-[13px] text-muted-foreground">
-        Waiting for the student to confirm.
-      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {t.status === "resolved" ? <p className="text-[13px] text-muted-foreground">Waiting for the student to confirm.</p> : null}
+        {remove}
+        {dialog}
+      </div>
     );
-  if (t.status === "closed" || t.status === "cancelled") return null;
 
   const buttons = (
     <div className="flex flex-wrap items-center gap-2">
@@ -141,6 +177,7 @@ export function TicketActions({
           {t.sdiName} is on it
         </span>
       ) : null}
+      {remove}
     </div>
   );
 

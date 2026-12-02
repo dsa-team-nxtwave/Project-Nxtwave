@@ -49,6 +49,13 @@ export async function openRequestAction(requestId: string): Promise<{ ok: true; 
   return detail ? { ok: true, detail } : { ok: false, code: "NOT_FOUND", error: "That request doesn't exist (or isn't yours to see)." };
 }
 
+export async function deleteRequestAction(requestId: string): Promise<Done> {
+  const s = await staff();
+  if (s.blocked) return s.blocked;
+  if (!id.safeParse(requestId).success) return bad();
+  return after(data.deleteRequest(s.user, requestId));
+}
+
 export async function startRequestAction(requestId: string): Promise<Done> {
   const s = await staff();
   if (s.blocked) return s.blocked;

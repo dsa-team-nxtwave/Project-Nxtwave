@@ -630,6 +630,7 @@ export async function getRequest(user: SessionUser, id: string): Promise<Request
     note: user.role !== "success_coach" && !user.viewedBy,
     postpone: work && can("postpone", item.status),
     remind: approver && (OPEN_STATUSES as RequestStatus[]).includes(item.status) && item.sdiId !== user.id,
+    delete: isAdminRole(user.role) && !user.viewedBy,
     reassignTo: approver && (item.status === "pending_approval" || can("reassign", item.status)) ? await reassignTargets(db, user, r) : [],
   };
   return {
@@ -951,6 +952,23 @@ async function notifyHandover(db: Db, to: string, actor: Person, niatId: string,
   if (actor.kind !== "staff") return;
   const who = await studentLabel(db, niatId);
   await notify(db, [to], actor, `Request handed to you: ${who}`, `${actor.user.name} handed the interaction request of ${who} to you. It's in your queue as Ready.\n\n${OPEN_PAGE} → Upcoming to pick it up.`, requestLink(requestId));
+}
+
+/**
+ * Admins and super admins delete a request: it and everything kept with it (topics, history, feedback,
+ * the student's rating) go; a booked slot gets its seat back. The interaction log, if one was saved,
+ * stays. The database records the deletion in the change log (migration 20261206000001).
+ */
+export async function deleteRequest(user: SessionUser, id: string): Promise<Done> {
+  const blocked = staffGuard(user);
+  if (blocked) return blocked;
+  if (!isAdminRole(user.role)) return fail("FORBIDDEN", "Only admins can delete an interaction request.");
+  return tx({ kind: "staff", user }, async (db) => {
+    const r = await lock(db, user, id);
+    if ((OPEN_STATUSES as RequestStatus[]).includes(r.status)) await releaseSeat(db, r.slot_id);
+    await db.query("DELETE FROM core.interaction_requests WHERE id = $1::bigint", [id]);
+    return { ok: true as const, message: "Request deleted." };
+  });
 }
 
 /** A Senior SDI (or an admin) nudges the responsible SDI: an in-app message, and a line in the request's history. */

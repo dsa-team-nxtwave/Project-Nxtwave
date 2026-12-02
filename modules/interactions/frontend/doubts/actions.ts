@@ -92,6 +92,13 @@ export async function logDoubtAction(ticketId: string, transcript: string): Prom
   return after(data.logDoubt(s.user, parsed.data.id, parsed.data.transcript));
 }
 
+export async function deleteTicketAction(ticketId: string): Promise<TicketDone> {
+  const s = await staff();
+  if (s.blocked) return s.blocked;
+  if (!id.safeParse(ticketId).success) return bad();
+  return after(data.deleteTicket(s.user, ticketId));
+}
+
 export async function addHallStaffAction(college: string, hall: string, staffId: string, kind: string): Promise<TicketDone> {
   const s = await staff();
   if (s.blocked) return s.blocked;

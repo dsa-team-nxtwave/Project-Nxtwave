@@ -140,6 +140,8 @@ export type Allowed = {
   postpone: boolean;
   /** Senior SDI / admin: send the SDI a reminder. */
   remind: boolean;
+  /** Admins and super admins: delete the request (and its history). */
+  delete: boolean;
   reassignTo: { id: string; name: string }[];
 };
 

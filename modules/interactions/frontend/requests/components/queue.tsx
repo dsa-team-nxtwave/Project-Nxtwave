@@ -22,7 +22,8 @@ import { Skeleton } from "@/common/ui/skeleton";
 import { Textarea } from "@/common/ui/textarea";
 import { cn } from "@/common/lib/utils";
 import { INBOX_KEY as inboxKey, shareInbox } from "@/common/lib/live";
-import { decideAction, feedbackAction, notTakenAction, noteAction, reassignAction, remindAction, startRequestAction } from "../actions";
+import { decideAction, deleteRequestAction, feedbackAction, notTakenAction, noteAction, reassignAction, remindAction, startRequestAction } from "../actions";
+import { useConfirm } from "@/common/components/confirm";
 import {
   MIN_REASON,
   NOT_TAKEN_KINDS,
@@ -354,6 +355,7 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [panel, setPanel] = useState<"" | "not_taken" | "decide" | "feedback" | "note" | "reassign">("");
+  const { ask, dialog } = useConfirm();
   const run = (work: () => Promise<Done>, after?: () => void) =>
     startTransition(async () => {
       const r = await work();
@@ -368,6 +370,7 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
 
   return (
     <>
+      {dialog}
       <SheetHeader>
         <SheetTitle className="flex flex-wrap items-center gap-2">
           {item.studentName}
@@ -449,6 +452,33 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
               }
             >
               <Play /> Start interaction
+            </Button>
+          ) : null}
+          {allowed.delete ? (
+            <Button
+              variant="outline"
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={() =>
+                ask({
+                  title: `Delete ${item.studentName}'s interaction request?`,
+                  description:
+                    "The request and everything kept with it go for good: its topics, history, feedback and the student's rating. A booked slot gets its seat back. An interaction log saved for it stays on the student's page. This can't be undone; the change log keeps a record of the deletion.",
+                  changes: [
+                    { label: "Student", after: `${item.studentName} · ${item.niatId}` },
+                    { label: "Status", before: STATUS_LABEL[item.status], after: "Deleted" },
+                    { label: "POC", after: item.sdiName },
+                  ],
+                  confirmLabel: "Delete request",
+                  danger: true,
+                  action: () => deleteRequestAction(item.id),
+                  onSuccess: () => {
+                    onClose();
+                    void qc.invalidateQueries({ queryKey: ["requests"] });
+                  },
+                })
+              }
+            >
+              Delete request
             </Button>
           ) : null}
           {allowed.markTaken ? (

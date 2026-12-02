@@ -517,6 +517,25 @@ export async function logDoubt(user: SessionUser, ticketId: string, transcript: 
   });
 }
 
+/**
+ * Admins and super admins delete a ticket and its history. The database records the deletion in the
+ * change log (migration 20261206000001), so the change says who did it.
+ */
+export async function deleteTicket(user: SessionUser, ticketId: string): Promise<TicketDone> {
+  if (!isAdminRole(user.role)) return fail("FORBIDDEN", "Only admins can delete a doubt ticket.");
+  return tx(async (db) => {
+    await db.query(
+      `SELECT set_config('app.source', 'ui', true), set_config('app.source_detail', 'doubt tickets', true),
+              set_config('app.actor_staff_id', $1, true), set_config('app.actor_name', $2, true),
+              set_config('app.actor_email', $3, true), set_config('app.actor_role', $4, true)`,
+      [staffId(user) ?? "", user.name, user.email, user.role],
+    );
+    const t = await lock(db, ticketId);
+    await db.query("DELETE FROM core.doubt_tickets WHERE id = $1", [t.id]);
+    return { ok: true as const, message: `${ticketCode(t.id)} deleted.` };
+  });
+}
+
 // ---------------------------------------------------------------- the student
 
 async function studentDb(student: StudentUser): Promise<{ level: number | null; college: string; hall: string | null }> {
