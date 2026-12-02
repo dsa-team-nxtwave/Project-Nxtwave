@@ -21,7 +21,7 @@ import { StatCard } from "@/common/components/stat-card";
 import { DailyBars } from "@/common/components/charts";
 import { SyncedLiveForm } from "@/common/components/synced-live-form";
 import { requireAccess } from "@/common/auth/guard";
-import { isAdminRole, type SessionUser } from "@/common/auth/roles";
+import { isAdminRole, isStakeholder, type SessionUser } from "@/common/auth/roles";
 import { todayIst } from "@/common/lib/dates";
 import { cn } from "@/common/lib/utils";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
@@ -69,6 +69,11 @@ function tabsFor(user: SessionUser, approvals: number, inactive: number): TabDef
       { key: "inactive", label: `Inactive requests${idle}`, intro: inactiveIntro, empty: "No inactive requests.", queue: "inactive" },
       { key: "slots", label: "Slots", intro: "Every POC's slots.", empty: "" },
       { key: "cooldowns", label: "Cooldowns", intro: "Students in their 5-day gap after a completed interaction. An exception lets one raise the next request sooner, once.", empty: "" },
+    ];
+  if (isStakeholder(user.role))
+    return [
+      { key: "all", label: "All requests", intro: "Every request, filtered on the server. Open one for its full history and feedback (view only).", empty: "" },
+      { key: "performance", label: "Performance", intro: "How the team is doing: interactions completed, how long students wait, refusals, 48-hour escalations and students' ratings. Each closed request counts for the SDI who had it when it closed.", empty: "" },
     ];
   if (user.role === "senior_instructor")
     return [

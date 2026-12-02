@@ -56,6 +56,7 @@ export function SideNavLinks({ sections, counts: serverCounts }: { sections: Nav
     <div className="flex flex-col gap-0.5">
       {sections.map((section, i) => (
         <div key={section.label ?? i} className="flex flex-col gap-0.5">
+          {section.divider ? <hr className="mx-3 my-3 border-border" /> : null}
           {section.label ? (
             <span className="sb-hide px-3 pt-5 pb-1.5 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
               {section.label}
@@ -101,6 +102,7 @@ export function SideNavLinksFallback({ sections }: { sections: NavSection[] }) {
     <div className="flex flex-col gap-0.5">
       {sections.map((section, i) => (
         <div key={section.label ?? i} className="flex flex-col gap-0.5">
+          {section.divider ? <hr className="mx-3 my-3 border-border" /> : null}
           {section.label ? (
             <span className="sb-hide px-3 pt-5 pb-1.5 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
               {section.label}

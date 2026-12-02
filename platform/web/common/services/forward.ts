@@ -9,7 +9,7 @@ Date : 15 Nov 2026
 import "server-only";
 import { getOptionalSessionUser } from "@/common/auth/session";
 import { clientIp } from "@/common/auth/request";
-import type { SessionUser } from "@/common/auth/roles";
+import { isStakeholder, STAKEHOLDER_READ_ONLY, type SessionUser } from "@/common/auth/roles";
 import { signIdentityToken } from "@/common/services/identity-token";
 
 /*
@@ -67,6 +67,8 @@ export async function forwardToService(request: Request, service: ServiceConfig,
   if (user.viewedBy && !["GET", "HEAD"].includes(request.method)) {
     return json(403, `You're viewing as ${user.name}, so nothing can be saved. Exit "view as" to make changes as yourself.`);
   }
+  // Stakeholders read only (the services refuse their changes too).
+  if (isStakeholder(user.role) && !["GET", "HEAD"].includes(request.method)) return json(403, STAKEHOLDER_READ_ONLY);
 
   if (path.some((segment) => segment === "." || segment === ".." || segment === "")) {
     return json(400, "Invalid path");

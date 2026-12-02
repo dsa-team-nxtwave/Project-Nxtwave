@@ -39,37 +39,42 @@ export type NavItem = {
 
 export type NavSection = {
   label?: string;
+  /** A line above the section (no heading). */
+  divider?: boolean;
   items: NavItem[];
 };
 
 const EVERYONE: readonly Role[] = ["owner", "admin", "senior_instructor", "instructor", "success_coach"];
+/** Everyone, plus stakeholders ("viewer"): the read-only pages they use. */
+const ALL_READERS: readonly Role[] = [...EVERYONE, "viewer"];
 /** Who can log an interaction for any student by NIAT ID (taken by themselves). */
 const LOGGERS: readonly Role[] = ["owner", "admin", "senior_instructor", "instructor"];
 /** Admin panel (admins) and Senior SDI panel (senior instructors). */
 const PANEL: readonly Role[] = ["owner", "admin", "senior_instructor"];
 const ADMINS: readonly Role[] = ["owner", "admin"];
 const SUPER_ADMIN: readonly Role[] = ["owner"];
-/** Attendance analytics: Owners and success coaches. */
-const ATTENDANCE_ANALYTICS: readonly Role[] = ["owner", "admin", "success_coach"];
+/** Attendance analytics: Owners, admins, success coaches and stakeholders. */
+const ATTENDANCE_ANALYTICS: readonly Role[] = ["owner", "admin", "success_coach", "viewer"];
 
 /** Single source for the sidebar and for route access checks. */
 export const NAV: NavSection[] = [
   {
     items: [
-      { href: "/", label: "Home", icon: "home", roles: EVERYONE },
+      { href: "/", label: "Home", icon: "home", roles: ALL_READERS },
       // Senior instructors see every student under Students, and their own here.
       { href: "/my-students", label: "My students", icon: "students", roles: ["senior_instructor"] },
-      { href: "/students", label: "Students", icon: "students", roles: EVERYONE },
+      // Stakeholders open students from the reports (it isn't in their sidebar).
+      { href: "/students", label: "Students", icon: "students", roles: ALL_READERS },
       { href: "/attendance", label: "DSA attendance", icon: "attendance", roles: EVERYONE },
-      { href: "/interactions", label: "Interactions", icon: "interactions", roles: EVERYONE },
+      { href: "/interactions", label: "Interactions", icon: "interactions", roles: ALL_READERS },
       // Requests students raise for an interaction; each role sees its own queue (modules/interactions/frontend/requests).
-      { href: "/interaction-requests", label: "Interaction requests", icon: "requests", roles: EVERYONE },
+      { href: "/interaction-requests", label: "Interaction requests", icon: "requests", roles: ALL_READERS },
       { href: "/doubts", label: "Doubt tickets", icon: "doubts", roles: LOGGERS },
       { href: "/log-interaction", label: "Log interaction", icon: "logany", roles: LOGGERS },
-      { href: "/tests", label: "Weekly tests", icon: "tests", roles: EVERYONE },
-      { href: "/contests", label: "Contests", icon: "contests", roles: EVERYONE },
+      { href: "/tests", label: "Weekly tests", icon: "tests", roles: ALL_READERS },
+      { href: "/contests", label: "Contests", icon: "contests", roles: ALL_READERS },
       // Everyone sees every Top K student; instructors mark their own, Senior SDIs their team, admins anyone.
-      { href: "/top-k", label: "Top K", icon: "topk", roles: EVERYONE },
+      { href: "/top-k", label: "Top K", icon: "topk", roles: ALL_READERS },
     ],
   },
   {
@@ -83,7 +88,7 @@ export const NAV: NavSection[] = [
       // Senior SDIs message their own team.
       { href: "/admin/messages", label: "Messages", icon: "messages", roles: PANEL },
       { href: "/admin/attendance-analytics", label: "DSA attendance analytics", icon: "analytics", roles: ATTENDANCE_ANALYTICS },
-      { href: "/analytics", label: "Analytics", icon: "analytics", roles: ADMINS },
+      { href: "/analytics", label: "Analytics", icon: "analytics", roles: [...ADMINS, "viewer"] },
     ],
   },
   {
@@ -99,7 +104,28 @@ function labelFor(item: NavItem, role: Role) {
   return item.label;
 }
 
+/**
+ * Stakeholders ("viewer"): analytics and reports only, in their own order, read-only. Every page here
+ * also lets them in through NAV above (the route guard); Messages (/messages) is everyone's inbox.
+ */
+const STAKEHOLDER_NAV: NavSection[] = [
+  {
+    items: [
+      { href: "/", label: "Home", icon: "home", roles: ["viewer"] },
+      { href: "/admin/attendance-analytics", label: "DSA attendance", icon: "attendance", roles: ["viewer"] },
+      { href: "/interactions", label: "Interactions", icon: "interactions", roles: ["viewer"] },
+      { href: "/contests", label: "Contests", icon: "contests", roles: ["viewer"] },
+      { href: "/tests", label: "Weekly tests", icon: "tests", roles: ["viewer"] },
+      { href: "/top-k", label: "Top K", icon: "topk", roles: ["viewer"] },
+      { href: "/interaction-requests", label: "Interaction requests", icon: "requests", roles: ["viewer"] },
+      { href: "/messages", label: "Messages", icon: "messages", roles: ["viewer"] },
+    ],
+  },
+  { divider: true, items: [{ href: "/analytics", label: "Others", icon: "analytics", roles: ["viewer"] }] },
+];
+
 export function navForRole(role: Role): NavSection[] {
+  if (role === "viewer") return STAKEHOLDER_NAV;
   return NAV.map((section) => ({
     ...section,
     label: section.label === "Admin panel" && role === "senior_instructor" ? "Senior SDI panel" : section.label,

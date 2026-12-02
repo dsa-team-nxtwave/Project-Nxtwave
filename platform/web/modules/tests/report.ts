@@ -7,7 +7,7 @@ Date : 22 Nov 2026
 */
 
 import "server-only";
-import { isAdminRole, type SessionUser } from "@/common/auth/roles";
+import { seesEveryone, type SessionUser } from "@/common/auth/roles";
 import type { RosterStudent } from "@/common/sample-data/roster";
 import { autofillFor } from "@/modules/tests/autofill";
 import { getFormatVersion, getResults, listTests, studentsFor } from "@/modules/tests/data";
@@ -77,7 +77,7 @@ const median = (xs: number[]) => {
 export async function loadReport(test: WeeklyTest, viewer: SessionUser, instructor: string | null): Promise<Report | null> {
   const format = await getFormatVersion(test.formatId, test.version);
   if (!format) return null;
-  const admin = isAdminRole(viewer.role);
+  const admin = seesEveryone(viewer.role); // admins and stakeholders: every instructor
   const all = await studentsFor(test, admin ? undefined : viewer.name);
   const instructors = admin ? [...new Set(all.map((s) => s.instructor).filter(Boolean))].sort() : [];
   const chosen = admin && instructor && instructors.includes(instructor) ? instructor : null;

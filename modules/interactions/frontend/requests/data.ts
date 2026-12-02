@@ -11,7 +11,7 @@ import type { Pool } from "pg";
 import { authMode } from "@/common/auth/config";
 import type { Db } from "@/common/auth/core/db";
 import { platformRole } from "@/common/auth/core/sessions";
-import { isAdminRole, type SessionUser } from "@/common/auth/roles";
+import { isAdminRole, isStakeholder, type SessionUser } from "@/common/auth/roles";
 import type { StudentUser } from "@/common/auth/student/session";
 import { getDb } from "@/common/db/pool";
 import { can, COOLDOWN_DAYS, MAX_POSTPONE_DAYS } from "./lib/lifecycle";
@@ -205,6 +205,7 @@ export async function managedSeniors(user: SessionUser): Promise<{ id: string; n
 
 /** The WHERE condition limiting requests (alias) to the ones this staff member may see. */
 function scopeSql(user: SessionUser, alias: string, params: unknown[]): string {
+  if (isStakeholder(user.role)) return "TRUE"; // Stakeholders read every request (and act on none)
   if (isAdminRole(user.role)) {
     const m = managed(user);
     if (!m) return "TRUE";
@@ -488,7 +489,7 @@ export type AdminFilter = {
 export const ADMIN_PAGE = 25;
 
 export async function adminList(user: SessionUser, f: AdminFilter): Promise<{ rows: QueueItem[]; total: number; page: number; pageCount: number }> {
-  if (!requestsAvailable() || !isAdminRole(user.role)) return { rows: [], total: 0, page: 1, pageCount: 1 };
+  if (!requestsAvailable() || !(isAdminRole(user.role) || isStakeholder(user.role))) return { rows: [], total: 0, page: 1, pageCount: 1 };
   await resumeDue();
   const params: unknown[] = [];
   const where: string[] = [scopeSql(user, "q", params)];
@@ -627,7 +628,7 @@ export async function getRequest(user: SessionUser, id: string): Promise<Request
     markNotTaken: work && can("refuse", item.status),
     decide: approver && item.status === "pending_approval",
     feedback: approver && (item.status === "completed" || (item.status === "pending_approval" && item.outcome === "taken")),
-    note: user.role !== "success_coach" && !user.viewedBy,
+    note: user.role !== "success_coach" && !isStakeholder(user.role) && !user.viewedBy,
     postpone: work && can("postpone", item.status),
     remind: approver && (OPEN_STATUSES as RequestStatus[]).includes(item.status) && item.sdiId !== user.id,
     delete: isAdminRole(user.role) && !user.viewedBy,
@@ -740,6 +741,7 @@ async function releaseSeat(db: Db, slotId: string | null) {
 function staffGuard(user: SessionUser): Fail | null {
   if (!requestsAvailable()) return noDb();
   if (user.viewedBy) return fail("FORBIDDEN", "Read-only while viewing as someone.");
+  if (isStakeholder(user.role)) return fail("FORBIDDEN", "Stakeholders can view only; nothing can be saved.");
   if (!staffId(user)) return fail("FORBIDDEN", "Sign in again.");
   return null;
 }
@@ -1064,9 +1066,10 @@ export const PERFORMANCE_PERIODS = [7, 30, 90] as const;
  * for the SDI who had it when it closed; refusals and escalations for the SDI who had it at the time.
  */
 export async function performance(user: SessionUser, days: number): Promise<Performance | null> {
-  if (!requestsAvailable() || !(isAdminRole(user.role) || user.role === "senior_instructor")) return null;
+  if (!requestsAvailable() || !(isAdminRole(user.role) || isStakeholder(user.role) || user.role === "senior_instructor")) return null;
   const period = (PERFORMANCE_PERIODS as readonly number[]).includes(days) ? days : 30;
-  const admin = isAdminRole(user.role);
+  // Admins and stakeholders: every POC.
+  const admin = isAdminRole(user.role) || isStakeholder(user.role);
   const params: unknown[] = [period, admin ? null : staffId(user)];
   const mine = managed(user);
   if (mine) params.push(mine);

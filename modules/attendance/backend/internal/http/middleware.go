@@ -17,6 +17,7 @@ import (
 //	success_coach                  the staff routes below, plus attendance analytics
 //	senior_instructor              the staff routes below, plus sheet imports and exports
 //	instructor                     the staff routes below
+//	viewer                         NxtOne's Stakeholder: the staff reads and attendance analytics, read-only
 //
 // Anyone else (a student, an unknown role) is refused.
 
@@ -58,6 +59,9 @@ func staffMay(role, method, path string) bool {
 	if role == "senior_instructor" && dataRoutes[method+" "+path] {
 		return true
 	}
+	if role == "viewer" { // Stakeholders read only: the staff reads and analytics
+		return (method == http.MethodGet || method == http.MethodHead) && (staffReads[path] || strings.HasPrefix(path, "/api/admin/analytics"))
+	}
 	switch method {
 	case http.MethodGet, http.MethodHead:
 		return staffReads[path] || (role == "success_coach" && strings.HasPrefix(path, "/api/admin/analytics"))
@@ -84,7 +88,7 @@ func (s *Server) requireStaff(next http.Handler) http.Handler {
 		}
 		switch who.Role {
 		case "owner", "admin":
-		case "senior_instructor", "instructor", "success_coach":
+		case "senior_instructor", "instructor", "success_coach", "viewer":
 			if !staffMay(who.Role, r.Method, r.URL.Path) {
 				writeError(w, http.StatusForbidden, "forbidden", "Your role can't do this in attendance.", nil)
 				return
@@ -133,12 +137,12 @@ func (s *Server) requireOwner(next http.Handler) http.Handler {
 	})
 }
 
-// requireAnalytics must run after requireStaff: attendance analytics are for the Owner, admins and
-// success coaches (NxtOne's /admin/attendance-analytics).
+// requireAnalytics must run after requireStaff: attendance analytics are for the Owner, admins,
+// success coaches and stakeholders (NxtOne's /admin/attendance-analytics).
 func (s *Server) requireAnalytics(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if role := adminFrom(r.Context()).Role; role != "owner" && role != "admin" && role != "success_coach" {
-			writeError(w, http.StatusForbidden, "forbidden", "Only the Owner, admins and success coaches can see attendance analytics.", nil)
+		if role := adminFrom(r.Context()).Role; role != "owner" && role != "admin" && role != "success_coach" && role != "viewer" {
+			writeError(w, http.StatusForbidden, "forbidden", "Only the Owner, admins, success coaches and stakeholders can see attendance analytics.", nil)
 			return
 		}
 		next.ServeHTTP(w, r)

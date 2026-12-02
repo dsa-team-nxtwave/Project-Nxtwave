@@ -13,7 +13,7 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/common/db/pool";
 import { authMode, DEV_ROLE_COOKIE, devSessionAllowed, SESSION_COOKIE, VIEW_AS_COOKIE } from "@/common/auth/config";
 import { findActiveStaffById, getSessionUserByToken } from "@/common/auth/core/sessions";
-import { canViewAs, isAdminRole, isRole, type SessionUser } from "@/common/auth/roles";
+import { canViewAs, isAdminRole, isRole, isStakeholder, STAKEHOLDER_READ_ONLY, type SessionUser } from "@/common/auth/roles";
 
 /** Fictional users for local UI work without a database ("dev" auth mode). */
 const DEV_USERS: Record<SessionUser["role"], SessionUser> = {
@@ -22,6 +22,7 @@ const DEV_USERS: Record<SessionUser["role"], SessionUser> = {
   senior_instructor: { id: "dev-senior", name: "Neha P.", email: "senior@example.com", role: "senior_instructor" },
   instructor: { id: "dev-instructor", name: "Karthik S.", email: "instructor@example.com", role: "instructor" },
   success_coach: { id: "dev-coach", name: "Farhan A.", email: "coach@example.com", role: "success_coach" },
+  viewer: { id: "dev-viewer", name: "Meena S.", email: "stakeholder@example.com", role: "viewer" },
 };
 
 /**
@@ -61,11 +62,16 @@ export const getOptionalSessionUser = cache(async function getOptionalSessionUse
   return { id: target.id, name: target.name, email: target.email, role: target.role, viewedBy: { id: real.id, name: real.name, role: real.role } };
 });
 
-/** The answer every save gives while viewing as someone (null when it may go ahead). */
-export async function viewOnly(): Promise<{ ok: false; error: string } | null> {
+/**
+ * The answer every save gives while viewing as someone, or from a Stakeholder (null when it may go
+ * ahead). Stakeholders save nothing except what is only about their own account (`ownAccount`,
+ * e.g. marking their own messages read).
+ */
+export async function viewOnly({ ownAccount = false }: { ownAccount?: boolean } = {}): Promise<{ ok: false; error: string } | null> {
   const user = await getOptionalSessionUser();
-  if (!user?.viewedBy) return null;
-  return { ok: false, error: `You're viewing as ${user.name}, so nothing can be saved. Exit "view as" to make changes as yourself.` };
+  if (user?.viewedBy) return { ok: false, error: `You're viewing as ${user.name}, so nothing can be saved. Exit "view as" to make changes as yourself.` };
+  if (user && isStakeholder(user.role) && !ownAccount) return { ok: false, error: STAKEHOLDER_READ_ONLY };
+  return null;
 }
 
 /** The signed-in user; sends anyone else to /login. Use in pages and layouts. */

@@ -19,7 +19,8 @@ import type { Actor } from './types.ts';
 
 export const AUDIENCE = 'interactions-api';
 const ISSUER = 'student-hub-web';
-const WEB_ADMIN_ROLES = new Set(['owner', 'admin']);
+// NxtOne's Stakeholder ("viewer") reads as an admin does and saves nothing (withActor in app.ts).
+const WEB_ADMIN_ROLES = new Set(['owner', 'admin', 'viewer']);
 
 let key: Uint8Array | undefined;
 
@@ -71,8 +72,8 @@ interface UserRow {
 
 /**
  * The request's actor. Instructors who have left (instructors.left_on set) are refused, as in the
- * original sign-in. A web Owner/Admin with no row here gets read-only admin access; anyone else
- * without a row is refused.
+ * original sign-in. A web Owner/Admin (or Stakeholder) with no row here gets admin access, read-only
+ * for a Stakeholder; anyone else without a row is refused.
  */
 export async function actorFrom(authorization: string | undefined): Promise<Actor> {
   const claims = await verify(authorization);

@@ -14,7 +14,7 @@ import { PageHeader } from "@/common/components/page-header";
 import { NewTestForm } from "@/modules/tests/components/admin-tools";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
-import { isAdminRole } from "@/common/auth/roles";
+import { isAdminRole, seesEveryone } from "@/common/auth/roles";
 import { formatDate, todayIst } from "@/common/lib/dates";
 import { canCreateTests, getResults, listFormats, listSubmissions, listTests, studentsFor } from "@/modules/tests/data";
 import { getRoster, usingSampleData } from "@/common/data/roster";
@@ -28,7 +28,8 @@ const dueLabel = (iso: string) =>
 async function Content() {
   await connection();
   const user = await requireAccess("/tests");
-  const admin = isAdminRole(user.role);
+  // Admins and stakeholders see every test and every instructor's progress.
+  const admin = seesEveryone(user.role);
   const tests = await listTests();
   const myBands = new Set((await getRoster()).filter((s) => s.instructor === user.name).map((s) => bandOf(s.level)));
   const canCreate = canCreateTests(user.role);
@@ -61,7 +62,7 @@ async function Content() {
         title="Weekly tests"
         actions={
           <>
-            {admin ? (
+            {isAdminRole(user.role) ? (
               <Link href="/tests/formats" className="flex min-h-10 items-center rounded-lg border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted">
                 Result format
               </Link>

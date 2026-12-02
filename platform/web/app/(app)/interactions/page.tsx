@@ -306,7 +306,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
         exportHref={exportHref}
         allHref={inRange.length > recent.length ? allHref : undefined}
         codeRooms={codeRooms}
-        linkStudents={user.role === "owner" || user.role === "admin" || user.role === "senior_instructor"}
+        linkStudents={user.role === "owner" || user.role === "admin" || user.role === "senior_instructor" || user.role === "viewer"}
         filtered={filtered}
         actions={Object.fromEntries(recent.map((it) => [it.id, <InteractionInspect key={it.id} niatId={it.niatId} interactionId={it.id} studentName={it.studentName} />]))}
       />

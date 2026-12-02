@@ -17,7 +17,7 @@ import { UnlockButton } from "@/modules/tests/components/admin-tools";
 import { ResultsEntry } from "@/modules/tests/components/results-entry";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
-import { isAdminRole } from "@/common/auth/roles";
+import { isAdminRole, seesEveryone } from "@/common/auth/roles";
 import { formatDate } from "@/common/lib/dates";
 import { getFormatVersion, getResults, getSubmission, getTest, listSubmissions, listTests, studentsFor } from "@/modules/tests/data";
 import { autofillFor } from "@/modules/tests/autofill";
@@ -33,7 +33,8 @@ async function Content({ params }: { params: Promise<{ testId: string }> }) {
   if (!test) notFound();
   const format = await getFormatVersion(test.formatId, test.version);
   if (!format) notFound();
-  const admin = isAdminRole(user.role);
+  // Admins and stakeholders see progress per instructor; only admins unlock.
+  const admin = seesEveryone(user.role);
 
   const header = (
     <PageHeader
@@ -102,7 +103,7 @@ async function Content({ params }: { params: Promise<{ testId: string }> }) {
                     <td className="border-b border-muted px-3 py-3 tabular">{r.avg}</td>
                     <td className={`border-b border-muted px-3 py-3 tabular ${r.below ? "font-semibold text-warning" : ""}`}>{r.below}</td>
                     <td className="border-b border-muted px-3 py-3">{r.submitted ? <StatusPill tone="accent">Submitted</StatusPill> : <StatusPill tone="warning">Not submitted</StatusPill>}</td>
-                    <td className="border-b border-muted py-2 pr-5 pl-3 text-right">{r.submitted ? <UnlockButton testId={test.id} instructor={r.instructor} /> : null}</td>
+                    <td className="border-b border-muted py-2 pr-5 pl-3 text-right">{r.submitted && isAdminRole(user.role) ? <UnlockButton testId={test.id} instructor={r.instructor} /> : null}</td>
                   </tr>
                 ))}
               </tbody>

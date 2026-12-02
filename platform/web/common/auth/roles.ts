@@ -15,10 +15,11 @@ Date : 15 Nov 2026
  *   senior_instructor  Senior SDI: Senior SDI panel; never sees admins or super admins
  *   instructor         My students only, no panel
  *   success_coach      My students (the students they coach) only, no panel
+ *   viewer             Stakeholder: analytics and reports across everyone, read-only (nothing can be saved)
  *
  * "owner" stays the stored name so the identity tokens the services already check keep working.
  */
-export const ROLES = ["owner", "admin", "senior_instructor", "instructor", "success_coach"] as const;
+export const ROLES = ["owner", "admin", "senior_instructor", "instructor", "success_coach", "viewer"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABEL: Record<Role, string> = {
@@ -27,6 +28,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   senior_instructor: "Senior instructor",
   instructor: "Instructor",
   success_coach: "Success coach",
+  viewer: "Stakeholder",
 };
 
 /** Higher sees and manages lower. Instructors and success coaches are peers. */
@@ -36,6 +38,8 @@ export const ROLE_RANK: Record<Role, number> = {
   senior_instructor: 30,
   instructor: 20,
   success_coach: 20,
+  // Below everyone: Senior SDIs never see stakeholders in their team lists; admins and super admins do.
+  viewer: 10,
 };
 
 /** Roles this person may see in staff lists and the directory. */
@@ -64,8 +68,20 @@ export function isRole(value: string | undefined | null): value is Role {
   return !!value && (ROLES as readonly string[]).includes(value);
 }
 
+/** Stakeholders: see analytics and reports across everyone, save nothing. */
+export const STAKEHOLDER_READ_ONLY = "Stakeholders can view only; nothing can be saved.";
+
+export function isStakeholder(role: Role) {
+  return role === "viewer";
+}
+
 export function isAdminRole(role: Role) {
   return role === "owner" || role === "admin";
+}
+
+/** Reads every student and every instructor's work: admins and stakeholders (who change nothing). */
+export function seesEveryone(role: Role) {
+  return isAdminRole(role) || isStakeholder(role);
 }
 
 /**

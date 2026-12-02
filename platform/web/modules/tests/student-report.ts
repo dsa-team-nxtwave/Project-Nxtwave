@@ -7,7 +7,7 @@ Date : 22 Nov 2026
 */
 
 import "server-only";
-import { isAdminRole, type SessionUser } from "@/common/auth/roles";
+import { seesEveryone, type SessionUser } from "@/common/auth/roles";
 import { todayIst } from "@/common/lib/dates";
 import type { RosterStudent } from "@/common/sample-data/roster";
 import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
@@ -63,7 +63,7 @@ export async function loadStudentReports(
 ): Promise<{ reports: StudentReport[]; instructors: string[]; instructor: string | null; format: FormatVersion } | null> {
   const format = await getFormatVersion(test.formatId, test.version);
   if (!format) return null;
-  const admin = isAdminRole(viewer.role);
+  const admin = seesEveryone(viewer.role); // admins and stakeholders: every instructor
   const band = await studentsFor(test);
   const visible = admin ? band : band.filter((s) => s.instructor === viewer.name);
   const instructors = admin ? [...new Set(visible.map((s) => s.instructor).filter(Boolean))].sort() : [];
