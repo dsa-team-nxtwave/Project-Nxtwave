@@ -119,8 +119,8 @@ export function StudentFormCard({ student, onDone }: { student?: ProfileStudent;
         ) : (
           <>
             For one student. To add many, use{" "}
-            <Link href="/admin/attendance-data?tab=students" className="font-semibold text-primary hover:underline">
-              DSA attendance data › Students
+            <Link href="/attendance/data?tab=students" className="font-semibold text-primary hover:underline">
+              Import &amp; export › Import students
             </Link>
             .
           </>

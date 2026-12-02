@@ -10,5 +10,5 @@ import { redirect } from "next/navigation";
 
 /** Imports now live on the Attendance data page; keep old links working. */
 export default function AttendanceImportsPage() {
-  redirect("/admin/attendance-data");
+  redirect("/attendance/data");
 }

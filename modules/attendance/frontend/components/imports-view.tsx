@@ -9,7 +9,6 @@ Date : 19 Nov 2026
 "use client";
 
 import { usePathname, useSearchParams } from "next/navigation";
-import { PageHeader } from "@/common/components/page-header";
 import { cn } from "@/common/lib/utils";
 import { ExportView } from "./export-view";
 import { ImportAttendance } from "./import-attendance";
@@ -26,7 +25,7 @@ const TABS: { id: Tab; label: string }[] = [
 const isTab = (v: string | null): v is Tab => TABS.some((t) => t.id === v);
 
 /**
- * Attendance data in the Admin panel: the three imports plus the export, one page.
+ * DSA attendance › Import & export: the three imports plus the export, one tab (admins and Senior SDIs).
  * The tab lives in `?tab=` (so refresh, shared links and the old redirects land on it). All panels
  * stay mounted, so switching tabs keeps an open preview.
  */
@@ -53,9 +52,6 @@ export function ImportsView() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader
-        title="DSA attendance data"
-      />
       <div className="inline-flex max-w-full flex-wrap self-start rounded-lg bg-muted p-0.5" role="tablist" aria-label="Import or export" onKeyDown={onKeyDown}>
         {TABS.map((t) => (
           <button

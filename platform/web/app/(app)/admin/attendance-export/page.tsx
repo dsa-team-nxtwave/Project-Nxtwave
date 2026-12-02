@@ -8,7 +8,7 @@ Date : 19 Nov 2026
 
 import { redirect } from "next/navigation";
 
-/** Export now lives on the Attendance data page; keep old links working. */
+/** Export lives on DSA attendance › Import & export; keep old links working. */
 export default function AttendanceExportPage() {
-  redirect("/admin/attendance-data?tab=export");
+  redirect("/attendance/data?tab=export");
 }

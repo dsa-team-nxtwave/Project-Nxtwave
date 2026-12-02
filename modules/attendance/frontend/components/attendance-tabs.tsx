@@ -20,10 +20,13 @@ const TABS = [
   { href: "/attendance/internships", label: "Internships" },
 ];
 
-/** showStudents: the Students tab, for Owners and admins only (nav.ts PAGE_RULES). */
-export function AttendanceTabs({ showStudents = false }: { showStudents?: boolean }) {
+/**
+ * showStudents: the Students tab, for Owners and admins only. showData: Import & export, for admins
+ * and Senior SDIs. Both as in nav.ts PAGE_RULES.
+ */
+export function AttendanceTabs({ showStudents = false, showData = false }: { showStudents?: boolean; showData?: boolean }) {
   const pathname = usePathname();
-  const tabs = showStudents ? [...TABS, { href: "/attendance/students", label: "Students" }] : TABS;
+  const tabs = [...TABS, ...(showStudents ? [{ href: "/attendance/students", label: "Students" }] : []), ...(showData ? [{ href: "/attendance/data", label: "Import & export" }] : [])];
   const navRef = useRef<HTMLElement>(null);
 
   // On a phone the bar scrolls sideways: bring the current tab into view. Only the bar scrolls, never the page.

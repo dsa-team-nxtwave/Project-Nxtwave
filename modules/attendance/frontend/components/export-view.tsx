@@ -203,7 +203,7 @@ export function ExportView({ embedded = false }: { embedded?: boolean } = {}) {
               title="No students yet"
               description="Import students first, from the Import students tab."
               action={
-                <Link href="/admin/attendance-data?tab=students" className={buttonVariants({ variant: "outline" })}>
+                <Link href="/attendance/data?tab=students" className={buttonVariants({ variant: "outline" })}>
                   Import students
                 </Link>
               }

@@ -15,7 +15,8 @@ import (
 //	owner                          everything
 //	admin                          everything except Owner-only routes (attendance analytics included)
 //	success_coach                  the staff routes below, plus attendance analytics
-//	senior_instructor, instructor  the staff routes below
+//	senior_instructor              the staff routes below, plus sheet imports and exports
+//	instructor                     the staff routes below
 //
 // Anyone else (a student, an unknown role) is refused.
 
@@ -38,9 +39,25 @@ var staffReads = map[string]bool{
 	"/api/admin/internships":      true,
 }
 
+// dataRoutes are NxtOne's DSA attendance › Import & export tab, which senior instructors use as
+// admins do: the three sheet uploads (a preview, then the commit), saving the calendar days an
+// attendance sheet adds, and the export (on screen and as Excel). Keyed "METHOD path".
+var dataRoutes = map[string]bool{
+	"POST /api/admin/imports/students":       true,
+	"POST /api/admin/imports/attendance":     true,
+	"POST /api/admin/imports/calendar":       true,
+	"PUT /api/admin/calendar/entries":        true,
+	"GET /api/admin/exports/attendance":      true,
+	"GET /api/admin/exports/attendance.xlsx": true,
+}
+
 // staffMay: what instructors, senior instructors and success coaches may call. Their one change is
-// marking a hall (PUT /api/admin/attendance); success coaches also read attendance analytics.
+// marking a hall (PUT /api/admin/attendance); success coaches also read attendance analytics, and
+// senior instructors import and export sheets (dataRoutes).
 func staffMay(role, method, path string) bool {
+	if role == "senior_instructor" && dataRoutes[method+" "+path] {
+		return true
+	}
 	switch method {
 	case http.MethodGet, http.MethodHead:
 		return staffReads[path] || (role == "success_coach" && strings.HasPrefix(path, "/api/admin/analytics"))

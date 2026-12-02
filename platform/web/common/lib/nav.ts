@@ -82,7 +82,6 @@ export const NAV: NavSection[] = [
       { href: "/admin/curriculum", label: "Question Bank", icon: "curriculum", roles: PANEL },
       // Senior SDIs message their own team.
       { href: "/admin/messages", label: "Messages", icon: "messages", roles: PANEL },
-      { href: "/admin/attendance-data", label: "DSA attendance data", icon: "import", roles: ADMINS },
       { href: "/admin/attendance-analytics", label: "DSA attendance analytics", icon: "analytics", roles: ATTENDANCE_ANALYTICS },
       { href: "/analytics", label: "Analytics", icon: "analytics", roles: ADMINS },
     ],
@@ -115,6 +114,8 @@ export function navForRole(role: Role): NavSection[] {
 const PAGE_RULES: NavItem[] = [
   // DSA attendance › Students: the attendance service lets only Owners and admins list and edit students.
   { href: "/attendance/students", label: "DSA attendance students", icon: "attendance", roles: ADMINS },
+  // DSA attendance › Import & export (sheet imports and the export): admins and Senior SDIs.
+  { href: "/attendance/data", label: "DSA attendance import & export", icon: "import", roles: PANEL },
 ];
 
 /** Longest matching nav entry for a path, used for route guards. */

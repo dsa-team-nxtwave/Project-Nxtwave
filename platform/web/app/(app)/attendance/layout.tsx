@@ -27,11 +27,11 @@ async function SourcePill() {
   return <StatusPill>Sample data · attendance service not connected</StatusPill>;
 }
 
-/** The tabs, with Students for the people who may open it (the same rule as the page guard). */
+/** The tabs, with Students and Import & export for the people who may open them (the same rules as the page guards). */
 async function Tabs() {
   await connection();
   const user = await getSessionUser();
-  return <AttendanceTabs showStudents={canAccess(user.role, "/attendance/students")} />;
+  return <AttendanceTabs showStudents={canAccess(user.role, "/attendance/students")} showData={canAccess(user.role, "/attendance/data")} />;
 }
 
 export default function AttendanceLayout({ children }: LayoutProps<"/attendance">) {
