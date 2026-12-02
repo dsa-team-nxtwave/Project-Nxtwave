@@ -103,7 +103,7 @@ function labelFor(item: NavItem, role: Role) {
 
 /**
  * Admins and super admins are the stakeholders: their sidebar leads with the analytics and reports,
- * in this order, then a line, Others (the analytics overview) and their admin tools. Only the order
+ * in this order, then a line, Analytics (the overview) and their admin tools. Only the order
  * and the grouping differ: each entry is the NAV entry with that href (its roles, its route guard).
  */
 const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; label?: string }[] }[] = [
@@ -119,7 +119,7 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
       { href: "/admin/messages" },
     ],
   },
-  { divider: true, items: [{ href: "/analytics", label: "Others" }] },
+  { divider: true, items: [{ href: "/analytics" }] },
   {
     label: "Admin tools",
     items: [
