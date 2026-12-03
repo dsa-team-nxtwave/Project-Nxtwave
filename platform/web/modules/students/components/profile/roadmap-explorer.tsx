@@ -70,11 +70,10 @@ export function RoadmapExplorer({ columns, explore, history }: { columns: Roadma
             const isCleared = c.state === "cleared";
             const selected = sel.level === c.level;
             const next = columns[i + 1];
-            // The line out of this level: done (solid) when the next level is reached, dotted into the next
-            // level from the current one, grey further on. The line in is the previous level's line out.
+            // The line from this level's circle to the next one, drawn in one piece (so a dotted line's dots stay
+            // evenly spaced): solid when the next level is reached, dotted from the current level to the next,
+            // grey further on. Columns are equal width, so it is one column wide, starting at this circle's centre.
             const lineOut = !next ? null : next.state !== "future" ? "done" : isCurrent ? "next" : "ahead";
-            const prev = columns[i - 1];
-            const lineIn = !prev ? null : c.state !== "future" ? "done" : prev.state === "current" ? "next" : "ahead";
             const lineClass = (kind: string) =>
               kind === "done" ? "border-t-[3px] border-primary" : kind === "next" ? "border-t-[3px] border-dotted border-primary/70" : "border-t-2 border-border";
             const circle = (
@@ -97,11 +96,10 @@ export function RoadmapExplorer({ columns, explore, history }: { columns: Roadma
             );
             const inProgress = c.topics.filter((t) => t.state === "current");
             return (
-              <li key={c.level} className="flex min-w-0 flex-1 flex-col items-center px-1.5">
+              <li key={c.level} className="flex min-w-0 flex-1 flex-col items-center">
                 {/* The circle on the line. */}
                 <div className="relative flex w-full justify-center">
-                  {lineIn ? <span aria-hidden="true" className={cn("absolute top-5 right-1/2 left-0", lineClass(lineIn))} /> : null}
-                  {lineOut ? <span aria-hidden="true" className={cn("absolute top-5 right-0 left-1/2", lineClass(lineOut))} /> : null}
+                  {lineOut ? <span aria-hidden="true" className={cn("absolute top-5 left-1/2 w-full", lineClass(lineOut))} /> : null}
                   {c.canOpen ? (
                     <button
                       type="button"
@@ -120,7 +118,7 @@ export function RoadmapExplorer({ columns, explore, history }: { columns: Roadma
                 {/* Its name, topics and dates; the current level sits in a highlighted card. */}
                 <div
                   className={cn(
-                    "mt-2 flex w-full flex-1 flex-col gap-2 rounded-xl p-2",
+                    "mx-1.5 mt-2 flex w-[calc(100%-0.75rem)] flex-1 flex-col gap-2 rounded-xl p-2",
                     isCurrent && "border border-primary/40 bg-primary/5 shadow-sm",
                     isCurrent && selected && "ring-2 ring-primary",
                   )}
