@@ -1504,6 +1504,21 @@ function toStudentRequest(r: ItemRow, feedback: Map<string, StudentRequest["feed
 }
 
 /**
+ * What a student can pick in a request: every live subtopic, plus every live topic that has no live
+ * subtopics (Level 0's topics, String, Sorting, Graphs …) as a whole topic with subtopic "". Topic ids
+ * ("t-…") and subtopic ids ("s-…") never clash. Filter on c.id / c.level; order by c.level, c.tpos, c.spos.
+ */
+const CHOICES_SQL = `SELECT c.id, c.level, c.topic, c.subtopic FROM (
+    SELECT su.id, t.level, t.name AS topic, su.name AS subtopic, t.position AS tpos, su.position AS spos
+    FROM core.curriculum_subtopics su JOIN core.curriculum_topics t ON t.id = su.topic_id
+    WHERE NOT su.archived AND NOT t.archived
+    UNION ALL
+    SELECT t.id, t.level, t.name, '', t.position, 0
+    FROM core.curriculum_topics t
+    WHERE NOT t.archived AND NOT EXISTS (SELECT 1 FROM core.curriculum_subtopics su WHERE su.topic_id = t.id AND NOT su.archived)
+  ) c`;
+
+/**
  * COOLDOWN_DAYS after the last completed interaction: the time the next request may be raised, or null
  * when it may be raised now (no recent completion, or an unused exception). With lockException, the
  * exception that lets it through is locked and returned so the caller can use it up.
@@ -1543,11 +1558,7 @@ export async function studentView(student: StudentUser): Promise<StudentView | n
       [student.niatId],
     ),
     // Topics of the student's level and every level below it: a request may be for any of them.
-    db.query<{ id: string; level: number; topic: string; subtopic: string }>(
-      `SELECT su.id, t.level, t.name AS topic, su.name AS subtopic FROM core.curriculum_subtopics su JOIN core.curriculum_topics t ON t.id = su.topic_id
-       WHERE t.level <= $1 AND NOT su.archived AND NOT t.archived ORDER BY t.level, t.position, su.position`,
-      [basics.level],
-    ),
+    db.query<{ id: string; level: number; topic: string; subtopic: string }>(`${CHOICES_SQL} WHERE c.level <= $1 ORDER BY c.level, c.tpos, c.spos`, [basics.level]),
     basics.poc
       ? db
           .query<SlotRow>(
@@ -1582,7 +1593,7 @@ function studentGuard(student: StudentUser): Fail | null {
 }
 
 /**
- * Raise a request: a POC, no other open request, the cooldown, 1–5 topics of one level (the student's
+ * Raise a request: a POC, no other open request, the cooldown, one topic (1–5 of its subtopics, or the whole topic when it has none) of one level (the student's
  * own or any below it, e.g. a Level 3 student may ask about Level 0, 1, 2 or 3), and a free seat in one
  * of their POC's slots (or the open queue). Without `level`, the level of the picked topics.
  */
@@ -1606,14 +1617,16 @@ export async function raiseRequest(student: StudentUser, input: { subtopicIds: s
     if (input.level !== undefined && (!Number.isInteger(input.level) || input.level < 0 || input.level > basics.level))
       stop("BAD_TOPICS", `Pick a level from 0 to ${basics.level}.`);
     const { rows: picked } = await db.query<{ id: string; level: number; topic: string; subtopic: string }>(
-      `SELECT su.id, t.level, t.name AS topic, su.name AS subtopic FROM core.curriculum_subtopics su JOIN core.curriculum_topics t ON t.id = su.topic_id
-       WHERE su.id = ANY($1::text[]) AND t.level <= $2 AND NOT su.archived AND NOT t.archived`,
+      `${CHOICES_SQL} WHERE c.id = ANY($1::text[]) AND c.level <= $2`,
       [ids, basics.level],
     );
     if (picked.length !== ids.length) stop("BAD_TOPICS", "Some topics aren't available for your level any more. Pick again.");
     // One request, one level: the topics all come from the level picked.
     const level = input.level ?? picked[0].level;
     if (picked.some((p) => p.level !== level)) stop("BAD_TOPICS", "Pick topics from one level only.");
+    // One request, one topic: 1 or more of its subtopics, or the whole topic when it has none.
+    if (picked.some((p) => p.topic !== picked[0].topic)) stop("BAD_TOPICS", "Pick one topic, then its subtopics.");
+    if (picked.length > 1 && picked.some((p) => !p.subtopic)) stop("BAD_TOPICS", "Pick one topic, then its subtopics.");
     let slotId: string | null = null;
     let slotLabel = "";
     if (input.slotId) {
@@ -1644,7 +1657,8 @@ export async function raiseRequest(student: StudentUser, input: { subtopicIds: s
     await db.query(
       `INSERT INTO core.interaction_request_topics (request_id, position, subtopic_id, level, topic, subtopic)
        SELECT $1::bigint, x.pos, x.sid, x.level, x.topic, x.subtopic FROM jsonb_to_recordset($2::jsonb) AS x(pos int, sid text, level int, topic text, subtopic text)`,
-      [id, JSON.stringify(ordered.map((p, i) => ({ pos: i + 1, sid: p.id, level: p.level, topic: p.topic, subtopic: p.subtopic })))],
+      // A whole topic (no subtopics) has no subtopic_id and an empty subtopic.
+      [id, JSON.stringify(ordered.map((p, i) => ({ pos: i + 1, sid: p.subtopic ? p.id : null, level: p.level, topic: p.topic, subtopic: p.subtopic })))],
     );
     if (slotId) {
       await db.query(

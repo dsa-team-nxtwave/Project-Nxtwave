@@ -19,6 +19,7 @@ import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
 import { listBlocks } from "@nxtone/interactions-ui/curriculum/blocks";
 import { InteractionForm, type FormStudent } from "@nxtone/interactions-ui/components/interaction-form";
 import { requestForLogging } from "@nxtone/interactions-ui/requests/data";
+import { topicLabel } from "@nxtone/interactions-ui/requests/lib/types";
 import { StudentLookup } from "@nxtone/interactions-ui/components/student-lookup";
 import { listInteractions } from "@nxtone/interactions-ui/data";
 import { canLogFor } from "@nxtone/interactions-ui/lib/permissions";
@@ -103,8 +104,8 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
       ? {
           id: fromRequest.id,
           topic: fromRequest.topics[0]?.topic ?? null,
-          subtopics: fromRequest.topics.filter((t) => t.topic === fromRequest.topics[0]?.topic).map((t) => t.subtopic),
-          label: fromRequest.topics.map((t) => `${t.topic} › ${t.subtopic}`).join(", ") || "no topics",
+          subtopics: fromRequest.topics.filter((t) => t.topic === fromRequest.topics[0]?.topic).flatMap((t) => (t.subtopic ? [t.subtopic] : [])),
+          label: fromRequest.topics.map(topicLabel).join(", ") || "no topics",
         }
       : undefined;
   const isMine = canLogFor(user, student);
