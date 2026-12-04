@@ -9,8 +9,10 @@ Date : 14 Nov 2026
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { ChevronDown } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 import { cn } from "@/common/lib/utils";
 import type { NavSection } from "@/common/lib/nav";
 import { NavIcon } from "@/modules/shell/nav-icon";
@@ -46,6 +48,70 @@ function Count({ n }: { n: number }) {
   );
 }
 
+/** Links under a sidebar link (e.g. Analytics › Regular / Extra classes); hidden when the sidebar is folded. */
+function SubLinks({ items, pathname }: { items: { href: string; label: string }[]; pathname: string | null }) {
+  return (
+    <div className="sb-hide ml-5.5 flex flex-col gap-0.5 border-l border-border pl-2">
+      {items.map((sub) => {
+        const on = pathname === sub.href;
+        return (
+          <Link
+            key={sub.href}
+            href={sub.href}
+            prefetch={true}
+            aria-current={on ? "page" : undefined}
+            className={cn(
+              "flex min-h-9 items-center rounded-md px-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+              on && "font-semibold text-sidebar-accent-foreground",
+            )}
+          >
+            {sub.label}
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * A sidebar link with links under it, as a dropdown: the row opens and closes the list (open while on one of its
+ * pages). With the sidebar folded the list can't show, so the icon is the plain link (`folded`) instead.
+ */
+function NavGroup({ item, active, pathname, folded }: { item: NavSection["items"][number]; active: boolean; pathname: string; folded: React.ReactElement }) {
+  const [open, setOpen] = useState(active);
+  // Opening one of its pages from elsewhere (a link, the back button) opens the list.
+  const [wasActive, setWasActive] = useState(active);
+  if (active !== wasActive) {
+    setWasActive(active);
+    if (active) setOpen(true);
+  }
+  const listId = `nav-group-${item.href.replace(/\W+/g, "-")}`;
+  return (
+    <div className="flex flex-col gap-0.5">
+      <div className="sb-only">{folded}</div>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen(!open)}
+        className={cn(
+          "sb-hide relative flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium text-sidebar-foreground transition-colors hover:bg-muted hover:text-foreground",
+          active && "bg-sidebar-accent font-semibold text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+        )}
+      >
+        <NavIcon name={item.icon} className="size-[18px] shrink-0" />
+        <span className="flex-1">{item.label}</span>
+        <ChevronDown aria-hidden="true" className={cn("size-4 shrink-0 transition-transform duration-150", open && "rotate-180")} />
+      </button>
+      {open ? (
+        <div id={listId}>
+          <SubLinks items={item.children ?? []} pathname={pathname} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** Sidebar links. Reads the pathname, so the shell renders it inside <Suspense>. */
 export function SideNavLinks({ sections, counts: serverCounts }: { sections: NavSection[]; counts?: Record<string, number> }) {
   const pathname = usePathname();
@@ -64,7 +130,7 @@ export function SideNavLinks({ sections, counts: serverCounts }: { sections: Nav
           ) : null}
           {section.items.map((item) => {
             const active = isActive(pathname, item.href);
-            return (
+            const link = (
               <Link
                 key={item.href}
                 href={item.href}
@@ -89,6 +155,7 @@ export function SideNavLinks({ sections, counts: serverCounts }: { sections: Nav
                 )}
               </Link>
             );
+            return item.children?.length ? <NavGroup key={item.href} item={item} active={active} pathname={pathname} folded={link} /> : link;
           })}
         </div>
       ))}
@@ -109,15 +176,16 @@ export function SideNavLinksFallback({ sections }: { sections: NavSection[] }) {
             </span>
           ) : null}
           {section.items.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              title={item.label}
-              className="sb-center flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm font-medium text-sidebar-foreground"
-            >
-              <NavIcon name={item.icon} className="size-[18px] shrink-0" />
-              <span className="sb-hide">{item.label}</span>
-            </Link>
+            <div key={item.href} className="flex flex-col gap-0.5">
+              <Link
+                href={item.href}
+                title={item.label}
+                className="sb-center flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm font-medium text-sidebar-foreground"
+              >
+                <NavIcon name={item.icon} className="size-[18px] shrink-0" />
+                <span className="sb-hide">{item.label}</span>
+              </Link>
+            </div>
           ))}
         </div>
       ))}

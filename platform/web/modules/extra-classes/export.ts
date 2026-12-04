@@ -6,7 +6,8 @@ Date : 04 Dec 2026
 
 */
 
-import { CLASS_TIME, percent, xcBatchName } from "@/modules/extra-classes/batches";
+import type { Tally, XcAnalytics } from "@/modules/extra-classes/analytics";
+import { CLASS_TIME, percent, XC_BATCHES, xcBatchName } from "@/modules/extra-classes/batches";
 import type { XcClass, XcStudentStat } from "@/modules/extra-classes/history";
 
 /**
@@ -78,4 +79,61 @@ export async function downloadHistory(batch: number, classes: XcClass[], student
   };
 
   await writeXlsxFile([classSheet, studentSheet, registerSheet]).toFile(`Extra Classes - ${name} - ${stamp()}.xlsx`);
+}
+
+/** DSA Attendance Analytics › Extra classes to Excel: By batch, By day and Students (lowest attendance first). */
+export async function downloadAnalytics(a: XcAnalytics, period: string) {
+  const { default: writeXlsxFile } = await import("write-excel-file/browser");
+  const num = (n: number) => ({ value: n, type: Number, align: "center" as const });
+
+  const batchSheet = {
+    sheet: "By batch",
+    data: [
+      head(["Batch", "Students", "Classes", "Present", "Absent", "Attendance (%)", "Today"]),
+      ...a.batches.map((b) => [
+        { value: xcBatchName(b.batch) },
+        num(b.students),
+        num(b.classes),
+        num(b.present),
+        num(b.absent),
+        pct(b.percent),
+        { value: b.today ? `${b.today.present} present · ${b.today.absent} absent` : "Not marked" },
+      ]),
+      [{ value: "All", fontWeight: "bold" as const }, num(a.overall.students), num(a.overall.classes), num(a.overall.present), num(a.overall.absent), pct(a.overall.percent), { value: "" }],
+    ],
+    columns: [14, 10, 10, 10, 10, 14, 26].map((width) => ({ width })),
+    stickyRowsCount: 1,
+  };
+
+  const cell = (t: Tally | null) => (t ? { value: `${t.present} / ${t.present + t.absent} (${t.percent ?? 0}%)`, align: "center" as const } : { value: "Not marked", align: "center" as const });
+  const daySheet = {
+    sheet: "By day",
+    data: [
+      head(["Date", ...XC_BATCHES.map((b) => `${b.name} (present / marked)`), "All (%)"]),
+      ...a.days.map((d) => [{ value: day(d.date), type: Date, format: "dd mmm yyyy" }, ...XC_BATCHES.map((b) => cell(d.cells[b.n])), pct(d.all.percent)]),
+    ],
+    columns: [14, 24, 24, 24, 10].map((width) => ({ width })),
+    stickyRowsCount: 1,
+  };
+
+  const studentSheet = {
+    sheet: "Students",
+    data: [
+      head(["NIAT ID", "Name", "Batch", "College", "Section", "Classes attended", "Classes held", "Attendance (%)"]),
+      ...a.students.map((s) => [
+        { value: s.niatId },
+        { value: s.name },
+        { value: xcBatchName(s.batch) },
+        { value: s.college },
+        { value: s.section },
+        num(s.attended),
+        num(s.held),
+        pct(s.percent),
+      ]),
+    ],
+    columns: [15, 30, 12, 10, 10, 12, 12, 14].map((width) => ({ width })),
+    stickyRowsCount: 1,
+  };
+
+  await writeXlsxFile([batchSheet, daySheet, studentSheet]).toFile(`Extra Classes Analytics - ${period} - ${stamp()}.xlsx`);
 }

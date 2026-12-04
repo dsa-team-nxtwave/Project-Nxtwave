@@ -36,6 +36,8 @@ export type NavItem = {
   label: string;
   icon: NavIcon;
   roles: readonly Role[];
+  /** Links shown under this one in the sidebar (same access as it); each is highlighted on its exact path. */
+  children?: { href: string; label: string }[];
 };
 
 export type NavSection = {
@@ -54,7 +56,7 @@ const ADMINS: readonly Role[] = ["owner", "admin"];
 const SUPER_ADMIN: readonly Role[] = ["owner"];
 /** Attendance analytics: Owners and success coaches. */
 const ATTENDANCE_ANALYTICS: readonly Role[] = ["owner", "admin", "success_coach"];
-/** Extra Classes (modules/extra-classes): admins, Senior SDIs and SDIs mark any batch. */
+/** Extra Classes (modules/extra-classes): admins, Senior SDIs and SDIs mark any batch. Opened from DSA Attendance › Mark Hall. */
 const EXTRA_CLASSES: readonly Role[] = ["owner", "admin", "senior_instructor", "instructor"];
 
 /** Single source for the sidebar and for route access checks. */
@@ -66,8 +68,6 @@ export const NAV: NavSection[] = [
       { href: "/my-students", label: "My Students", icon: "students", roles: ["senior_instructor"] },
       { href: "/students", label: "Students", icon: "students", roles: EVERYONE },
       { href: "/attendance", label: "DSA Attendance", icon: "attendance", roles: EVERYONE },
-      // Extra Classes: its own Titan / Platinum / Diamond lists (uploaded sheet), one class a day, 5:00–6:30 PM.
-      { href: "/extra-classes", label: "Extra Classes", icon: "extraclass", roles: EXTRA_CLASSES },
       { href: "/interactions", label: "Interactions", icon: "interactions", roles: EVERYONE },
       // Requests students raise for an interaction; each role sees its own queue (modules/interactions/frontend/requests).
       { href: "/interaction-requests", label: "Interaction Requests", icon: "requests", roles: EVERYONE },
@@ -89,7 +89,17 @@ export const NAV: NavSection[] = [
       { href: "/admin/curriculum", label: "Question Bank", icon: "curriculum", roles: PANEL },
       // Senior SDIs message their own team.
       { href: "/admin/messages", label: "Messages", icon: "messages", roles: PANEL },
-      { href: "/admin/attendance-analytics", label: "DSA Attendance Analytics", icon: "analytics", roles: ATTENDANCE_ANALYTICS },
+      // Regular: hall attendance (the attendance service). Extra classes: Titan / Platinum / Diamond (modules/extra-classes).
+      {
+        href: "/admin/attendance-analytics",
+        label: "DSA Attendance Analytics",
+        icon: "analytics",
+        roles: ATTENDANCE_ANALYTICS,
+        children: [
+          { href: "/admin/attendance-analytics", label: "Regular" },
+          { href: "/admin/attendance-analytics/extra-classes", label: "Extra classes" },
+        ],
+      },
     ],
   },
   {
@@ -127,9 +137,8 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
     label: "Admin Tools",
     items: [
       { href: "/students" },
-      // Mark hall, Calendar, Terms, Internships, Students, Import & export.
+      // Mark hall (with the Extra Classes batches under it), Calendar, Terms, Internships, Students, Import & export.
       { href: "/attendance", label: "DSA Attendance" },
-      { href: "/extra-classes" },
       { href: "/log-interaction" },
       { href: "/admin/assignments" },
       { href: "/admin/staff" },
@@ -171,6 +180,8 @@ const PAGE_RULES: NavItem[] = [
   { href: "/attendance/students", label: "DSA Attendance Students", icon: "attendance", roles: ADMINS },
   // DSA attendance › Import & export (sheet imports and the export): admins and Senior SDIs.
   { href: "/attendance/data", label: "DSA Attendance Import & Export", icon: "import", roles: PANEL },
+  // DSA attendance › Extra Classes (the batch cards under Mark Hall): admins, Senior SDIs and SDIs; not success coaches.
+  { href: "/attendance/extra-classes", label: "Extra Classes", icon: "extraclass", roles: EXTRA_CLASSES },
 ];
 
 /** Longest matching nav entry for a path, used for route guards. */

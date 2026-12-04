@@ -65,7 +65,7 @@ export function HistoryView({ batch, batchKey, classes, students }: { batch: num
                 {classes.map((c) => (
                   <tr key={c.date} className="border-t border-muted">
                     <td className="px-3 py-1.5">
-                      <Link href={`/extra-classes?batch=${batchKey}&date=${c.date}`} className="font-semibold text-accent-strong hover:underline">
+                      <Link href={`/attendance/extra-classes?batch=${batchKey}&date=${c.date}`} className="font-semibold text-accent-strong hover:underline">
                         {formatDate(c.date)}
                       </Link>
                     </td>

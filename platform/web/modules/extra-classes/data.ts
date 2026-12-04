@@ -15,6 +15,7 @@ import { getDb } from "@/common/db/pool";
 import { readTable } from "@/modules/admin/assignments-data";
 import { isXcBatchNo, parseBatchCell, XC_BATCHES, xcBatchName, type XcBatchNo } from "@/modules/extra-classes/batches";
 import type { XcClass, XcStudent } from "@/modules/extra-classes/history";
+import type { XcDayClass, XcMember } from "@/modules/extra-classes/analytics";
 
 /**
  * Extra Classes (migration 20261208000001_extra_classes): its own Titan / Platinum / Diamond lists from the
@@ -130,6 +131,27 @@ export async function batchHistory(batch: XcBatchNo): Promise<{ classes: XcClass
     classes: rows.map(toClass),
     former: former.rows.map((r) => ({ niatId: r.niat_id, name: r.name, college: r.college, section: r.section })),
   };
+}
+
+/** Every batch's saved classes from `from` (null = all), for DSA Attendance Analytics › Extra classes. */
+export async function classesSince(from: string | null): Promise<XcDayClass[]> {
+  const { rows } = await getDb().query<{ batch: XcBatchNo; date: string; present: string[]; absent: string[] }>(
+    `SELECT batch, class_date::text AS date, present, absent FROM extra_classes.classes
+      WHERE $1::date IS NULL OR class_date >= $1::date ORDER BY class_date DESC, batch`,
+    [from],
+  );
+  return rows;
+}
+
+/** Everyone in a batch now (still active on the dashboard), with their batch. */
+export async function allMembers(): Promise<XcMember[]> {
+  const { rows } = await getDb().query<{ niat_id: string; name: string; college: string; section: string; batch: XcBatchNo }>(
+    `SELECT m.niat_id, s.full_name AS name, s.college, s.section, m.batch
+       FROM extra_classes.members m JOIN core.students s USING (niat_id)
+      WHERE s.status = 'active'
+      ORDER BY m.batch, s.full_name, m.niat_id`,
+  );
+  return rows.map((r) => ({ niatId: r.niat_id, name: r.name, college: r.college, section: r.section, batch: r.batch }));
 }
 
 // ---------------------------------------------------------------- marking

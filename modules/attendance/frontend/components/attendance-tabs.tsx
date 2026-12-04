@@ -48,8 +48,11 @@ export function AttendanceTabs({ showStudents = false, showData = false }: { sho
       className="flex gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--color-border)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {tabs.map((tab) => {
-        // Students stays highlighted on a student's own page.
-        const active = pathname === tab.href || (tab.href === "/attendance/students" && pathname.startsWith(tab.href + "/"));
+        // Students stays highlighted on a student's own page; Mark Hall on Extra Classes (opened from its batch cards).
+        const active =
+          pathname === tab.href ||
+          (tab.href === "/attendance/students" && pathname.startsWith(tab.href + "/")) ||
+          (tab.href === "/attendance" && pathname.startsWith("/attendance/extra-classes"));
         return (
           <Link
             key={tab.href}

@@ -16,7 +16,7 @@ import { Button } from "@/common/ui/button";
 export function DayPicker({ batchKey, date, today }: { batchKey: string; date: string; today: string }) {
   const router = useRouter();
   const go = (d: string) => {
-    if (isRealDate(d) && d <= today) router.push(`/extra-classes?batch=${batchKey}&date=${d}`);
+    if (isRealDate(d) && d <= today) router.push(`/attendance/extra-classes?batch=${batchKey}&date=${d}`);
   };
   return (
     <div className="flex flex-wrap items-center gap-2">

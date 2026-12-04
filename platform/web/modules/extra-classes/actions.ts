@@ -16,6 +16,11 @@ import { applyUpload, previewUpload, saveClass, type UploadPreview, type XcResul
 const MAX_UPLOAD = 2 * 1024 * 1024;
 const ids = z.array(z.string().max(20)).max(3000);
 
+/** The pages that show Extra Classes: its own page, the batch cards under Mark Hall, and the analytics. */
+function refresh() {
+  for (const path of ["/attendance/extra-classes", "/attendance", "/admin/attendance-analytics/extra-classes"]) revalidatePath(path);
+}
+
 /** Saves one batch's class for a day (permissions and the batch list are checked in saveClass). */
 export async function saveClassAction(input: unknown): Promise<XcResult> {
   const blocked = await viewOnly(); // read-only while viewing as someone
@@ -25,7 +30,7 @@ export async function saveClassAction(input: unknown): Promise<XcResult> {
     .safeParse(input);
   if (!parsed.success) return { ok: false, error: "Reload the page and mark again." };
   const result = await saveClass(await getSessionUser(), parsed.data);
-  if (result.ok) revalidatePath("/extra-classes");
+  if (result.ok) refresh();
   return result;
 }
 
@@ -49,6 +54,6 @@ export async function applyUploadAction(entries: unknown): Promise<XcResult> {
     .safeParse(entries);
   if (!parsed.success) return { ok: false, error: "Check the file again." };
   const result = await applyUpload(await getSessionUser(), parsed.data);
-  if (result.ok) revalidatePath("/extra-classes");
+  if (result.ok) refresh();
   return result;
 }
