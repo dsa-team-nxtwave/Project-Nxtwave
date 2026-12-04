@@ -10,6 +10,7 @@ import {
   BookOpen,
   CircleHelp,
   CalendarCheck,
+  CalendarPlus,
   ChartColumn,
   FileDown,
   FileUp,
@@ -52,6 +53,7 @@ const ICONS = {
   doubts: CircleHelp,
   import: FileUp,
   export: FileDown,
+  extraclass: CalendarPlus,
 } satisfies Record<NavIconName, React.ComponentType<LucideProps>>;
 
 export function NavIcon({ name, ...props }: { name: NavIconName } & LucideProps) {

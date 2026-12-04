@@ -28,7 +28,8 @@ export type NavIcon =
   | "export"
   | "topk"
   | "requests"
-  | "doubts";
+  | "doubts"
+  | "extraclass";
 
 export type NavItem = {
   href: string;
@@ -53,6 +54,8 @@ const ADMINS: readonly Role[] = ["owner", "admin"];
 const SUPER_ADMIN: readonly Role[] = ["owner"];
 /** Attendance analytics: Owners and success coaches. */
 const ATTENDANCE_ANALYTICS: readonly Role[] = ["owner", "admin", "success_coach"];
+/** Extra Classes (modules/extra-classes): admins, Senior SDIs and SDIs mark any batch. */
+const EXTRA_CLASSES: readonly Role[] = ["owner", "admin", "senior_instructor", "instructor"];
 
 /** Single source for the sidebar and for route access checks. */
 export const NAV: NavSection[] = [
@@ -63,6 +66,8 @@ export const NAV: NavSection[] = [
       { href: "/my-students", label: "My Students", icon: "students", roles: ["senior_instructor"] },
       { href: "/students", label: "Students", icon: "students", roles: EVERYONE },
       { href: "/attendance", label: "DSA Attendance", icon: "attendance", roles: EVERYONE },
+      // Extra Classes: its own Titan / Platinum / Diamond lists (uploaded sheet), one class a day, 5:00–6:30 PM.
+      { href: "/extra-classes", label: "Extra Classes", icon: "extraclass", roles: EXTRA_CLASSES },
       { href: "/interactions", label: "Interactions", icon: "interactions", roles: EVERYONE },
       // Requests students raise for an interaction; each role sees its own queue (modules/interactions/frontend/requests).
       { href: "/interaction-requests", label: "Interaction Requests", icon: "requests", roles: EVERYONE },
@@ -124,6 +129,7 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
       { href: "/students" },
       // Mark hall, Calendar, Terms, Internships, Students, Import & export.
       { href: "/attendance", label: "DSA Attendance" },
+      { href: "/extra-classes" },
       { href: "/log-interaction" },
       { href: "/admin/assignments" },
       { href: "/admin/staff" },
