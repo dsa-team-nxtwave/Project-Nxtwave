@@ -64,7 +64,11 @@ export const TAG_LABEL: Record<PerformanceTag, string> = { needs_support: "Needs
 export const MIN_REASON = 10;
 export const MAX_TOPICS = 5;
 
+/** subtopic is "" when the student picked a whole topic (one with no subtopics, e.g. Level 0 "Loops"). */
 export type RequestTopic = { subtopicId: string | null; level: number; topic: string; subtopic: string };
+
+/** "Arrays › Kadane's Algo", or just "Loops" for a whole topic. */
+export const topicLabel = (t: { topic: string; subtopic: string }) => (t.subtopic ? `${t.topic} › ${t.subtopic}` : t.topic);
 export type Slot = {
   id: string;
   hostId: string;
@@ -263,6 +267,7 @@ export type StudentRequest = {
   feedback: { at: string; author: string; tag: PerformanceTag; message: string }[];
 };
 
+/** A subtopic (id "s-…"), or a whole topic that has no subtopics (id "t-…", subtopic ""). */
 export type TopicChoice = { id: string; level: number; topic: string; subtopic: string };
 
 export type StudentView = {

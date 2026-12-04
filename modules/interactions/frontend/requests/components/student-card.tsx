@@ -20,7 +20,7 @@ export async function StudentRequestsCard({ student }: { student: StudentUser })
   if (!v) return null;
   const open = v.open;
   const line = open
-    ? `${open.topics.map((t) => t.subtopic).join(", ")} · with ${open.pocName}${
+    ? `${open.topics.map((t) => t.subtopic || t.topic).join(", ")} · with ${open.pocName}${
         open.status === "postponed" && open.postponedUntil
           ? ` · postponed to ${at(open.postponedUntil)}`
           : open.slotPassed

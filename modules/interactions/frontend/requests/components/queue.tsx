@@ -31,6 +31,7 @@ import {
   STATUS_LABEL,
   TAG_LABEL,
   TAGS,
+  topicLabel,
   type Done,
   type QueueItem,
   type RequestDetail,
@@ -108,7 +109,7 @@ export function QueueCard({ item, onOpen, showPoc, now }: { item: QueueItem; onO
         <span className="flex flex-wrap gap-1">
           {item.topics.map((t, i) => (
             <span key={i} className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-sidebar-foreground">
-              {t.topic} › {t.subtopic}
+              {topicLabel(t)}
             </span>
           ))}
         </span>
@@ -419,7 +420,7 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
       <div className="flex flex-col gap-4 px-4 pb-6 text-[13px]">
         <dl className="rounded-lg border border-border bg-card px-3 py-2">
           <Row label="Level">{item.level ?? "—"}</Row>
-          <Row label="Topics">{item.topics.map((t) => `${t.topic} › ${t.subtopic}`).join(", ") || "—"}</Row>
+          <Row label="Topics">{item.topics.map(topicLabel).join(", ") || "—"}</Row>
           <Row label="Slot">{item.slot ? slotLabel(item.slot) : "Open queue"}</Row>
           {item.position ? <Row label="Queue position">#{item.position} with {item.sdiName}</Row> : null}
           {item.slotPassed ? (

@@ -50,7 +50,7 @@ import { SlotsPanel } from "@nxtone/interactions-ui/requests/components/slots";
 import { CooldownsPanel } from "@nxtone/interactions-ui/requests/components/cooldowns";
 import { SetupNotice } from "@nxtone/interactions-ui/requests/components/setup-notice";
 import { at, slotLabel } from "@nxtone/interactions-ui/requests/components/format";
-import { REQUEST_STATUSES, STATUS_LABEL } from "@nxtone/interactions-ui/requests/lib/types";
+import { REQUEST_STATUSES, STATUS_LABEL, topicLabel } from "@nxtone/interactions-ui/requests/lib/types";
 
 export const metadata = { title: "Interaction Requests" };
 
@@ -663,7 +663,7 @@ async function AdminTable({ user, params, keepAll }: { user: SessionUser; params
                   </td>
                   <td className="max-w-72 border-b border-muted px-3 py-2.5">
                     <span className="font-semibold">Level {r.level ?? "—"}</span>
-                    <div className="text-xs text-muted-foreground">{r.topics.map((t) => `${t.topic} › ${t.subtopic}`).join(", ")}</div>
+                    <div className="text-xs text-muted-foreground">{r.topics.map(topicLabel).join(", ")}</div>
                   </td>
                   <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap">{r.sdiName}</td>
                   <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap">{r.seniorName ?? <span className="text-muted-foreground">None</span>}</td>

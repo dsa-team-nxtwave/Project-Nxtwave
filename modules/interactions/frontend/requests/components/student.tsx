@@ -15,13 +15,14 @@ import { toast } from "sonner";
 import { StatusPill } from "@/common/components/chips";
 import { useConfirm } from "@/common/components/confirm";
 import { EmptyState } from "@/common/components/empty-state";
+import { selectClass } from "@/common/components/search-field";
 import { Button } from "@/common/ui/button";
 import { Skeleton } from "@/common/ui/skeleton";
 import { Textarea } from "@/common/ui/textarea";
 import { cn } from "@/common/lib/utils";
 import { cancelRequestAction, markReadyAction, postponeOwnAction, raiseRequestAction, rateAction } from "../actions";
 import { COOLDOWN_DAYS, MAX_POSTPONE_DAYS } from "../lib/lifecycle";
-import { MAX_TOPICS, STUDENT_STATUS, TAG_LABEL, TAGS, type Done, type StudentRequest, type StudentView } from "../lib/types";
+import { MAX_TOPICS, STUDENT_STATUS, TAG_LABEL, TAGS, topicLabel, type Done, type StudentRequest, type StudentView } from "../lib/types";
 import { at, slotLabel } from "./format";
 
 /*
@@ -40,7 +41,7 @@ function Topics({ r }: { r: Pick<StudentRequest, "topics"> }) {
     <span className="flex flex-wrap gap-1">
       {r.topics.map((t, i) => (
         <span key={i} className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-sidebar-foreground">
-          {t.topic} › {t.subtopic}
+          {topicLabel(t)}
         </span>
       ))}
     </span>
@@ -394,8 +395,17 @@ function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boo
   // Their own level or any below it; their own is picked first.
   const [level, setLevel] = useState(view.level);
   const levels = Array.from({ length: view.level + 1 }, (_, i) => i);
+  // One topic per request: pick it from the dropdown, then 1 or more of its subtopics. A topic with no
+  // subtopics (Level 0's, String, Graphs …) is the whole pick on its own.
+  const [topic, setTopic] = useState("");
   const shown = view.topics.filter((t) => t.level === level);
-  const groups = [...new Set(shown.map((t) => t.topic))].map((topic) => ({ topic, items: shown.filter((t) => t.topic === topic) }));
+  const topicNames = [...new Set(shown.map((t) => t.topic))];
+  const subs = shown.filter((t) => t.topic === topic && t.subtopic);
+  const pickTopic = (name: string) => {
+    setTopic(name);
+    const whole = shown.find((t) => t.topic === name && !t.subtopic);
+    setPicked(whole ? [whole.id] : []);
+  };
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= MAX_TOPICS ? p : [...p, id]));
   const bookable = view.slots.filter((s) => s.status === "open" && !s.past);
 
@@ -434,6 +444,7 @@ function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boo
                   onChange={() => {
                     // Topics belong to one level, so switching clears the picks.
                     setLevel(l);
+                    setTopic("");
                     setPicked([]);
                   }}
                 />
@@ -445,39 +456,50 @@ function RaiseForm({ view, pending, onRaise }: { view: StudentView; pending: boo
         </fieldset>
       ) : null}
 
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-medium">
-          Topics <span className="font-normal text-muted-foreground">(1 to {MAX_TOPICS} · {picked.length} picked)</span>
-        </legend>
-        {groups.length ? (
-          groups.map((g) => (
-            <div key={g.topic} className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">{g.topic}</span>
-              <div className="flex flex-wrap gap-1.5">
-                {g.items.map((t) => {
-                  const on = picked.includes(t.id);
-                  const full = !on && picked.length >= MAX_TOPICS;
-                  return (
-                    <label
-                      key={t.id}
-                      className={cn(
-                        "flex min-h-9 cursor-pointer items-center gap-2 rounded-full border px-3 text-[13px] font-medium",
-                        on ? "border-primary bg-primary/10 text-foreground" : "border-input bg-card text-sidebar-foreground hover:bg-muted",
-                        full && "cursor-not-allowed opacity-50",
-                      )}
-                    >
-                      <input type="checkbox" className="size-4 accent-primary" checked={on} disabled={full} onChange={() => toggle(t.id)} />
-                      {t.subtopic}
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          ))
-        ) : (
-          <p className="text-sm text-muted-foreground">No topics are set up for Level {level} yet. Pick another level or ask your POC.</p>
-        )}
-      </fieldset>
+      {topicNames.length ? (
+        <label className="flex flex-col gap-1.5 text-sm font-medium">
+          Topic
+          <select className={cn(selectClass, "w-full max-w-sm")} value={topic} onChange={(e) => pickTopic(e.target.value)} required>
+            <option value="" disabled>
+              Pick a topic
+            </option>
+            {topicNames.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <p className="text-sm text-muted-foreground">No topics are set up for Level {level} yet. Pick another level or ask your POC.</p>
+      )}
+
+      {subs.length ? (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-sm font-medium">
+            Subtopics of {topic} <span className="font-normal text-muted-foreground">(at least 1 · {picked.length} picked)</span>
+          </legend>
+          <div className="flex flex-wrap gap-1.5">
+            {subs.map((t) => {
+              const on = picked.includes(t.id);
+              const full = !on && picked.length >= MAX_TOPICS;
+              return (
+                <label
+                  key={t.id}
+                  className={cn(
+                    "flex min-h-9 cursor-pointer items-center gap-2 rounded-full border px-3 text-[13px] font-medium",
+                    on ? "border-primary bg-primary/10 text-foreground" : "border-input bg-card text-sidebar-foreground hover:bg-muted",
+                    full && "cursor-not-allowed opacity-50",
+                  )}
+                >
+                  <input type="checkbox" className="size-4 accent-primary" checked={on} disabled={full} onChange={() => toggle(t.id)} />
+                  {t.subtopic}
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      ) : null}
 
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1 text-sm font-medium">When</legend>

@@ -58,99 +58,134 @@ export function RoadmapExplorer({ columns, explore, history }: { columns: Roadma
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Level cards, four to a row on wide screens: each topic gets a full line instead of a narrow column. */}
-      <ol className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {columns.map((c) => {
-          const isCurrent = c.state === "current";
-          const isCleared = c.state === "cleared";
-          const selected = sel.level === c.level;
-          const head = (
-            <>
+      {/*
+        The journey: one row of level circles joined by a line (solid up to where the student is, dotted to
+        the next level, grey after), each level's topics under its circle, and the current level in a
+        highlighted "You are here" card. Too narrow for 8 columns (phones, small laptops): it scrolls sideways.
+      */}
+      <div className="-mx-1 overflow-x-auto px-1 pb-2">
+        <ol className="flex min-w-[1040px]">
+          {columns.map((c, i) => {
+            const isCurrent = c.state === "current";
+            const isCleared = c.state === "cleared";
+            const selected = sel.level === c.level;
+            const next = columns[i + 1];
+            // The line from this level's circle to the next one, drawn in one piece (so a dotted line's dots stay
+            // evenly spaced): solid when the next level is reached, dotted from the current level to the next,
+            // grey further on. Columns are equal width, so it is one column wide, starting at this circle's centre.
+            const lineOut = !next ? null : next.state !== "future" ? "done" : isCurrent ? "next" : "ahead";
+            const lineClass = (kind: string) =>
+              kind === "done" ? "border-t-[3px] border-primary" : kind === "next" ? "border-t-[3px] border-dotted border-primary/70" : "border-t-2 border-border";
+            const circle = (
               <span
                 className={cn(
-                  "flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-medium",
+                  "relative z-10 flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold",
                   isCleared && "bg-primary text-primary-foreground",
-                  isCurrent && "bg-primary text-primary-foreground ring-4 ring-primary/20",
+                  isCurrent && "bg-primary text-primary-foreground ring-4 ring-primary/25",
                   !isCleared && !isCurrent && "border-2 border-border bg-card text-muted-foreground",
                 )}
               >
                 {isCleared ? <Check aria-hidden="true" className="size-4" /> : c.isLast && !isCurrent ? <Flag aria-hidden="true" className="size-4" /> : c.level}
               </span>
-              <span className="flex min-w-0 flex-col">
-                <span className="text-[15px] font-semibold">Level {c.level}</span>
+            );
+            const name = (
+              <span className="flex flex-col items-center">
+                <span className="text-sm font-semibold">Level {c.level}</span>
                 <span className={cn("text-xs", isCurrent ? "font-medium text-primary" : "text-muted-foreground")}>{c.status}</span>
               </span>
-            </>
-          );
-          return (
-            <li
-              key={c.level}
-              className={cn(
-                "flex min-w-0 flex-col gap-3 rounded-2xl border p-4 transition-shadow",
-                isCurrent ? "border-primary/40 bg-primary/5" : "border-border bg-card",
-                !isCleared && !isCurrent && !c.canOpen && "bg-muted/20",
-                selected && "ring-2 ring-primary",
-              )}
-            >
-              {c.canOpen ? (
-                <button
-                  type="button"
-                  aria-pressed={selected}
-                  aria-label={`Level ${c.level}, ${c.status}: show its topics and steps`}
-                  onClick={() => pick(c.level, null)}
-                  className="-m-1 flex items-center gap-3 rounded-xl p-1 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                >
-                  {head}
-                </button>
-              ) : (
-                <div className="flex items-center gap-3" title="Not started yet">
-                  {head}
+            );
+            const inProgress = c.topics.filter((t) => t.state === "current");
+            return (
+              <li key={c.level} className="flex min-w-0 flex-1 flex-col items-center">
+                {/* The circle on the line. */}
+                <div className="relative flex w-full justify-center">
+                  {lineOut ? <span aria-hidden="true" className={cn("absolute top-5 left-1/2 w-full", lineClass(lineOut))} /> : null}
+                  {c.canOpen ? (
+                    <button
+                      type="button"
+                      aria-pressed={selected}
+                      aria-label={`Level ${c.level}, ${c.status}: show its topics and steps`}
+                      onClick={() => pick(c.level, null)}
+                      className={cn("rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none", selected && !isCurrent && "ring-2 ring-primary ring-offset-2")}
+                    >
+                      {circle}
+                    </button>
+                  ) : (
+                    <span title="Not started yet">{circle}</span>
+                  )}
                 </div>
-              )}
-              {c.topics.length ? (
-                <ul className="flex flex-col gap-0.5">
-                  {c.topics.map((t) => {
-                    const label = (
-                      <>
-                        <span aria-hidden="true" className={cn("mt-[5px] size-2 shrink-0 rounded-full", TOPIC_DOT[t.state])} />
-                        <span className={cn(t.state === "current" && "font-medium")}>
-                          {t.name}
-                          <span className="sr-only"> ({TOPIC_WORD[t.state]})</span>
-                        </span>
-                      </>
-                    );
-                    const on = selected && sel.topic === t.name;
-                    return (
-                      <li key={t.name}>
-                        {t.state !== "not-started" ? (
-                          <button
-                            type="button"
-                            aria-pressed={on}
-                            onClick={() => pick(c.level, t.name)}
-                            className={cn(
-                              "flex w-full items-start gap-2 rounded-md px-2 py-1 text-left text-[13px] leading-snug hover:bg-muted",
-                              on && "bg-primary/10 font-medium",
+
+                {/* Its name, topics and dates; the current level sits in a highlighted card. */}
+                <div
+                  className={cn(
+                    "mx-1.5 mt-2 flex w-[calc(100%-0.75rem)] flex-1 flex-col gap-2 rounded-xl p-2",
+                    isCurrent && "border border-primary/40 bg-primary/5 shadow-sm",
+                    isCurrent && selected && "ring-2 ring-primary",
+                  )}
+                >
+                  {c.canOpen ? (
+                    <button type="button" onClick={() => pick(c.level, null)} tabIndex={-1} className="rounded-md hover:bg-muted/50">
+                      {name}
+                    </button>
+                  ) : (
+                    name
+                  )}
+                  {c.topics.length ? (
+                    <ul className="flex flex-col">
+                      {c.topics.map((t) => {
+                        const label = (
+                          <>
+                            <span aria-hidden="true" className={cn("mt-[5px] size-2 shrink-0 rounded-full", TOPIC_DOT[t.state])} />
+                            <span className={cn("line-clamp-2", t.state === "current" && "font-medium")}>
+                              {t.name}
+                              <span className="sr-only"> ({TOPIC_WORD[t.state]})</span>
+                            </span>
+                          </>
+                        );
+                        const on = selected && sel.topic === t.name;
+                        return (
+                          <li key={t.name} title={t.name}>
+                            {t.state !== "not-started" ? (
+                              <button
+                                type="button"
+                                aria-pressed={on}
+                                onClick={() => pick(c.level, t.name)}
+                                className={cn(
+                                  "flex w-full items-start gap-1.5 rounded-md px-1.5 py-0.5 text-left text-xs leading-snug hover:bg-muted",
+                                  on && "bg-primary/10 font-medium",
+                                )}
+                              >
+                                {label}
+                              </button>
+                            ) : (
+                              <span className="flex items-start gap-1.5 px-1.5 py-0.5 text-xs leading-snug text-muted-foreground">{label}</span>
                             )}
-                          >
-                            {label}
-                          </button>
-                        ) : (
-                          <span className="flex items-start gap-2 px-2 py-1 text-[13px] leading-snug text-muted-foreground">{label}</span>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <span className="px-2 text-[13px] text-muted-foreground">No topics yet</span>
-              )}
-              {c.footer.length ? (
-                <p className="mt-auto border-t border-border/70 pt-2.5 text-xs text-muted-foreground">{c.footer.join(" · ")}</p>
-              ) : null}
-            </li>
-          );
-        })}
-      </ol>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <span className="px-1.5 text-center text-xs text-muted-foreground">No topics yet</span>
+                  )}
+                  {isCurrent && inProgress.length ? (
+                    <span className="mx-auto flex items-center gap-1.5 rounded-full border border-primary/30 bg-card px-2.5 py-1 text-[11px] font-medium text-primary">
+                      <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
+                      {inProgress.map((t) => t.name).join(", ")}
+                    </span>
+                  ) : null}
+                  {c.footer.length ? (
+                    <p className="mt-auto flex flex-col items-center pt-1 text-center text-[11px] leading-snug text-muted-foreground">
+                      {c.footer.map((f) => (
+                        <span key={f}>{f}</span>
+                      ))}
+                    </p>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
 
       {/* The chosen level's topics, steps and rounds (the old DSA progress section). */}
       <div ref={detail} className="flex scroll-mt-6 flex-col gap-3 rounded-xl border border-border bg-surface-subtle/50 p-4">
