@@ -29,7 +29,8 @@ export type NavIcon =
   | "topk"
   | "requests"
   | "doubts"
-  | "extraclass";
+  | "extraclass"
+  | "status";
 
 export type NavItem = {
   href: string;
@@ -104,7 +105,10 @@ export const NAV: NavSection[] = [
   },
   {
     label: "Super Admin",
-    items: [{ href: "/superadmin", label: "Super Admins", icon: "shield", roles: SUPER_ADMIN }],
+    items: [
+      { href: "/instructor-status", label: "Instructor Status", icon: "status", roles: SUPER_ADMIN },
+      { href: "/superadmin", label: "Super Admins", icon: "shield", roles: SUPER_ADMIN },
+    ],
   },
 ];
 
@@ -147,7 +151,7 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
       { href: "/admin/curriculum" },
     ],
   },
-  { label: "Super Admin", items: [{ href: "/superadmin" }] },
+  { label: "Super Admin", items: [{ href: "/instructor-status" }, { href: "/superadmin" }] },
 ];
 
 function adminNav(role: Role): NavSection[] {

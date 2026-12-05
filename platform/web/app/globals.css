@@ -398,3 +398,10 @@ html[data-theme-switch]::view-transition-new(root) {
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
 }
+
+/* Instructor Status: a golden dot (an interaction that completed the student's level) glows slowly.
+   Used with motion-safe:, so it stays still for anyone who prefers reduced motion. */
+@keyframes conversion-glow {
+  0%, 100% { box-shadow: 0 0 3px 1px rgb(234 179 8 / 0.45); }
+  50% { box-shadow: 0 0 9px 3px rgb(234 179 8 / 0.75); }
+}

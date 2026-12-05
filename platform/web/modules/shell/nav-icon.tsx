@@ -23,6 +23,7 @@ import {
   MessageCircle,
   NotebookPen,
   ShieldCheck,
+  Radar,
   Shuffle,
   Ticket,
   Star,
@@ -54,6 +55,7 @@ const ICONS = {
   import: FileUp,
   export: FileDown,
   extraclass: CalendarPlus,
+  status: Radar,
 } satisfies Record<NavIconName, React.ComponentType<LucideProps>>;
 
 export function NavIcon({ name, ...props }: { name: NavIconName } & LucideProps) {

@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { ArrowLeft, Download } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { FromToFields } from "@/common/components/date-range";
 import { QueryInput } from "@/common/components/query-input";
 import { LiveForm } from "@/common/components/live-form";
 import { PageHeader } from "@/common/components/page-header";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
-import { formatDate, todayIst } from "@/common/lib/dates";
+import { addDays, formatDate, todayIst } from "@/common/lib/dates";
 import { parseRange } from "@/common/lib/range";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
 import { InteractionsTable } from "@/modules/students/components/interactions-table";
@@ -21,6 +21,7 @@ export const metadata = { title: "Today's Interactions" };
 const PAGE = 100;
 const field =
   "h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
+const stepBtn = "inline-flex size-10 items-center justify-center rounded-lg border border-input bg-card hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
 /**
  * Every interaction for a day (today unless From/To say otherwise): who took it, whose student it
@@ -40,7 +41,12 @@ async function TodayContent({ searchParams }: { searchParams: Promise<SearchPara
 
   // Every interaction is visible to everyone (read-only).
   const all = await listInteractions({});
-  const rows = filterLog(all, { from: range.from, to: range.to, q, takenBy, poc });
+  // Date order (the Date header's arrow): newest first unless ?sort=asc. The whole list is sorted before paging.
+  const dir: "asc" | "desc" = params.sort === "asc" ? "asc" : "desc";
+  const sign = dir === "asc" ? 1 : -1;
+  const rows = filterLog(all, { from: range.from, to: range.to, q, takenBy, poc }).sort(
+    (a, b) => sign * (a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt)),
+  );
 
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE));
   const page = Math.min(Math.max(1, Number(params.page) || 1), pageCount);
@@ -50,6 +56,11 @@ async function TodayContent({ searchParams }: { searchParams: Promise<SearchPara
   const isToday = range.from === today && range.to === today;
   const dates = range.from === range.to ? formatDate(range.from) : `${formatDate(range.from)} – ${formatDate(range.to)}`;
   const exportHref = withParams("/api/logs/interactions/export", {}, { from: range.from, to: range.to, q: q.trim() || null, by: takenBy, poc });
+  // ‹ › next to the dates: the same length of range, just before or just after (never past today).
+  const shift = (to: string) => withParams("/interactions/today", params, { from: addDays(to, -(range.days - 1)), to, page: null });
+  const prevHref = shift(addDays(range.from, -1));
+  const nextHref = range.to < today ? shift(addDays(range.to, range.days) > today ? today : addDays(range.to, range.days)) : null;
+  const step = range.days === 1 ? "day" : `${range.days} days`;
 
   return (
     <>
@@ -76,9 +87,24 @@ async function TodayContent({ searchParams }: { searchParams: Promise<SearchPara
           <QueryInput value={q} placeholder="Student, NIAT ID, POC, taken by, topics or remarks" className={`${field} w-full`} />
         </label>
         <FromToFields from={range.from} to={range.to} today={today} />
+        <div className="flex gap-1" role="group" aria-label="Move the dates">
+          <Link href={prevHref} title={`Previous ${step}`} aria-label={`Previous ${step}`} className={stepBtn}>
+            <ChevronLeft aria-hidden="true" className="size-4" />
+          </Link>
+          {nextHref ? (
+            <Link href={nextHref} title={`Next ${step}`} aria-label={`Next ${step}`} className={stepBtn}>
+              <ChevronRight aria-hidden="true" className="size-4" />
+            </Link>
+          ) : (
+            <span aria-disabled="true" title="Already at today" className={`${stepBtn} pointer-events-none opacity-40`}>
+              <ChevronRight aria-hidden="true" className="size-4" />
+            </span>
+          )}
+        </div>
         {/* Keep the person filters when the dates or search change (the form only sends its own fields). */}
         {takenBy ? <input type="hidden" name="by" value={takenBy} /> : null}
         {poc ? <input type="hidden" name="poc" value={poc} /> : null}
+        {dir === "asc" ? <input type="hidden" name="sort" value="asc" /> : null}
         {!isToday ? (
           <Link href="/interactions/today" className="flex h-10 items-center px-2 text-sm font-semibold text-primary hover:text-accent-strong">
             Back to today
@@ -112,6 +138,7 @@ async function TodayContent({ searchParams }: { searchParams: Promise<SearchPara
 
       <InteractionsTable
         rows={shown}
+        dateSort={{ dir, href: withParams("/interactions/today", params, { sort: dir === "asc" ? null : "asc", page: null }) }}
         caption={`Interactions ${dates}`}
         empty={{
           title: `No interactions for ${dates}`,

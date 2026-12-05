@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { StatusPill } from "@/common/components/chips";
 import { EditedTag } from "@/common/components/edited-tag";
 import { EmptyState } from "@/common/components/empty-state";
@@ -13,7 +15,18 @@ const td = "border-b border-muted px-3 py-2.5 align-top";
  * (tagged "support" when that was someone else), topics, outcome, rating, remarks, date and Inspect.
  * Used by Today's interactions and by Log interaction's "only interactions you took yourself".
  */
-export function InteractionsTable({ rows, caption, empty }: { rows: Interaction[]; caption: string; empty: { title: string; description: string } }) {
+/** `dateSort`: the Date header becomes a link that flips the order (newest / oldest first); `href` is the other order. */
+export function InteractionsTable({
+  rows,
+  caption,
+  empty,
+  dateSort,
+}: {
+  rows: Interaction[];
+  caption: string;
+  empty: { title: string; description: string };
+  dateSort?: { dir: "asc" | "desc"; href: string };
+}) {
   return (
     <section aria-label={caption} className="overflow-hidden rounded-xl border border-border bg-card">
       {rows.length ? (
@@ -29,7 +42,22 @@ export function InteractionsTable({ rows, caption, empty }: { rows: Interaction[
                 <th scope="col" className={th}>Outcome</th>
                 <th scope="col" className={th}>Rating</th>
                 <th scope="col" className={th}>Remarks</th>
-                <th scope="col" className={th}>Date</th>
+                <th scope="col" className={th} aria-sort={dateSort ? (dateSort.dir === "asc" ? "ascending" : "descending") : undefined}>
+                  {dateSort ? (
+                    <Link
+                      href={dateSort.href}
+                      scroll={false}
+                      title={dateSort.dir === "asc" ? "Oldest first. Click for newest first." : "Newest first. Click for oldest first."}
+                      className="-mx-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 hover:bg-muted hover:text-foreground"
+                    >
+                      Date
+                      {dateSort.dir === "asc" ? <ArrowUp aria-hidden="true" className="size-3.5" /> : <ArrowDown aria-hidden="true" className="size-3.5" />}
+                      <span className="sr-only">{dateSort.dir === "asc" ? ", oldest first" : ", newest first"}</span>
+                    </Link>
+                  ) : (
+                    "Date"
+                  )}
+                </th>
                 <th scope="col" className={`${th} pr-5`}>
                   <span className="sr-only">Inspect</span>
                 </th>

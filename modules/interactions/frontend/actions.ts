@@ -17,21 +17,43 @@ import type { Interaction } from "@nxtone/interactions-ui/lib/types";
 import { attachRoom } from "@nxtone/interactions-ui/room/data";
 import { markTaken } from "@nxtone/interactions-ui/requests/data";
 import { notifyPocOfSupport } from "@nxtone/interactions-ui/support-notice";
+import { completeSession, logSaved, ongoingForSave } from "@nxtone/interactions-ui/sessions/data";
 
 export type LogResult =
-  | { ok: true; round: number; offRoadmap: number; studentName: string; request?: { ok: boolean; message: string } }
+  | { ok: true; round: number; offRoadmap: number; studentName: string; request?: { ok: boolean; message: string }; durationSeconds?: number | null }
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 /**
  * Saves one interaction. Validation and permission checks run here, whatever the form did. A code
  * room used during it (roomId) is attached to the saved interaction and ended.
  */
-export async function logInteraction(payload: unknown, roomId?: string | null, requestId?: string | null): Promise<LogResult> {
+export async function logInteraction(payload: unknown, roomId?: string | null, requestId?: string | null, sessionId?: string | null): Promise<LogResult> {
   const blocked = await viewOnly(); // read-only while viewing as someone
   if (blocked) return blocked;
   const user = await getSessionUser();
-  const result = await createInteraction(payload, user);
-  if (!result.ok) return result;
+  // Started with Start Interaction: the log is saved under the id its session reserved, and the session is
+  // completed only once the log is saved (if the save fails, the instructor stays Busy). A repeated save
+  // (double click, another tab) finds the log already there and makes no second one.
+  const session = sessionId && /^\d{1,18}$/.test(sessionId) ? await ongoingForSave(user, sessionId) : null;
+  if (sessionId && !session) return { ok: false, error: "This interaction isn't in progress any more: it was saved or cancelled (maybe in another tab). Refresh the page." };
+  if (session) {
+    const niatId = (payload as { niatId?: unknown } | null)?.niatId;
+    if (typeof niatId !== "string" || niatId.toUpperCase() !== session.niatId)
+      return { ok: false, error: `Your interaction in progress is with ${session.studentName} (${session.niatId}). Save or cancel that one first.` };
+    const already = await logSaved(session.interactionId);
+    if (already) {
+      const seconds = await completeSession(session.id);
+      return { ok: true, round: already.round, offRoadmap: 0, studentName: already.studentName, durationSeconds: seconds };
+    }
+  }
+  const result = await createInteraction(payload, user, session?.interactionId);
+  if (!result.ok) {
+    const saved = session ? await logSaved(session.interactionId) : null;
+    if (!session || !saved) return result;
+    const seconds = await completeSession(session.id);
+    return { ok: true, round: saved.round, offRoadmap: 0, studentName: saved.studentName, durationSeconds: seconds };
+  }
+  const durationSeconds = session ? await completeSession(session.id).catch(() => null) : null;
   await attachRoom(user, roomId ?? null, result.interaction.niatId, result.interaction.id).catch(() => false);
   // Taken by someone other than the student's POC: the POC is told (Messages).
   await notifyPocOfSupport(user, result.interaction);
@@ -48,6 +70,7 @@ export async function logInteraction(payload: unknown, roomId?: string | null, r
     round: result.interaction.round,
     offRoadmap: result.interaction.questions.filter((q) => q.offRoadmap).length,
     studentName: result.interaction.studentName,
+    durationSeconds,
   };
 }
 

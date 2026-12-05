@@ -14,6 +14,8 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { logInteraction } from "@nxtone/interactions-ui/actions";
 import { RoomPanel } from "@nxtone/interactions-ui/room/components/room-panel";
+import { SessionBar } from "@nxtone/interactions-ui/components/session-bar";
+import type { OngoingSession } from "@nxtone/interactions-ui/sessions/types";
 import { Button } from "@/common/ui/button";
 import { Dropdown } from "@/common/components/dropdown";
 import { QuestionTitle } from "@nxtone/interactions-ui/curriculum/components/question-title";
@@ -391,7 +393,14 @@ export function InteractionForm({
   fixedTakenBy,
   defaultTakenBy,
   request,
+  timing,
 }: {
+  /**
+   * Interaction timing (the Log Interaction page, once core.interaction_sessions exists): the form stays
+   * locked until Start Interaction, and saving completes the session. `mine`: this person's ongoing
+   * interaction, with any student. Left out: no lock and no Start button, exactly as before.
+   */
+  timing?: { mine: OngoingSession | null };
   /** Logging for an interaction request: saving also marks that request Taken (it is then completed). */
   request?: { id: string; topic: string | null; subtopics: string[]; label: string };
   /** Interaction-sheet blocks (Question Bank): each step shows its rules above its questions. */
@@ -444,6 +453,11 @@ export function InteractionForm({
   // Which step rows are expanded in "Questions asked", keyed by stepKey(subtopic or topic, step code).
   const [openSteps, setOpenSteps] = useState<Set<string>>(() => new Set());
   const loadedKey = useRef<string | null>(null);
+  // Interaction timing: the ongoing session (any student) and "Log a past interaction" (no timing).
+  const [mine, setMine] = useState<OngoingSession | null>(timing?.mine ?? null);
+  const [past, setPast] = useState(false);
+  const active = mine && mine.niatId === niatId ? mine : null;
+  const locked = !!timing && !active && !past;
 
   const draftKey = niatId ? interactionDraftKey(userId, { studentId: niatId }) : null;
   const set = <K extends keyof Fields>(key: K, value: Fields[K]) => setF((prev) => ({ ...prev, [key]: value }));
@@ -561,6 +575,10 @@ export function InteractionForm({
       setErrors({ niatId: "Pick a student" });
       return;
     }
+    if (locked) {
+      toast.error("Press Start Interaction first.");
+      return;
+    }
     const payload = {
       niatId,
       date: today,
@@ -596,8 +614,9 @@ export function InteractionForm({
       return;
     }
     startTransition(async () => {
-      const result = await logInteraction(payload, f.roomId || null, request?.id ?? null);
+      const result = await logInteraction(payload, f.roomId || null, request?.id ?? null, active?.id ?? null);
       if (!result.ok) {
+        // Not saved: an interaction in progress stays in progress (still Busy).
         setErrors(result.fieldErrors ?? {});
         toast.error(result.error);
         return;
@@ -605,8 +624,12 @@ export function InteractionForm({
       if (draftKey) clearInteractionDraft(draftKey);
       setDraftNotice(null);
       setF(blankFields(student, today, f.takenBy));
+      // Saved: the session is complete, so the form locks again for the next interaction.
+      if (active) setMine(null);
+      setPast(false);
+      const took = typeof result.durationSeconds === "number" ? ` · ${Math.max(1, Math.round(result.durationSeconds / 60))} min` : "";
       toast.success(
-        `Saved · round ${result.round} logged for ${result.studentName}` +
+        `Saved${took} · round ${result.round} logged for ${result.studentName}` +
           (result.offRoadmap ? ` · ${result.offRoadmap} off-roadmap question${result.offRoadmap === 1 ? "" : "s"} sent for review` : ""),
       );
       if (request) {
@@ -630,7 +653,8 @@ export function InteractionForm({
       className="flex min-w-0 flex-[1_1_440px] flex-col gap-5 rounded-xl border border-border bg-card p-5"
       noValidate
     >
-      <div className="flex flex-wrap gap-3">
+      {/* Locked (fieldset disabled: every input, dropdown, chip and button in it) until Start Interaction. */}
+      <fieldset disabled={locked} className={cn("m-0 flex min-w-0 flex-wrap gap-3 border-0 p-0", locked && "opacity-60")}>
         {/* The student picked in the search above the form: shown, not a dropdown. */}
         {fixedTakenBy || students.length === 1 ? (
           <div className={cn(label, "flex-[2_1_240px]")}>
@@ -683,7 +707,7 @@ export function InteractionForm({
           <FieldError id="err-taken" message={errors.takenBy} />
         </label>
         )}
-      </div>
+      </fieldset>
 
       {student ? (
         <>
@@ -724,8 +748,25 @@ export function InteractionForm({
           </div>
           )}
 
+          {/* Optional: opening the Code Room does not start the interaction. */}
           <RoomPanel niatId={student.niatId} studentName={student.name} roomId={f.roomId} onRoom={(id) => set("roomId", id)} />
 
+          {timing ? (
+            <SessionBar
+              niatId={student.niatId}
+              requestId={request?.id ?? null}
+              mine={mine}
+              past={past}
+              onStart={(s) => {
+                setMine(s);
+                setPast(false);
+              }}
+              onEnd={() => setMine(null)}
+              onPast={setPast}
+            />
+          ) : null}
+
+          <fieldset disabled={locked} className={cn("m-0 flex min-w-0 flex-col gap-5 border-0 p-0", locked && "opacity-60")}>
           <div className="flex flex-col gap-2.5 rounded-lg border border-dashed border-input p-3">
             <button
               type="button"
@@ -983,6 +1024,7 @@ export function InteractionForm({
               {pending ? "Saving…" : "Save interaction"}
             </Button>
           </div>
+          </fieldset>
         </>
       ) : (
         <p className="rounded-lg bg-background px-4 py-6 text-center text-sm text-muted-foreground">

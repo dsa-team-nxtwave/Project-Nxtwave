@@ -24,7 +24,21 @@ const label = "text-xs font-semibold text-muted-foreground";
  * person who took it). Super admins, admins, senior instructors, who took it and the student's assigned
  * POC also get Edit.
  */
-export function InteractionInspect({ niatId, interactionId, studentName }: { niatId: string; interactionId: string; studentName: string }) {
+/**
+ * The Inspect button and the interaction record it opens. `trigger`: draw your own opener instead of the
+ * button (Instructor Status opens it from a green dot).
+ */
+export function InteractionInspect({
+  niatId,
+  interactionId,
+  studentName,
+  trigger,
+}: {
+  niatId: string;
+  interactionId: string;
+  studentName: string;
+  trigger?: (open: () => void) => React.ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const [entry, setEntry] = useState<HistoryEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +64,7 @@ export function InteractionInspect({ niatId, interactionId, studentName }: { nia
 
   return (
     <>
+      {trigger ? trigger(show) : (
       <button
         type="button"
         onClick={show}
@@ -59,6 +74,7 @@ export function InteractionInspect({ niatId, interactionId, studentName }: { nia
         <Eye aria-hidden="true" className="size-3.5" />
         Inspect
       </button>
+      )}
       <Dialog
         open={open}
         onOpenChange={(next) => {

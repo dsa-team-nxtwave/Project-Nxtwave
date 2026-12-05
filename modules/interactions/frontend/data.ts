@@ -141,7 +141,8 @@ export type CreateResult =
   | { ok: true; interaction: Interaction }
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
-export async function createInteraction(raw: unknown, user: SessionUser): Promise<CreateResult> {
+/** `id`: the id to save it under (an interaction session reserves one at Start, so a repeated save can't make a second log). */
+export async function createInteraction(raw: unknown, user: SessionUser, id?: string): Promise<CreateResult> {
   const parsed = interactionInput.safeParse(raw);
   if (!parsed.success) {
     const fieldErrors: Record<string, string> = {};
@@ -154,7 +155,7 @@ export async function createInteraction(raw: unknown, user: SessionUser): Promis
   // A new interaction is always logged on today's date (IST): the form shows it read-only, and a stale
   // draft, pasted sheet row or crafted request can't set another day. Corrections go through Edit.
   const input: InteractionInput = { ...parsed.data, date: todayIst() };
-  if (authMode() === "database") return dbCreateInteraction(input, user);
+  if (authMode() === "database") return dbCreateInteraction(input, user, id);
   const student = ROSTER.find((s) => s.niatId === input.niatId);
   if (!student) return { ok: false, error: "That student isn't in the roster." };
   if (!canLogFor(user, student) && !(canLogForOthers(user) && input.takenBy === user.name)) {
@@ -340,7 +341,7 @@ async function dbListInteractions(filter: InteractionFilter): Promise<Interactio
   return rows.map(toInteraction);
 }
 
-async function dbCreateInteraction(input: InteractionInput, user: SessionUser): Promise<CreateResult> {
+async function dbCreateInteraction(input: InteractionInput, user: SessionUser, reservedId?: string): Promise<CreateResult> {
   const student = await getRosterStudent(input.niatId);
   if (!student) return { ok: false, error: "That student isn't in the roster." };
   if (!canLogFor(user, student) && !(canLogForOthers(user) && input.takenBy === user.name)) {
@@ -359,7 +360,7 @@ async function dbCreateInteraction(input: InteractionInput, user: SessionUser): 
 
   const questionsAsked = formatQuestions(input.questions) || input.tweakedQuestions.trim();
   const transcript = [input.transcriptUrl ? `Transcript: ${input.transcriptUrl}` : "", input.transcriptText.trim()].filter(Boolean).join("\n\n");
-  const id = randomUUID();
+  const id = reservedId ?? randomUUID();
   const result = await callService<{ interaction: { interactionRound: number } }>(INTERACTIONS_SERVICE, user, "POST", "/interactions", {
     id,
     studentId: student.niatId,

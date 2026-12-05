@@ -6,6 +6,7 @@ Date : 18 Nov 2026
 
 */
 
+import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { EmptyState } from "@/common/components/empty-state";
@@ -23,6 +24,9 @@ import { topicLabel } from "@nxtone/interactions-ui/requests/lib/types";
 import { StudentLookup } from "@nxtone/interactions-ui/components/student-lookup";
 import { listInteractions } from "@nxtone/interactions-ui/data";
 import { canLogFor } from "@nxtone/interactions-ui/lib/permissions";
+import { myOngoing, sessionsReady } from "@nxtone/interactions-ui/sessions/data";
+import { clockIst } from "@nxtone/interactions-ui/sessions/types";
+import { buttonVariants } from "@/common/ui/button";
 import { fullFormStudent } from "@nxtone/interactions-ui/my-students-data";
 import { clearedItems, itemProgress, startItem } from "@nxtone/interactions-ui/lib/cleared";
 import { getRoster, getRosterStudent, usingSampleData } from "@/common/data/roster";
@@ -74,9 +78,22 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   ) : null;
 
   if (!raw) {
+    // An interaction still in progress (this or another device): one click back to it.
+    const ongoing = await myOngoing(user);
     return (
       <>
         {lookup}
+        {ongoing ? (
+          <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-red-300 bg-red-50 px-3.5 py-3 text-[13px] dark:border-red-900 dark:bg-red-950/40">
+            <span aria-hidden="true" className="size-2.5 rounded-full bg-red-600 dark:bg-red-500" />
+            <span className="min-w-0 flex-1">
+              You have an interaction in progress with <b>{ongoing.studentName}</b> ({ongoing.niatId}) since {clockIst(ongoing.startedAt)}.
+            </span>
+            <Link href={`/log-interaction?niat=${ongoing.niatId}${ongoing.requestId ? `&request=${ongoing.requestId}` : ""}`} className={buttonVariants({ size: "sm" })}>
+              Resume
+            </Link>
+          </p>
+        ) : null}
         <EmptyState title="Type a name or NIAT ID to start" />
         {recent}
       </>
@@ -94,7 +111,9 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
     );
   }
 
-  const [questionBank, structure, blocks] = await Promise.all([loadQuestionBank(), getStructure(), listBlocks()]);
+  const [questionBank, structure, blocks, timed] = await Promise.all([loadQuestionBank(), getStructure(), listBlocks(), sessionsReady()]);
+  // Interaction timing (once core.interaction_sessions exists): the form unlocks with Start Interaction.
+  const timing = timed ? { mine: await myOngoing(user) } : undefined;
   // Opened from an interaction request (?request=…): saving the log marks that request Taken.
   // Only a request for this student that this person may mark taken; otherwise the page logs as usual.
   const requestId = typeof params.request === "string" && /^\d{1,18}$/.test(params.request) ? params.request : null;
@@ -157,6 +176,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
           // Starts as the person logging when they're an instructor, otherwise the student's instructor; changeable.
           defaultTakenBy={instructors.includes(user.name) ? user.name : student.instructor}
           request={request}
+          timing={timing}
         />
       </div>
       {recent}
