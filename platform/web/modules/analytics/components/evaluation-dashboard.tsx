@@ -19,6 +19,7 @@ import { STANDING_LABEL, STANDINGS, type Standing } from "@/common/domain/standi
 import { inScope, type StudentScope } from "@/common/auth/student-access";
 import { eachDay, shortDay, type Range } from "@/common/lib/range";
 import { cn } from "@/common/lib/utils";
+import type { RosterStudent } from "@/common/sample-data/roster";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/common/ui/tooltip";
 import { getAttendanceOverview } from "@/modules/analytics/data";
 import { getConversions, getEvaluation, type OutcomeCounts } from "@/modules/analytics/evaluation";
@@ -155,13 +156,55 @@ const STANDING_SUB: Record<Standing, string> = {
 };
 
 /** Where students stand at their current level; each card opens those students. */
-/** Shown on hover: what each standing tile counts. */
-const STANDING_HOVER: Record<Standing, string> = {
-  pending: "Students nobody has evaluated at their current level yet",
-  in_progress: "Students whose evaluation at this level is still under way",
-  revisit: "Students who must be evaluated again at this level",
-  cleared: "Students who passed their current level",
+/** What a tile counts, shown on hover: students or topics, what decides it, how current it is, and a breakdown. */
+type TileMeta = { what: string; when: string; rows: [string, string][] };
+
+const STANDING_RULE: Record<Standing, string> = {
+  pending: "No interaction logged yet at their current DSA level (a student who has just moved up a level starts here again).",
+  in_progress: "Their latest interaction at their current level was saved as “In Progress”: the instructor is part-way through evaluating that level.",
+  revisit: "Their latest interaction at their current level was saved as “Need to Revisit”: they are to be evaluated again on it.",
+  cleared: "Their latest interaction at their current level was saved as “Cleared”: ready to move to the next level.",
 };
+
+const median = (xs: number[]) => {
+  if (!xs.length) return null;
+  const v = [...xs].sort((a, b) => a - b);
+  return v[Math.floor((v.length - 1) / 2)];
+};
+const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+
+/** Breakdown for a group of students: by level, their commonest current topics, and how long it has been. */
+function tileMeta(group: RosterStudent[], what: string, standing?: Standing): TileMeta {
+  const count = (key: (s: RosterStudent) => string) => {
+    const m = new Map<string, number>();
+    for (const s of group) m.set(key(s), (m.get(key(s)) ?? 0) + 1);
+    return [...m.entries()];
+  };
+  const levels = count((s) => String(s.level))
+    .sort((a, b) => Number(a[0]) - Number(b[0]))
+    .map(([l, n]) => `L${l} ${fmt(n)}`)
+    .join(" · ");
+  const topics = count((s) => s.topic)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 3)
+    .map(([t, n]) => `${t} (${fmt(n)})`)
+    .join(", ");
+  const rows: [string, string][] = [];
+  if (group.length) {
+    rows.push(["By level", levels]);
+    rows.push(["Top topics", topics]);
+    if (standing === "pending" || !standing) {
+      const w = median(group.map((s) => s.risk.weeksAtLevel));
+      if (w !== null) rows.push(["At current level", `typically ${w} week${w === 1 ? "" : "s"}`]);
+    }
+    const gaps = group.map((s) => s.lastInteractionDays).filter((d): d is number => d !== null);
+    const mid = median(gaps);
+    if (mid !== null) rows.push(["Last interaction", `typically ${days(mid)} ago · longest ${days(Math.max(...gaps))}`]);
+    const never = group.length - gaps.length;
+    if (never) rows.push(["Never interacted", fmt(never)]);
+  }
+  return { what, when: "As of now, all time. The date filter doesn’t change it.", rows };
+}
 
 function StandingTile({
   href,
@@ -170,7 +213,7 @@ function StandingTile({
   sub,
   dot,
   className,
-  hover,
+  meta,
 }: {
   href: string;
   label: string;
@@ -178,7 +221,7 @@ function StandingTile({
   sub: string;
   dot?: string;
   className?: string;
-  hover: string;
+  meta: TileMeta;
 }) {
   return (
     <Tooltip>
@@ -202,8 +245,28 @@ function StandingTile({
         </span>
       </span>
       </TooltipTrigger>
-      <TooltipContent side="bottom" sideOffset={6}>
-        {hover}
+      <TooltipContent
+        showArrow={false}
+        side="bottom"
+        align="start"
+        sideOffset={6}
+        className="block w-80 max-w-[calc(100vw-2rem)] rounded-lg bg-popover p-3 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10"
+      >
+        <p className="text-[13px] font-semibold text-foreground">
+          {label} · {value} students
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">{meta.what}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{meta.when}</p>
+        {meta.rows.length ? (
+          <dl className="mt-2.5 flex flex-col gap-1.5 border-t border-border pt-2.5 text-xs">
+            {meta.rows.map(([k, v]) => (
+              <div key={k} className="grid grid-cols-[7.5rem_1fr] gap-2">
+                <dt className="text-muted-foreground">{k}</dt>
+                <dd className="font-medium text-foreground">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
       </TooltipContent>
     </Tooltip>
   );
@@ -399,7 +462,7 @@ export async function EvaluationDashboard({
           value={fmt(roster.length)}
           sub="across all levels"
           className="col-span-2 sm:col-span-1"
-          hover="Every active student, across all levels"
+          meta={tileMeta(roster, "Counts students (one per student), across every DSA level. The four tiles beside it split these students by where they stand at their current level.")}
         />
         {STANDINGS.map((st) => (
           <StandingTile
@@ -409,7 +472,11 @@ export async function EvaluationDashboard({
             value={fmt(standingCounts[st])}
             sub={STANDING_SUB[st]}
             dot={STANDING_DOT[st]}
-            hover={STANDING_HOVER[st]}
+            meta={tileMeta(
+              roster.filter((s) => s.standing === st),
+              `Counts students, not topics. ${STANDING_RULE[st]}`,
+              st,
+            )}
           />
         ))}
       </section>
