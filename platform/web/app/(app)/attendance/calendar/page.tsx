@@ -12,7 +12,7 @@ import { CalendarPage as CalendarScreen } from "@nxtone/attendance-ui/components
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
 
-export const metadata = { title: "DSA Attendance Calendar" };
+export const metadata = { title: "DSA Attendance Marking · Calendar" };
 
 async function Content() {
   await connection();

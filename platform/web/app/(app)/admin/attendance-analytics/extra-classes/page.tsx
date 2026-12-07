@@ -90,7 +90,7 @@ async function Content({ searchParams }: { searchParams: Promise<Params> }) {
     return (
       <div className="flex flex-col gap-5">
         {rangePicker}
-        <EmptyState title="No Extra Classes data yet" description="It appears once the batch sheet is uploaded and classes are marked in DSA Attendance › Extra Classes." />
+        <EmptyState title="No Extra Classes data yet" description="It appears once the batch sheet is uploaded and classes are marked in DSA Attendance Marking › Extra Classes." />
       </div>
     );
   }

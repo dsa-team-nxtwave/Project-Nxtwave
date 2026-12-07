@@ -25,8 +25,25 @@ const tab = (on: boolean) =>
 
 export type QuickRange = "Today" | "7 days" | "30 days" | "90 days" | "This month";
 
-/** `quick` picks which quick ranges show before Custom, in this order: Today, 7 / 30 / 90 days, This month. Just Today when left out. */
-export function DateRange({ from, to, today, max = 400, quick = ["Today"] }: { from: string; to: string; today: string; max?: number; quick?: QuickRange[] }) {
+/**
+ * `quick` picks which quick ranges show before Custom, in this order: Today, 7 / 30 / 90 days, This month. Just Today when left out.
+ * `todayLabel` replaces the Today button's text (e.g. the full date); the range it picks is still today.
+ */
+export function DateRange({
+  from,
+  to,
+  today,
+  max = 400,
+  quick = ["Today"],
+  todayLabel,
+}: {
+  from: string;
+  to: string;
+  today: string;
+  max?: number;
+  quick?: QuickRange[];
+  todayLabel?: string;
+}) {
   const all: { label: QuickRange; from: string; to: string }[] = [
     { label: "Today", from: today, to: today },
     { label: "7 days", from: addDays(today, -6), to: today },
@@ -66,7 +83,7 @@ export function DateRange({ from, to, today, max = 400, quick = ["Today"] }: { f
       <div role="group" aria-label="Dates" className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
         {presets.map((p, i) => (
           <button key={p.label} type="button" aria-pressed={active === i} onClick={() => pick(p)} className={tab(active === i)}>
-            {p.label}
+            {p.label === "Today" && todayLabel ? todayLabel : p.label}
           </button>
         ))}
         <button type="button" aria-pressed={custom} onClick={pickCustom} className={tab(custom)}>
