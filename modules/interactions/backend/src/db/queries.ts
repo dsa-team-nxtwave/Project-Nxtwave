@@ -528,7 +528,9 @@ export async function addInteraction(log: InteractionLog, actor: Actor): Promise
     validateOneTopic(log.topics);
     validateSubtopics(log.level ?? student.level, log.topics, log.subtopics);
     const stepsReached = cleanStepsReached(log.level ?? student.level, log.topics, log.subtopics, log.stepsReached);
-    await insertInteraction(client, { ...log, stepsReached }, student, { createdBy: actor.id });
+    // created_by references users(id): a NxtOne admin with no Interactions login acts as "staff:<id>", which has no
+    // users row, so their interactions are saved without it (who took it is still recorded in taken_by).
+    await insertInteraction(client, { ...log, stepsReached }, student, { createdBy: actor.id.startsWith('staff:') ? undefined : actor.id });
     await client.query('UPDATE students SET status = $2, updated_at = now() WHERE id = $1', [log.studentId, statusAfterInteraction(log)]);
     await client.query('COMMIT');
 
