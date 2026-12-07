@@ -22,7 +22,7 @@ import { CLASS_TIME } from "@/modules/extra-classes/batches";
 import { BatchCards } from "@/modules/extra-classes/components/batch-cards";
 import { batchSummaries, canUpload, xcState } from "@/modules/extra-classes/data";
 
-export const metadata = { title: "Mark DSA Attendance" };
+export const metadata = { title: "DSA Attendance Marking" };
 
 async function Sheet() {
   await connection();

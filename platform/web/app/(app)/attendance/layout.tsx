@@ -37,7 +37,7 @@ async function Tabs() {
 export default function AttendanceLayout({ children }: LayoutProps<"/attendance">) {
   return (
     <>
-      <PageHeader title="DSA Attendance" actions={
+      <PageHeader title="DSA Attendance Marking" actions={
           <Suspense fallback={null}>
             <SourcePill />
           </Suspense>

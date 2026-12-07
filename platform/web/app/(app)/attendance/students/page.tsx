@@ -12,7 +12,7 @@ import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
 import { StudentsList } from "@nxtone/attendance-ui/components/students/students-list";
 
-export const metadata = { title: "DSA Attendance Students" };
+export const metadata = { title: "DSA Attendance Marking · Students" };
 
 async function Content() {
   await connection();

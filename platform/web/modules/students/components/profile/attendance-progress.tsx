@@ -18,7 +18,7 @@ export function AttendanceSection({ d, student = false, page = false }: { d: Stu
   const a = d.attendance;
   return (
     <section id="attendance" aria-labelledby="attendance-h" className="flex scroll-mt-6 flex-col gap-3.5">
-      <SectionHeading id="attendance" title="DSA Attendance" page={page} link={student ? undefined : { href: "/attendance", label: "Open Attendance Sheet" }} />
+      <SectionHeading id="attendance" title="DSA Attendance" page={page} link={student ? undefined : { href: "/attendance", label: "Open DSA Attendance Marking" }} />
       <div className="flex flex-wrap items-start gap-4">
         <AttendanceCalendar months={a.calendars.length ? a.calendars : [{ key: "now", label: a.monthLabel, cells: a.calendar, present: a.present, absent: a.absent, pct: a.pct }]} />
         <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-4">

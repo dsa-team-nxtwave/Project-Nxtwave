@@ -67,7 +67,7 @@ export const NAV: NavSection[] = [
       // Senior instructors see every student under Students, and their own here.
       { href: "/my-students", label: "My Students", icon: "students", roles: ["senior_instructor"] },
       { href: "/students", label: "Students", icon: "students", roles: EVERYONE },
-      { href: "/attendance", label: "DSA Attendance", icon: "attendance", roles: EVERYONE },
+      { href: "/attendance", label: "DSA Attendance Marking", icon: "attendance", roles: EVERYONE },
       { href: "/interactions", label: "Interactions", icon: "interactions", roles: EVERYONE },
       // Requests students raise for an interaction; each role sees its own queue (modules/interactions/frontend/requests).
       { href: "/interaction-requests", label: "Interaction Requests", icon: "requests", roles: EVERYONE },
@@ -138,7 +138,7 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
     items: [
       { href: "/students" },
       // Mark hall (with the Extra Classes batches under it), Calendar, Terms, Internships, Students, Import & export.
-      { href: "/attendance", label: "DSA Attendance Marking" },
+      { href: "/attendance" },
       { href: "/log-interaction" },
       { href: "/admin/assignments" },
       { href: "/admin/staff" },
@@ -177,9 +177,9 @@ export function navForRole(role: Role): NavSection[] {
  */
 const PAGE_RULES: NavItem[] = [
   // DSA attendance › Students: the attendance service lets only Owners and admins list and edit students.
-  { href: "/attendance/students", label: "DSA Attendance Students", icon: "attendance", roles: ADMINS },
+  { href: "/attendance/students", label: "DSA Attendance Marking › Students", icon: "attendance", roles: ADMINS },
   // DSA attendance › Import & export (sheet imports and the export): admins and Senior SDIs.
-  { href: "/attendance/data", label: "DSA Attendance Import & Export", icon: "import", roles: PANEL },
+  { href: "/attendance/data", label: "DSA Attendance Marking › Import & Export", icon: "import", roles: PANEL },
   // DSA attendance › Extra Classes (the batch cards under Mark Hall): admins, Senior SDIs and SDIs; not success coaches.
   { href: "/attendance/extra-classes", label: "Extra Classes", icon: "extraclass", roles: EXTRA_CLASSES },
 ];
