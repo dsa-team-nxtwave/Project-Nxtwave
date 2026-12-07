@@ -221,7 +221,7 @@ export async function questionBank(): Promise<Record<string, BankQuestion[]>> {
   const bank: Record<string, BankQuestion[]> = {};
   for (const q of await listQuestions()) {
     const key = bankKey(levelName(q.level), q.topic, q.subtopic);
-    (bank[key] ??= []).push({ title: q.title, step: q.step, source: q.source || (q.origin === "promoted" ? "Added from review" : ""), url: q.url || undefined, blockId: q.blockId ?? undefined });
+    (bank[key] ??= []).push({ title: q.title, step: q.step, source: q.source || (q.origin === "promoted" ? "Added from review" : ""), url: q.url || undefined, blockId: q.blockId ?? undefined, body: q.body || undefined });
   }
   return bank;
 }

@@ -771,8 +771,8 @@ function QuestionList({
         <span className="flex min-w-0 flex-[1_1_240px] flex-col gap-1">
           <QuestionTitle title={q.title} url={q.url} />
           {q.body ? (
-            <details className="text-xs">
-              <summary className="cursor-pointer font-semibold text-primary">Show full question</summary>
+            <details open className="text-xs">
+              <summary className="cursor-pointer font-semibold text-primary">Full question</summary>
               <pre className="mt-1.5 overflow-x-auto rounded-md border border-border bg-card px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap">{q.body}</pre>
             </details>
           ) : null}

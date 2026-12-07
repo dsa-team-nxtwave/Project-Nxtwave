@@ -364,6 +364,13 @@ function StepGroups({
                           </span>
                           {q.source ? <span className="text-xs text-muted-foreground">{q.source}</span> : null}
                         </label>
+                        {/* The whole question (its code, the Ops question and the answer), shown open; it can be folded away. */}
+                        {q.body ? (
+                          <details open className="pr-3.5 pb-2 pl-11 text-xs">
+                            <summary className="cursor-pointer font-semibold text-primary">Full question</summary>
+                            <pre className="mt-1.5 overflow-x-auto rounded-md border border-border bg-card px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap">{q.body}</pre>
+                          </details>
+                        ) : null}
                       </li>
                     );
                   })}
