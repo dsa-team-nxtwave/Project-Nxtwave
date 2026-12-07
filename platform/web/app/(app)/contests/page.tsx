@@ -72,14 +72,14 @@ function MyContests({ rows, students }: { rows: ContestRow[]; students: number }
     <section aria-label="Your students in recent contests" className="overflow-hidden rounded-xl border border-border bg-card">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-5 py-3">
         <h2 className="text-base font-semibold">Your Students in Recent Contests</h2>
-        <span className="text-xs text-muted-foreground">{fmt(students)} students · took part ÷ students with a LeetCode handle</span>
+        <span className="text-xs text-muted-foreground">{fmt(students)} students · attendance ÷ students with a LeetCode handle</span>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[720px] border-collapse text-[13px]">
           <caption className="sr-only">Your students in recent contests</caption>
           <thead>
             <tr className="bg-surface-subtle text-left text-xs text-muted-foreground">
-              {["Contest", "Took part", "Avg solved", "Solved all 4", "Best global rank"].map((h) => (
+              {["Contest", "Attendance", "Avg solved", "Solved all 4", "Best global rank"].map((h) => (
                 <th key={h} scope="col" className="border-b border-border px-3 py-2.5 first:pl-5 last:pr-5">
                   {h}
                 </th>
