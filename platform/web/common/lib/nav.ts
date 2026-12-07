@@ -138,7 +138,7 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
     items: [
       { href: "/students" },
       // Mark hall (with the Extra Classes batches under it), Calendar, Terms, Internships, Students, Import & export.
-      { href: "/attendance", label: "DSA Attendance" },
+      { href: "/attendance", label: "DSA Attendance Marking" },
       { href: "/log-interaction" },
       { href: "/admin/assignments" },
       { href: "/admin/staff" },
