@@ -55,14 +55,17 @@ function audio(): AudioContext | null {
   return ctx;
 }
 
-/** Unlock audio on the first click or key press (browsers block sound until then). */
+/**
+ * Unlock audio on a click or key press (browsers block sound until then). Not only the first one: the
+ * browser can pause audio again later (the computer slept, headphones changed, a long time in the
+ * background), and before this the chime then stayed silent until the page was reloaded.
+ */
 export function primeChime() {
   if (primed || typeof window === "undefined") return;
   primed = true;
   const unlock = () => {
-    void audio()?.resume().catch(() => {});
-    window.removeEventListener("pointerdown", unlock, true);
-    window.removeEventListener("keydown", unlock, true);
+    const ac = audio();
+    if (ac && ac.state !== "running") void ac.resume().catch(() => {});
   };
   window.addEventListener("pointerdown", unlock, true);
   window.addEventListener("keydown", unlock, true);
@@ -72,7 +75,21 @@ export function primeChime() {
 export function playChime() {
   if (!soundOn()) return;
   const ac = audio();
-  if (!ac || ac.state !== "running") return;
+  if (!ac) return;
+  // Paused since it was unlocked: try to wake it (allowed once the page has been clicked), then play.
+  if (ac.state !== "running") {
+    void ac
+      .resume()
+      .then(() => {
+        if (ac.state === "running") notes(ac);
+      })
+      .catch(() => {});
+    return;
+  }
+  notes(ac);
+}
+
+function notes(ac: AudioContext) {
   const start = ac.currentTime + 0.02;
   for (const [i, freq] of [1318.5, 1760].entries()) {
     const t = start + i * 0.16;

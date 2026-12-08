@@ -95,14 +95,14 @@ export const NAV: NavSection[] = [
       { href: "/instructor-status", label: "Instructor Status", icon: "status", roles: ["owner", "senior_instructor"], grant: "instructor_status" },
       // Senior SDIs message their own team.
       { href: "/admin/messages", label: "Messages", icon: "messages", roles: PANEL },
-      // Regular: hall attendance (the attendance service). Extra classes: Titan / Platinum / Diamond (modules/extra-classes).
+      // Regular classes: hall attendance (the attendance service). Extra classes: Titan / Platinum / Diamond (modules/extra-classes).
       {
         href: "/admin/attendance-analytics",
         label: "DSA Attendance Analytics",
         icon: "analytics",
         roles: ATTENDANCE_ANALYTICS,
         children: [
-          { href: "/admin/attendance-analytics", label: "Regular" },
+          { href: "/admin/attendance-analytics", label: "Regular classes" },
           { href: "/admin/attendance-analytics/extra-classes", label: "Extra classes" },
         ],
       },
