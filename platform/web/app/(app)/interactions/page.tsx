@@ -8,7 +8,7 @@ Date : 16 Nov 2026
 
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { CalendarDays, Info, X } from "lucide-react";
+import { Info, X } from "lucide-react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -41,11 +41,18 @@ import { FilterPanel } from "@/common/components/filter-panel";
 import { cn } from "@/common/lib/utils";
 import { Dropdown } from "@/common/components/dropdown";
 import { asOptions } from "@/common/lib/options";
-import { DateRange } from "@/common/components/date-range";
+import { PeriodSelect } from "@/common/components/date-range";
+import { searchMatcher } from "@/common/lib/search";
+import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
+import { getConversions } from "@/modules/analytics/evaluation";
+import { LevelConversions, type ConversionItem } from "@/modules/analytics/components/evaluation-sections";
 import { DailyBars } from "@/common/components/charts";
 import { eachDay, parseRange, rangeLabel, shortDay } from "@/common/lib/range";
 
-export const metadata = { title: "Interactions" };
+export const metadata = { title: "Interaction Analysis" };
+
+/** Rows per page of the interactions list. */
+const PAGE = 50;
 
 /** A picked dropdown filter: tinted, so a narrowed page shows at a glance. */
 const PICKED = "border-primary/60 text-primary";
@@ -78,7 +85,6 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
   const today = todayIst();
   const weekAgo = addDays(today, -7);
   const thisWeek = all.filter((it) => it.date > weekAgo).length;
-  const todayCount = all.filter((it) => it.date === today).length;
 
   // Activity for the chosen dates, optionally for one person who took the interactions ("by") and/or
   // one POC whose students got them ("poc": the student's instructor when the interaction was logged).
@@ -88,14 +94,39 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
   const q = typeof params.q === "string" ? params.q.slice(0, 100) : "";
   const people = [...new Set(all.map((it) => it.takenBy))].sort();
   const pocs = [...new Set(all.map((it) => it.pocAtTime).filter(Boolean))].sort();
-  // Same filter as Today's interactions and the CSV export, so "See all" and Export hold these exact rows.
+  // Same filter as the CSV export, so Export holds exactly the listed rows. Newest first.
   const filter = { from: range.from, to: range.to, q, takenBy, poc };
-  const inRange = filterLog(all, filter);
+  const inRange = filterLog(all, filter).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const bySupport = inRange.filter(isSupport).length;
-  const recent = inRange.slice(0, 40);
+  // One list for any period (it replaces Recent interactions and the separate Today's interactions page), a page at a time.
+  const pageCount = Math.max(1, Math.ceil(inRange.length / PAGE));
+  const page = Math.min(Math.max(1, Number(params.page) || 1), pageCount);
+  const recent = inRange.slice((page - 1) * PAGE, page * PAGE);
+  const pageHref = (p: number) => `${withParams("/interactions", params, { page: p > 1 ? p : null })}#interactions-list`;
   const exportHref = withParams("/api/logs/interactions/export", {}, { from: range.from, to: range.to, q: q.trim() || null, by: takenBy, poc });
-  const allHref = withParams("/interactions/today", {}, { from: range.from, to: range.to, q: q.trim() || null, by: takenBy, poc });
   const codeRooms = await roomsByInteraction(recent.map((it) => it.id));
+
+  // Level conversions in the period, for the students in view: everyone's, or (View as) the viewed
+  // instructor's current students / the viewed coach's students. The POC filter and the search apply too.
+  const [conversions, structure] = await Promise.all([getConversions(), getStructure()]);
+  const viewedIds = viewedPerson
+    ? new Set((user.role === "success_coach" ? myStudents : roster.filter((s) => s.instructor === viewedPerson)).map((s) => s.niatId.toUpperCase()))
+    : null;
+  const byId = new Map(roster.map((s) => [s.niatId.toUpperCase(), s]));
+  const matchConversion = searchMatcher(q);
+  const toItem = (c: (typeof conversions)[number]): ConversionItem | null => {
+    const s = byId.get(c.niatId.toUpperCase());
+    if (!s || (viewedIds && !viewedIds.has(c.niatId.toUpperCase())) || (poc && s.instructor !== poc) || !matchConversion(s.name, s.niatId, s.instructor)) return null;
+    return { niatId: s.niatId, name: s.name, college: s.college, instructor: s.instructor, from: c.from, date: c.date };
+  };
+  const conversionsInRange = conversions.filter((c) => c.date >= range.from && c.date <= range.to);
+  const counted = conversionsInRange.filter((c) => c.counted).map(toItem).filter((c) => c !== null);
+  const notCounted = conversionsInRange
+    .filter((c) => !c.counted)
+    .map(toItem)
+    .filter((c) => c !== null)
+    .sort((x, y) => x.from - y.from || x.name.localeCompare(y.name));
+  const conversionColleges = [...new Set(roster.map((s) => s.college))].sort();
   const perDay = new Map<string, number>();
   for (const it of inRange) perDay.set(it.date, (perDay.get(it.date) ?? 0) + 1);
   const daily = eachDay(range).map((day) => ({ day, label: shortDay(day), value: perDay.get(day) ?? 0 }));
@@ -130,9 +161,9 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
   // Applied filters as removable chips: the POC, who took it, and dates other than the default 30 days.
   const customDates = range.from !== defaultRange.from || range.to !== defaultRange.to;
   const applied = [
-    ...(customDates ? [{ key: "dates", text: `Dates: ${rangeLabel(range)}`, href: withParams("/interactions", params, { from: null, to: null }) }] : []),
-    ...(poc ? [{ key: "poc", text: `POC: ${poc}`, href: withParams("/interactions", params, { poc: null }) }] : []),
-    ...(takenBy ? [{ key: "by", text: `Interaction taken by: ${takenBy}`, href: withParams("/interactions", params, { by: null }) }] : []),
+    ...(customDates ? [{ key: "dates", text: `Dates: ${rangeLabel(range)}`, href: withParams("/interactions", params, { from: null, to: null, page: null }) }] : []),
+    ...(poc ? [{ key: "poc", text: `POC: ${poc}`, href: withParams("/interactions", params, { poc: null, page: null }) }] : []),
+    ...(takenBy ? [{ key: "by", text: `Interaction taken by: ${takenBy}`, href: withParams("/interactions", params, { by: null, page: null }) }] : []),
   ];
 
   const overdueLabel = `${overdue.length} ${adminView ? "students" : "of my students"} overdue (${RISK_THRESHOLDS.interactionGapDays}d+)`;
@@ -146,7 +177,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
       seen={overduePref.open ? null : overduePref.seen}
     >
       <PageHeader
-        title="Interactions"
+        title="Interaction Analysis"
         actions={
           <div className="flex flex-wrap items-center gap-2 text-[13px]">
             {overdueReminder ? (
@@ -160,14 +191,6 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
             )}
             <StatusPill tone="accent">{thisWeek} logged this week</StatusPill>
             {sample ? <StatusPill>Sample data</StatusPill> : null}
-            <Link
-              href="/interactions/today"
-              className="ml-1 inline-flex h-10 items-center gap-2 rounded-lg border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted"
-            >
-              <CalendarDays aria-hidden="true" className="size-4 text-muted-foreground" />
-              Today&apos;s interactions
-              <span className="rounded-md bg-muted px-1.5 text-xs tabular text-muted-foreground">{todayCount}</span>
-            </Link>
             {logging ? (
               <Link href="/log-interaction" className="ml-1 inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90">
                 Log interaction
@@ -198,7 +221,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
       </p>
 
       <SectionCard
-        title="Interactions"
+        title="Overview"
         description={`${rangeLabel(range)}${poc ? ` · ${poc}'s students` : ""}${takenBy ? ` · interactions taken by ${takenBy}` : ""}${q.trim() ? ` · matching “${q.trim()}”` : ""}`}
       >
         <div className="flex flex-col gap-4">
@@ -221,8 +244,8 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
                     placeholder="Search student, topic or instructor"
                     className="h-10 w-full max-w-80 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
                   />
-                  {/* Dates: Today (shown as today's date, e.g. "8th Dec"), Select a day, or a Range. */}
-                  <DateRange from={range.from} to={range.to} today={today} />
+                  {/* One period dropdown (Today, Yesterday, Last 7 / 30 / 90 days, This month) or Custom dates. */}
+                  <PeriodSelect from={range.from} to={range.to} today={today} />
                 </>
               }
               after={
@@ -302,10 +325,24 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
           <InteractionsByDay
             days={[...eachDay(range)].reverse()}
             rows={inRange}
-            dayHref={(day) => withParams("/interactions/today", {}, { from: day, to: day, q: q.trim() || null, by: takenBy, poc })}
+            dayHref={(day) => `${withParams("/interactions", {}, { from: day, to: day, q: q.trim() || null, by: takenBy, poc })}#interactions-list`}
             linkStudents={user.role === "owner" || user.role === "admin" || user.role === "senior_instructor"}
           />
         </div>
+      </SectionCard>
+
+      {/* Conversions sit with the interaction analytics: same period, same students in view. */}
+      <SectionCard
+        title="Level Conversions"
+        description={`Students who moved up a level · ${rangeLabel(range)}${poc ? ` · ${poc}'s students` : ""}${viewedPerson ? ` · ${viewedPerson}'s students` : ""}${q.trim() ? ` · matching “${q.trim()}”` : ""} · open a row to see who`}
+      >
+        <LevelConversions
+          counted={counted}
+          notCounted={notCounted}
+          colleges={conversionColleges}
+          levels={Math.max(structure.levels.length, 1)}
+          days={range.from === range.to ? null : [...eachDay(range)].reverse()}
+        />
       </SectionCard>
 
       {showPeople ? (
@@ -319,10 +356,12 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
       ) : null}
 
       <RecentLogs
+        id="interactions-list"
+        period={rangeLabel(range)}
         rows={recent}
         total={inRange.length}
+        pages={{ page, count: pageCount, size: PAGE, href: pageHref }}
         exportHref={exportHref}
-        allHref={inRange.length > recent.length ? allHref : undefined}
         codeRooms={codeRooms}
         linkStudents={user.role === "owner" || user.role === "admin" || user.role === "senior_instructor"}
         filtered={filtered}

@@ -159,6 +159,87 @@ export function DateRange({
 }
 
 /**
+ * One dropdown for the period (Today, Yesterday, Last 7 / 30 / 90 days, This month, or Custom dates) and,
+ * for Custom dates, From and To. Like DateRange it lives inside a <LiveForm>: the named "from" and "to"
+ * fields carry the dates (hidden unless Custom dates is chosen), and picking a period applies the form.
+ */
+export function PeriodSelect({ from, to, today, max = 400, label = "Period" }: { from: string; to: string; today: string; max?: number; label?: string }) {
+  const presets = [
+    { key: "today", label: `Today (${ordinalDay(today)})`, from: today, to: today },
+    { key: "yesterday", label: "Yesterday", from: addDays(today, -1), to: addDays(today, -1) },
+    { key: "7", label: "Last 7 days", from: addDays(today, -6), to: today },
+    { key: "30", label: "Last 30 days", from: addDays(today, -29), to: today },
+    { key: "90", label: "Last 90 days", from: addDays(today, -89), to: today },
+    { key: "month", label: "This month", from: `${today.slice(0, 7)}-01`, to: today },
+  ];
+  const keyOf = (r: { from: string; to: string }) => presets.find((p) => p.from === r.from && p.to === r.to)?.key ?? "custom";
+  const [range, setRange] = useState({ from, to });
+  const [choice, setChoice] = useState(keyOf({ from, to }));
+  useResetWhenShown(() => {
+    setRange({ from, to });
+    setChoice(keyOf({ from, to }));
+  }, `${from}|${to}`);
+  const root = useRef<HTMLDivElement>(null);
+  const fromInput = useRef<HTMLInputElement>(null);
+  const apply = () => requestAnimationFrame(() => root.current?.closest("form")?.requestSubmit());
+  const custom = choice === "custom";
+  const labelCls = "flex flex-col gap-1 text-xs font-medium text-muted-foreground";
+
+  return (
+    <div ref={root} className="flex flex-wrap items-end gap-2">
+      <label className={labelCls}>
+        {label}
+        {/* No name: only the dates below go into the URL. */}
+        <select
+          value={choice}
+          onChange={(e) => {
+            const next = presets.find((p) => p.key === e.target.value);
+            setChoice(e.target.value);
+            if (next) {
+              setRange({ from: next.from, to: next.to });
+              apply();
+            } else requestAnimationFrame(() => fromInput.current?.focus());
+          }}
+          className={cn(field, "min-w-44 pr-8")}
+        >
+          {presets.map((p) => (
+            <option key={p.key} value={p.key}>
+              {p.label}
+            </option>
+          ))}
+          <option value="custom">Custom dates…</option>
+        </select>
+      </label>
+      <label className={cn(labelCls, !custom && "hidden")}>
+        From
+        <input
+          ref={fromInput}
+          type="date"
+          name="from"
+          value={range.from}
+          max={isRealDate(range.to) ? range.to : today}
+          min={isRealDate(range.to) ? addDays(range.to, -max) : undefined}
+          onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))}
+          className={field}
+        />
+      </label>
+      <label className={cn(labelCls, !custom && "hidden")}>
+        To
+        <input
+          type="date"
+          name="to"
+          value={range.to}
+          min={isRealDate(range.from) ? range.from : undefined}
+          max={today}
+          onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))}
+          className={field}
+        />
+      </label>
+    </div>
+  );
+}
+
+/**
  * Just the From and To fields, always shown (for pages that list one day by default). Like
  * DateRange, they go back to the page's dates whenever the page is shown again.
  */

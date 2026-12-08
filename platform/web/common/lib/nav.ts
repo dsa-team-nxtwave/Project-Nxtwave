@@ -76,10 +76,11 @@ export const NAV: NavSection[] = [
       { href: "/interaction-requests", label: "Interaction Requests", icon: "requests", roles: EVERYONE },
       { href: "/doubts", label: "Doubt Requests", icon: "doubts", roles: LOGGERS },
       { href: "/log-interaction", label: "Log Interaction", icon: "logany", roles: LOGGERS },
-      { href: "/tests", label: "Weekly Tests", icon: "tests", roles: EVERYONE },
-      { href: "/contests", label: "Online Coding Contests", icon: "contests", roles: EVERYONE },
       // DSA batches (Titan, Platinum, Diamond): everyone sees every batch; instructors change their own, Senior SDIs their team, admins anyone.
       { href: "/titan-batch", label: "DSA Batches", icon: "topk", roles: EVERYONE },
+      // Weekly Tests and Online Coding Contests sit at the bottom of the main menu, for every role.
+      { href: "/tests", label: "Weekly Tests", icon: "tests", roles: EVERYONE },
+      { href: "/contests", label: "Online Coding Contests", icon: "contests", roles: EVERYONE },
     ],
   },
   {
@@ -130,13 +131,13 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
       { href: "/" },
       { href: "/admin/attendance-analytics", label: "DSA Attendance Analytics" },
       { href: "/interactions" },
-      { href: "/contests" },
-      { href: "/tests" },
       { href: "/titan-batch" },
       { href: "/interaction-requests" },
       { href: "/doubts" },
       { href: "/instructor-status" },
       { href: "/admin/messages" },
+      { href: "/tests" },
+      { href: "/contests" },
     ],
   },
   {
