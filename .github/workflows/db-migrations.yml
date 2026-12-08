@@ -1,0 +1,57 @@
+#
+# Author : Rajveer Sharma
+# Date : 08 Dec 2026
+# @ Nxtwave
+#
+# Applies new platform/db/core migrations to the live database, so nobody pastes SQL into Supabase by hand.
+# Runs when a push to master changes a migration, or by hand (Actions → db-migrations → Run workflow,
+# with "check only" to just list what's missing). Uses platform/db/migrate.sh: only migrations the database
+# doesn't have yet, one transaction each, stops at the first failure.
+#
+# One-time setup (repo admin): Settings → Environments → "production" → add the secret SUPABASE_DB_URL =
+# the postgres login on Supabase's SESSION pooler (port 5432). Optionally add yourself as a required
+# reviewer there, so every run waits for your approval. Until the secret exists, runs end with a notice.
+
+name: db-migrations
+
+on:
+  push:
+    branches: [master]
+    paths: ["platform/db/core/migrations/**", "platform/db/migrate.sh", ".github/workflows/db-migrations.yml"]
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: "Only list missing migrations (change nothing)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Never two runs against the database at once; a new push waits for the running one.
+concurrency:
+  group: db-migrations
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - name: Apply missing core migrations
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::notice::SUPABASE_DB_URL isn't set in the production environment yet, so nothing was applied. See the comment at the top of this workflow."
+            exit 0
+          fi
+          if [ "${{ inputs.check_only }}" = "true" ]; then
+            bash platform/db/migrate.sh --check
+          else
+            bash platform/db/migrate.sh
+          fi
