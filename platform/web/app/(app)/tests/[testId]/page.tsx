@@ -21,7 +21,10 @@ import { isAdminRole } from "@/common/auth/roles";
 import { formatDate } from "@/common/lib/dates";
 import { getFormatVersion, getResults, getSubmission, getTest, listSubmissions, listTests, studentsFor } from "@/modules/tests/data";
 import { autofillFor } from "@/modules/tests/autofill";
-import { bandLabel, maxTotal, totalOf } from "@/modules/tests/types";
+import { bandLabel, isCodingTest, maxTotal, totalOf } from "@/modules/tests/types";
+import { CodingResults } from "@/modules/tests/components/coding-results";
+import { listBatches } from "@/modules/top-k/data";
+import { batchName } from "@/modules/top-k/batches";
 
 export const metadata = { title: "Weekly Test" };
 
@@ -46,7 +49,11 @@ async function Content({ params }: { params: Promise<{ testId: string }> }) {
       description={`Held ${formatDate(test.heldOn)} · ${format.fields.filter((f) => f.type === "marks").map((f) => `${f.label} ${f.max}`).join(" + ")} = ${maxTotal(format.fields)} · pass ${format.passMark} · format v${format.version}`}
       actions={
         <>
-          <StatusPill>Due {new Date(test.dueAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}</StatusPill>
+          {isCodingTest(test) ? (
+            <StatusPill>Coding test · results entered by admins</StatusPill>
+          ) : (
+            <StatusPill>Due {new Date(test.dueAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}</StatusPill>
+          )}
           <Link
             href={`/tests/${test.id}/report`}
             className="flex h-10 items-center gap-2 rounded-lg bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
@@ -58,6 +65,33 @@ async function Content({ params }: { params: Promise<{ testId: string }> }) {
       }
     />
   );
+
+  if (isCodingTest(test)) {
+    // A coding test: one table of every student, with filters and sorting; admins and super admins edit it.
+    const students = await studentsFor(test);
+    const [results, batches] = await Promise.all([getResults(test.id, students.map((s) => s.niatId)), listBatches(user)]);
+    const batchOf = new Map(batches.map((b) => [b.niatId, `${batchName(b.mark.batch)} · Batch ${b.mark.batch}`]));
+    return (
+      <>
+        {header}
+        <CodingResults
+          testId={test.id}
+          testName={test.name}
+          format={format}
+          canEdit={user.role === "owner" || user.role === "admin"}
+          rows={students.map((s, i) => ({
+            niatId: s.niatId,
+            name: s.name,
+            college: s.college,
+            batch: batchOf.get(s.niatId) ?? null,
+            level: s.level,
+            poc: s.instructor,
+            result: results[i] ? { present: results[i]!.present, values: results[i]!.values } : null,
+          }))}
+        />
+      </>
+    );
+  }
 
   if (admin) {
     // Admins see progress per instructor and can unlock; instructors enter results.

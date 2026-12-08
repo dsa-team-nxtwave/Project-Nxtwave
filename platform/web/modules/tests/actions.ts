@@ -12,7 +12,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionUser, viewOnly } from "@/common/auth/session";
 import { createTest, publishFormat, saveResults, submitResults, unlockResults } from "@/modules/tests/data";
-import { BANDS, FIELD_TYPES } from "@/modules/tests/types";
+import { BANDS, bandLabel, FIELD_TYPES } from "@/modules/tests/types";
 import { isRealDate } from "@/common/lib/dates";
 
 const value = z.union([z.number(), z.string().max(4000), z.array(z.string().max(200)).max(50), z.boolean(), z.null()]);
@@ -60,10 +60,11 @@ export async function unlockTestResults(testId: string, instructor: string): Pro
 
 const testSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  band: z.enum(BANDS),
+  band: z.enum([...BANDS, "ALL"]),
   heldOn: z.string().refine(isRealDate),
   dueAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).refine((v) => isRealDate(v.slice(0, 10))),
   formatId: z.string().min(1),
+  entry: z.enum(["instructors", "admins"]).optional(),
 });
 
 export async function createWeeklyTest(input: unknown): Promise<ActionResult> {
@@ -74,7 +75,7 @@ export async function createWeeklyTest(input: unknown): Promise<ActionResult> {
   if (!parsed.success) return { ok: false, error: "Fill in the name, band, date and due time." };
   const result = await createTest(user, { ...parsed.data, dueAt: `${parsed.data.dueAt}:00+05:30` });
   if (result.ok) revalidatePath("/tests");
-  return result.ok ? { ok: true, message: `${result.test.name} (${result.test.band}) created.` } : result;
+  return result.ok ? { ok: true, message: `${result.test.name} (${bandLabel(result.test.band)}) created.` } : result;
 }
 
 const fieldSchema = z.object({

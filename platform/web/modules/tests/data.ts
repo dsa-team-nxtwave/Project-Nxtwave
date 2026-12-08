@@ -20,6 +20,8 @@ import { ROSTER } from "@/common/sample-data/roster";
 import {
   bandOf,
   hasTeluguText,
+  inBand,
+  isCodingTest,
   resultProblems,
   totalOf,
   type AutoFill,
@@ -29,6 +31,7 @@ import {
   type ResultFormat,
   type ResultValue,
   type Submission,
+  type TestEntry,
   type TestResult,
   type WeeklyTest,
 } from "@/modules/tests/types";
@@ -57,6 +60,11 @@ const STANDARD_FIELDS: FormatField[] = [
   { id: "f6", label: "Remarks", type: "long", required: true, column: false, help: "Specific mistakes you saw" },
   { id: "f7", label: "Next step", type: "single", options: NEXT_STEPS, required: false, column: false, help: "" },
   { id: "f8", label: "Show feedback to student", type: "yesno", required: false, column: false, help: "Takes effect once student login is on" },
+];
+
+const TOPIN_FIELDS: FormatField[] = [
+  { id: "f1", label: "Score", type: "marks", max: 50, required: true, column: true, help: "Topin coding score (10 marks per question solved)" },
+  { id: "f2", label: "Sitting", type: "single", options: ["28 Nov", "2 Dec re-test"], required: false, column: true, help: "When the student took it" },
 ];
 
 const TEST_DATES = [
@@ -91,9 +99,13 @@ function seed(): Store {
         formatId: "standard",
         version: 3,
         createdBy: "Priya K.",
+        entry: "instructors",
       });
     });
   }
+  // A coding test (Topin): every level, results entered by admins (score of 50, which sitting).
+  formats.push({ id: "topin", name: "Topin coding test", versions: [{ version: 1, passMark: 10, fields: TOPIN_FIELDS, publishedBy: "Priya K.", publishedAt: "2026-11-27T10:00:00+05:30" }] });
+  tests.push({ id: "wa02-all", name: "Weekly Assessment 02", band: "ALL", entry: "admins", heldOn: "2026-11-28", dueAt: "2026-11-28T23:59:00+05:30", formatId: "topin", version: 1, createdBy: "Priya K." });
   const results = new Map<string, TestResult>();
   const submissions: Submission[] = [];
   for (const s of ROSTER) {
@@ -124,8 +136,19 @@ function seed(): Store {
       });
     });
   }
+  ROSTER.forEach((s, i) => {
+    const present = i % 5 !== 0;
+    results.set(key("wa02-all", s.niatId), {
+      testId: "wa02-all",
+      niatId: s.niatId,
+      present,
+      values: present ? { f1: ((i * 7) % 6) * 10, f2: i % 4 === 0 ? "2 Dec re-test" : "28 Nov" } : {},
+      enteredBy: "Topin import (Priya K.)",
+      updatedAt: "2026-12-03T12:00:00+05:30",
+    });
+  });
   for (const test of tests) {
-    if (test.name === "Weekly Test 12") continue;
+    if (test.name === "Weekly Test 12" || isCodingTest(test)) continue;
     for (const instructor of new Set(ROSTER.map((s) => s.instructor))) submissions.push({ testId: test.id, instructor, submittedAt: `${test.dueAt}` });
   }
   return { formats, tests, results, submissions };
@@ -138,8 +161,8 @@ function store(): Store {
 
 // ---------------------------------------------------------------- database rows
 
-type TestRow = { id: string; name: string; band: Band; held_on: string; due_at: string; format_id: string; version: number; created_by: string };
-const TEST_COLUMNS = "id, name, band, held_on::text, due_at, format_id, version, created_by";
+type TestRow = { id: string; name: string; band: Band; held_on: string; due_at: string; format_id: string; version: number; created_by: string; entry: TestEntry };
+const TEST_COLUMNS = "id, name, band, held_on::text, due_at, format_id, version, created_by, entry";
 const toTest = (r: TestRow): WeeklyTest => ({
   id: r.id,
   name: r.name,
@@ -149,6 +172,7 @@ const toTest = (r: TestRow): WeeklyTest => ({
   formatId: r.format_id,
   version: r.version,
   createdBy: r.created_by,
+  entry: r.entry === "admins" ? "admins" : "instructors",
 });
 
 type ResultRow = { test_id: string; niat_id: string; present: boolean; values: Record<string, ResultValue>; entered_by: string; updated_at: string; auto: AutoFill | null; values_te: Record<string, string> | null };
@@ -208,10 +232,10 @@ export async function getTest(testId: string): Promise<WeeklyTest | null> {
   return (await cachedTests()).find((t) => t.id === testId) ?? null;
 }
 
-/** Students who sit a test: its band, limited to one instructor when given. */
+/** Students who sit a test: its band (everyone for an all-levels test), limited to one instructor when given. */
 export async function studentsFor(test: WeeklyTest, instructor?: string) {
   return (await getRoster())
-    .filter((s) => bandOf(s.level) === test.band && (!instructor || s.instructor === instructor))
+    .filter((s) => inBand(test.band, s.level) && (!instructor || s.instructor === instructor))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -256,12 +280,11 @@ export async function getSubmission(testId: string, instructor: string) {
   return (await listSubmissions(testId)).find((x) => x.instructor === instructor) ?? null;
 }
 
-/** A student's results across tests of their band, oldest first (for the Student page). */
+/** A student's results across tests of their band and all-levels tests, oldest first (for the Student page). */
 export async function studentTestHistory(niatId: string) {
   const student = (await getRoster()).find((x) => x.niatId === niatId);
   if (!student) return [];
-  const band = bandOf(student.level);
-  const tests = (await listTests()).filter((t) => t.band === band);
+  const tests = (await listTests()).filter((t) => inBand(t.band, student.level));
   const out: { test: WeeklyTest; result: TestResult | null }[] = [];
   for (const test of tests) out.push({ test, result: (await getResults(test.id, [niatId]))[0] });
   return out.sort((a, b) => a.test.heldOn.localeCompare(b.test.heldOn));
@@ -316,14 +339,20 @@ export async function saveResults(
   if (!test) return { ok: false, error: "Test not found." };
   const version = await getFormatVersion(test.formatId, test.version);
   if (!version) return { ok: false, error: "This test's format is missing." };
-  if (!(user.role === "instructor" || user.role === "senior_instructor")) return { ok: false, error: "Results are entered by instructors." };
-  if (await getSubmission(testId, user.name)) return { ok: false, error: "You've already submitted. Ask an admin to unlock." };
+  const coding = isCodingTest(test);
+  if (coding) {
+    // A coding test: admins and super admins enter any student's result; nobody submits.
+    if (user.role !== "owner" && user.role !== "admin") return { ok: false, error: "Coding test results are entered by admins and super admins." };
+  } else {
+    if (!(user.role === "instructor" || user.role === "senior_instructor")) return { ok: false, error: "Results are entered by instructors." };
+    if (await getSubmission(testId, user.name)) return { ok: false, error: "You've already submitted. Ask an admin to unlock." };
+  }
 
-  const myStudents = await studentsFor(test, user.name);
+  const myStudents = await studentsFor(test, coding ? undefined : user.name);
   const mine = new Set(myStudents.map((s) => s.niatId));
   const problems: Record<string, string[]> = {};
   for (const row of rows) {
-    if (!mine.has(row.niatId)) return { ok: false, error: "You can only enter results for your own students." };
+    if (!mine.has(row.niatId)) return { ok: false, error: coding ? "That student isn't in this test." : "You can only enter results for your own students." };
     // Only check types and ranges on save; required fields are checked on submit.
     const p = resultProblems(version.fields.map((f) => ({ ...f, required: false })), row);
     if (p.length) problems[row.niatId] = p;
@@ -363,6 +392,7 @@ export async function saveResults(
 export async function submitResults(user: SessionUser, testId: string): Promise<{ ok: true } | Fail> {
   const test = await getTest(testId);
   if (!test) return { ok: false, error: "Test not found." };
+  if (isCodingTest(test)) return { ok: false, error: "Coding tests aren't submitted; admins enter their results." };
   if (!canEnter(user, user.name) || (await getSubmission(testId, user.name))) return { ok: false, error: "Nothing to submit." };
   const version = (await getFormatVersion(test.formatId, test.version))!;
   const students = await studentsFor(test, user.name);
@@ -407,21 +437,23 @@ export const canCreateTests = (role: SessionUser["role"]) => role === "owner" ||
 
 export async function createTest(
   user: SessionUser,
-  input: { name: string; band: Band; heldOn: string; dueAt: string; formatId: string },
+  input: { name: string; band: Band; heldOn: string; dueAt: string; formatId: string; entry?: TestEntry },
 ): Promise<{ ok: true; test: WeeklyTest } | Fail> {
   if (!canCreateTests(user.role)) return { ok: false, error: "Only admins and senior instructors create tests." };
+  const entry: TestEntry = input.entry === "admins" ? "admins" : "instructors";
+  if (entry === "admins" && user.role !== "owner" && user.role !== "admin") return { ok: false, error: "Only admins and super admins create coding tests." };
   const version = await getFormatVersion(input.formatId);
   if (!version) return { ok: false, error: "Pick a format." };
   if (!input.name.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(input.heldOn)) return { ok: false, error: "Give the test a name and a date." };
   if ((await listTests()).some((t) => t.name.trim().toLowerCase() === input.name.trim().toLowerCase() && t.band === input.band)) {
     return { ok: false, error: `${input.band} already has a test called "${input.name.trim()}".` };
   }
-  const test: WeeklyTest = { id: randomUUID().slice(0, 8), name: input.name.trim(), band: input.band, heldOn: input.heldOn, dueAt: input.dueAt, formatId: input.formatId, version: version.version, createdBy: user.name };
+  const test: WeeklyTest = { id: randomUUID().slice(0, 8), name: input.name.trim(), band: input.band, heldOn: input.heldOn, dueAt: input.dueAt, formatId: input.formatId, version: version.version, createdBy: user.name, entry };
   if (fromDb()) {
     try {
       await getDb().query(
-        "INSERT INTO core.weekly_tests (id, name, band, held_on, due_at, format_id, version, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-        [test.id, test.name, test.band, test.heldOn, test.dueAt, test.formatId, test.version, test.createdBy],
+        "INSERT INTO core.weekly_tests (id, name, band, held_on, due_at, format_id, version, created_by, entry) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        [test.id, test.name, test.band, test.heldOn, test.dueAt, test.formatId, test.version, test.createdBy, test.entry],
       );
     expire(TAGS.tests);
     } catch (err) {

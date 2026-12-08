@@ -19,7 +19,7 @@ import { formatDate, isRealDate, todayIst } from "@/common/lib/dates";
 import type { SearchParamsRecord } from "@/common/lib/url";
 import { canCreateTests, getResults, listFormats, listSubmissions, listTests, studentsFor } from "@/modules/tests/data";
 import { getRoster, usingSampleData } from "@/common/data/roster";
-import { BANDS, bandLabel, bandOf } from "@/modules/tests/types";
+import { BANDS, bandLabel, bandOf, isCodingTest } from "@/modules/tests/types";
 
 export const metadata = { title: "Weekly Tests" };
 
@@ -34,11 +34,11 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   const tests = await listTests();
   const myBands = new Set((await getRoster()).filter((s) => s.instructor === user.name).map((s) => bandOf(s.level)));
   const canCreate = canCreateTests(user.role);
-  // Instructors see their own bands; a senior instructor also sees the tests they created.
-  const mine = admin ? tests : tests.filter((t) => myBands.has(t.band) || t.createdBy === user.name);
+  // Instructors see their own bands and all-levels (coding) tests; a senior instructor also sees the tests they created.
+  const mine = admin ? tests : tests.filter((t) => t.band === "ALL" || myBands.has(t.band as (typeof BANDS)[number]) || t.createdBy === user.name);
   // Filters (GET): band, and held between two dates (IST, both included).
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-  const band = (BANDS as readonly string[]).includes(one(params.band)) ? one(params.band) : "";
+  const band = ([...BANDS, "ALL"] as readonly string[]).includes(one(params.band)) ? one(params.band) : "";
   const from = isRealDate(one(params.from)) ? one(params.from) : "";
   const to = isRealDate(one(params.to)) ? one(params.to) : "";
   const visible = mine.filter((t) => (!band || t.band === band) && (!from || t.heldOn >= from) && (!to || t.heldOn <= to));
@@ -47,7 +47,8 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
 
   const rows = await Promise.all(
     visible.map(async (t) => {
-      const students = await studentsFor(t, admin ? undefined : user.name);
+      // A coding test counts every student (admins enter them all); a weekly test, the instructor's own.
+      const students = await studentsFor(t, admin || isCodingTest(t) ? undefined : user.name);
       const results = await getResults(t.id, students.map((s) => s.niatId));
       const subs = await listSubmissions(t.id);
       const instructors = new Set(students.map((s) => s.instructor));
@@ -79,13 +80,13 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
           </>
         }
       />
-      {canCreate ? <NewTestForm formats={formats} suggestedName={`Weekly Test ${nextNumber}`} today={todayIst()} /> : null}
+      {canCreate ? <NewTestForm formats={formats} suggestedName={`Weekly Test ${nextNumber}`} today={todayIst()} canCoding={user.role === "owner" || user.role === "admin"} /> : null}
       <form method="get" className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
           Band
           <select name="band" defaultValue={band} className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm text-foreground">
             <option value="">All bands</option>
-            {BANDS.map((b) => (
+            {[...BANDS, "ALL"].map((b) => (
               <option key={b} value={b}>
                 {bandLabel(b)}
               </option>
@@ -125,6 +126,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
             </thead>
             <tbody>
               {rows.map(({ test, students, entered, submitted, of, overdue }) => {
+                const coding = isCodingTest(test);
                 const done = submitted === of;
                 return (
                   <tr key={test.id} className="hover:bg-surface-subtle">
@@ -144,7 +146,9 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
                       {entered} / {students}
                     </td>
                     <td className="border-b border-muted px-3 py-3">
-                      {admin ? (
+                      {coding ? (
+                        <StatusPill tone="neutral">Coding test · entered by admins</StatusPill>
+                      ) : admin ? (
                         <span className="tabular">
                           {submitted} / {of}
                         </span>
@@ -154,7 +158,9 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
                         <StatusPill tone={overdue ? "warning" : "neutral"}>{overdue ? "Overdue" : "Open"}</StatusPill>
                       )}
                     </td>
-                    <td className={`border-b border-muted py-3 pr-5 pl-3 ${overdue && !done ? "font-semibold text-warning" : "text-sidebar-foreground"}`}>{dueLabel(test.dueAt)}</td>
+                    <td className={`border-b border-muted py-3 pr-5 pl-3 ${!coding && overdue && !done ? "font-semibold text-warning" : "text-sidebar-foreground"}`}>
+                      {coding ? <span className="text-muted-foreground">No due date</span> : dueLabel(test.dueAt)}
+                    </td>
                   </tr>
                 );
               })}

@@ -43,15 +43,26 @@ export type FormatVersion = { version: number; passMark: number; fields: FormatF
 export type ResultFormat = { id: string; name: string; versions: FormatVersion[] };
 
 export const BANDS = ["L0", "L1", "L2", "L3+"] as const;
-export type Band = (typeof BANDS)[number];
-/** "L0" → "Level 0", "L3+" → "Level 3+" (what people read; the band keys stay short). */
-export const bandLabel = (band: string) => band.replace(/^L/, "Level ");
-export const bandOf = (level: number): Band => (level <= 0 ? "L0" : level === 1 ? "L1" : level === 2 ? "L2" : "L3+");
+/** A level band, or "ALL": one test for every student whatever their level (coding tests). */
+export type Band = (typeof BANDS)[number] | "ALL";
+/** "L0" → "Level 0", "L3+" → "Level 3+", "ALL" → "All levels" (what people read; the band keys stay short). */
+export const bandLabel = (band: string) => (band === "ALL" ? "All levels" : band.replace(/^L/, "Level "));
+export const bandOf = (level: number): (typeof BANDS)[number] => (level <= 0 ? "L0" : level === 1 ? "L1" : level === 2 ? "L2" : "L3+");
+/** Whether a student at this level sits the test (an all-levels test is for everyone). */
+export const inBand = (band: Band, level: number) => band === "ALL" || bandOf(level) === band;
+
+/**
+ * Who enters a test's results. "instructors": each instructor enters and submits their own students' (locked until
+ * an admin unlocks). "admins": a coding test; admins and super admins enter or import every result, nobody submits.
+ */
+export type TestEntry = "instructors" | "admins";
+export const isCodingTest = (t: Pick<WeeklyTest, "entry">) => t.entry === "admins";
 
 export type WeeklyTest = {
   id: string;
   name: string;
   band: Band;
+  entry: TestEntry;
   heldOn: string; // YYYY-MM-DD
   dueAt: string; // ISO
   formatId: string;

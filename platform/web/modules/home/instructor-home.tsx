@@ -16,7 +16,7 @@ import { addDays, formatDate, greetingIst } from "@/common/lib/dates";
 import { cn } from "@/common/lib/utils";
 import { getAttendanceOverview } from "@/modules/analytics/data";
 import { listSubmissions, listTests, studentsFor } from "@/modules/tests/data";
-import { bandLabel, bandOf } from "@/modules/tests/types";
+import { bandLabel, bandOf, isCodingTest } from "@/modules/tests/types";
 import { listInteractions } from "@nxtone/interactions-ui/data";
 
 /**
@@ -103,7 +103,7 @@ function StudentList({
 export async function InstructorHome({ user, today }: { user: SessionUser; today: string }) {
   const mine = (await getRoster()).filter((s) => s.instructor === user.name).sort((a, b) => a.name.localeCompare(b.name));
   const ids = mine.map((s) => s.niatId).sort();
-  const myBands = new Set(mine.map((s) => bandOf(s.level)));
+  const myBands = new Set<string>(mine.map((s) => bandOf(s.level)));
   const weekAgo = addDays(today, -7);
 
   const [att, logs, tests] = await Promise.all([
@@ -111,11 +111,12 @@ export async function InstructorHome({ user, today }: { user: SessionUser; today
     listInteractions({ instructor: user.name }),
     listTests(),
   ]);
-  // Weekly tests held so far for the bands this instructor teaches, that they haven't submitted yet.
+  // Weekly tests held so far for the bands this instructor teaches, that they haven't submitted yet (coding tests are
+  // entered by admins, so there's nothing for an instructor to submit).
   const toSubmit = (
     await Promise.all(
       tests
-        .filter((t) => myBands.has(t.band) && t.heldOn <= today)
+        .filter((t) => !isCodingTest(t) && myBands.has(t.band) && t.heldOn <= today)
         .map(async (t) => {
           const [students, subs] = await Promise.all([studentsFor(t, user.name), listSubmissions(t.id)]);
           return students.length && !subs.some((s) => s.instructor === user.name) ? t : null;
