@@ -44,84 +44,97 @@ const PAGE = 10;
 /**
  * `actions`: per row id, what to show at the end of the row (the page passes its Inspect button).
  * `linkStudents`: the student's name opens their profile (super admins, admins, senior instructors).
+ * `own = false`: no search, date filter or ‹ › of its own; every row given is shown (the page filters and pages).
  */
-export function RecentLogsTable({ rows, actions = {}, linkStudents = false }: { rows: RecentRow[]; actions?: Record<string, React.ReactNode>; linkStudents?: boolean }) {
+export function RecentLogsTable({
+  rows,
+  actions = {},
+  linkStudents = false,
+  own = true,
+}: {
+  rows: RecentRow[];
+  actions?: Record<string, React.ReactNode>;
+  linkStudents?: boolean;
+  own?: boolean;
+}) {
   const [q, setQ] = useState("");
   const [day, setDay] = useState("");
   const [outcome, setOutcome] = useState("");
   const match = searchMatcher(q);
   const shown = rows.filter((it) => (!day || it.ymd === day) && (!outcome || it.status === outcome) && match(it.studentName, it.niatId, it.covered, it.takenBy, it.supportFor));
-  const pg = usePages(shown, PAGE);
+  const pg = usePages(shown, own ? PAGE : Math.max(rows.length, 1));
   const days = [...new Map(rows.map((r) => [r.ymd, r.date])).entries()];
   const outcomes = [...new Set(rows.map((r) => r.status))];
   const field = "h-9 rounded-lg border border-input bg-card px-2.5 text-[13px] text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
   const filtering = !!(q.trim() || day || outcome);
   return (
     <>
-      <div role="search" aria-label="Filter recent interactions" className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-3">
-        <input
-          type="search"
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            pg.go(0);
-          }}
-          placeholder="Search student, NIAT ID, topic or instructor"
-          aria-label="Search recent interactions"
-          className={`${field} w-full sm:w-72`}
-        />
-        <select
-          value={day}
-          onChange={(e) => {
-            setDay(e.target.value);
-            pg.go(0);
-          }}
-          aria-label="Date"
-          className={field}
-        >
-          <option value="">All dates</option>
-          {days.map(([ymd, label]) => (
-            <option key={ymd} value={ymd}>
-              {label}
-            </option>
-          ))}
-        </select>
-        <select
-          value={outcome}
-          onChange={(e) => {
-            setOutcome(e.target.value);
-            pg.go(0);
-          }}
-          aria-label="Outcome"
-          className={field}
-        >
-          <option value="">Any outcome</option>
-          {outcomes.map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
-          ))}
-        </select>
-        {filtering ? (
-          <>
-            <span className="text-xs text-muted-foreground tabular">
-              {shown.length} of {rows.length}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setQ("");
-                setDay("");
-                setOutcome("");
-                pg.go(0);
-              }}
-              className="text-xs font-semibold text-primary hover:text-accent-strong"
-            >
-              Clear
-            </button>
-          </>
-        ) : null}
-      </div>
+      {own ? (
+        <div role="search" aria-label="Filter recent interactions" className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-3">
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              pg.go(0);
+            }}
+            placeholder="Search student, NIAT ID, topic or instructor"
+            aria-label="Search recent interactions"
+            className={`${field} w-full sm:w-72`}
+          />
+          <select
+            value={day}
+            onChange={(e) => {
+              setDay(e.target.value);
+              pg.go(0);
+            }}
+            aria-label="Date"
+            className={field}
+          >
+            <option value="">All dates</option>
+            {days.map(([ymd, label]) => (
+              <option key={ymd} value={ymd}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={outcome}
+            onChange={(e) => {
+              setOutcome(e.target.value);
+              pg.go(0);
+            }}
+            aria-label="Outcome"
+            className={field}
+          >
+            <option value="">Any outcome</option>
+            {outcomes.map((o) => (
+              <option key={o} value={o}>
+                {o}
+              </option>
+            ))}
+          </select>
+          {filtering ? (
+            <>
+              <span className="text-xs text-muted-foreground tabular">
+                {shown.length} of {rows.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setQ("");
+                  setDay("");
+                  setOutcome("");
+                  pg.go(0);
+                }}
+                className="text-xs font-semibold text-primary hover:text-accent-strong"
+              >
+                Clear
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       {!shown.length ? <p className="px-5 py-6 text-center text-[13px] text-muted-foreground">No interactions match these filters.</p> : null}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[720px] border-collapse text-[13px]">
@@ -185,7 +198,7 @@ export function RecentLogsTable({ rows, actions = {}, linkStudents = false }: { 
           </tbody>
         </table>
       </div>
-      <Pager {...pg} label="Recent interaction pages" prevLabel="Newer interactions" nextLabel="Older interactions" className="px-5 py-3" />
+      {own ? <Pager {...pg} label="Recent interaction pages" prevLabel="Newer interactions" nextLabel="Older interactions" className="px-5 py-3" /> : null}
     </>
   );
 }

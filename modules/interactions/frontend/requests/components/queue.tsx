@@ -139,6 +139,7 @@ export function QueueCard({ item, onOpen, showPoc, now }: { item: QueueItem; onO
             </span>
           ) : null}
           <span>Raised {at(item.requestedAt)}</span>
+          {item.raisedBy ? <StatusPill tone="accent">Requested by {item.raisedBy}</StatusPill> : null}
           {waiting ? (
             <span className="inline-flex items-center gap-1">
               <Clock aria-hidden="true" className="size-3.5" />
@@ -148,7 +149,11 @@ export function QueueCard({ item, onOpen, showPoc, now }: { item: QueueItem; onO
           <OutcomeBadge item={item} />
           {item.hasFeedback ? <StatusPill tone="accent">Feedback sent</StatusPill> : null}
         </span>
-        {item.note ? <span className="line-clamp-2 text-xs text-muted-foreground">Student&apos;s note: {item.note}</span> : null}
+        {item.note ? (
+          <span className="line-clamp-2 text-xs text-muted-foreground">
+            {item.raisedBy ? `Note from ${item.raisedBy}` : "Student's note"}: {item.note}
+          </span>
+        ) : null}
       </button>
     </li>
   );
@@ -435,10 +440,13 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
           ) : null}
           <Row label="POC (SDI)">{item.sdiName}</Row>
           <Row label="Senior SDI">{item.seniorName ?? "None (an admin approves)"}</Row>
-          <Row label="Raised">{at(item.requestedAt)}</Row>
+          <Row label="Raised">
+            {at(item.requestedAt)}
+            {item.raisedBy ? ` · by ${item.raisedBy}, for the student` : " · by the student"}
+          </Row>
           {item.readyAt ? <Row label="Ready">{at(item.readyAt)}</Row> : null}
           {item.startedAt ? <Row label="Started">{at(item.startedAt)}</Row> : null}
-          {item.note ? <Row label="Student's note">{item.note}</Row> : null}
+          {item.note ? <Row label={item.raisedBy ? `Note from ${item.raisedBy}` : "Student's note"}>{item.note}</Row> : null}
           {item.outcome ? (
             <Row label="POC's outcome">
               {item.outcome === "taken" ? "Taken" : `Not taken · ${item.notTakenKind ? NOT_TAKEN_LABEL[item.notTakenKind] : ""}`}

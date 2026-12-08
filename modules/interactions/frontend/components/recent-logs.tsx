@@ -6,13 +6,13 @@ Date : 16 Nov 2026
 
 */
 
-import { IntentLink } from "@/common/components/intent-link";
+import Link from "next/link";
 import { EmptyState } from "@/common/components/empty-state";
 import { formatDate } from "@/common/lib/dates";
 import { coveredLabel, isSupport, STATUS_LABEL, type Interaction } from "@nxtone/interactions-ui/lib/types";
 import { RecentLogsTable, type RecentRow } from "@nxtone/interactions-ui/components/recent-logs-table";
 
-/** The fields the table shows (the rows go to the browser for paging; interactions can carry long transcripts). */
+/** The fields the table shows (interactions can carry long transcripts, which never go to the browser). */
 const toRow = (it: Interaction, codeRoom: string | null): RecentRow => ({
   id: it.id,
   date: formatDate(it.date),
@@ -32,46 +32,49 @@ const toRow = (it: Interaction, codeRoom: string | null): RecentRow => ({
   edited: it.edited ?? null,
 });
 
-/** `codeRooms`: interaction id → code room saved with it (shows a "Code" link). */
-/** `allHref`: where to see every row when only the first ones are listed (Today's interactions with the same filters). */
-/** `actions`: per interaction id, the control at the end of its row (e.g. the page's Inspect button). */
-/** `filtered`: the page's filters are narrowing the list, so an empty list says that instead of "No interactions yet". */
+/**
+ * Every interaction in the page's period and filters, newest first, a page at a time. The page picks the period
+ * (its dropdown or custom dates), so there is no separate "today" list.
+ * `rows`: this page's rows. `total`: all rows in the period. `pages`: the page number, how many, rows per page, a link to any page.
+ * `codeRooms`: interaction id → code room saved with it. `actions`: per interaction id, the control at the end of its
+ * row (the Inspect button). `filtered`: the filters are narrowing the list (an empty list says so).
+ */
 export function RecentLogs({
+  id,
+  period,
   rows,
   total,
+  pages,
   exportHref,
-  allHref,
   codeRooms = {},
   actions = {},
   linkStudents = false,
   filtered = false,
 }: {
+  id?: string;
+  period: string;
   rows: Interaction[];
   total: number;
+  pages: { page: number; count: number; size: number; href: (page: number) => string };
   exportHref: string;
-  allHref?: string;
   codeRooms?: Record<string, string>;
   actions?: Record<string, React.ReactNode>;
   linkStudents?: boolean;
   filtered?: boolean;
 }) {
+  const n = (v: number) => v.toLocaleString("en-IN");
+  const first = (pages.page - 1) * pages.size + 1;
+  const pageLink = "font-semibold text-primary hover:text-accent-strong";
   return (
-    <section aria-labelledby="recent-h" className="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
+    <section id={id} aria-labelledby="recent-h" className="min-w-0 scroll-mt-6 overflow-hidden rounded-xl border border-border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border px-5 py-4">
         <div className="flex flex-col">
           <h2 id="recent-h" className="text-base font-semibold">
-            Recent Interactions
+            Interactions
           </h2>
           <span className="text-xs text-muted-foreground">
-            {rows.length < total ? `Latest ${rows.length} of ${total.toLocaleString("en-IN")}` : `${total.toLocaleString("en-IN")} ${total === 1 ? "interaction" : "interactions"}`}
-            {allHref ? (
-              <>
-                {" · "}
-                <IntentLink href={allHref} className="font-semibold text-primary hover:text-accent-strong">
-                  See all {total.toLocaleString("en-IN")} →
-                </IntentLink>
-              </>
-            ) : null}
+            {period} · {n(total)} {total === 1 ? "interaction" : "interactions"}
+            {pages.count > 1 ? ` · showing ${n(first)}–${n(first + rows.length - 1)}` : ""}
           </span>
         </div>
         <a href={exportHref} download className="flex min-h-9 items-center rounded-lg border border-input bg-card px-3 text-[13px] font-semibold hover:bg-muted">
@@ -79,16 +82,37 @@ export function RecentLogs({
         </a>
       </div>
       {rows.length ? (
-        <RecentLogsTable rows={rows.map((it) => toRow(it, codeRooms[it.id] ?? null))} actions={actions} linkStudents={linkStudents} />
+        <RecentLogsTable rows={rows.map((it) => toRow(it, codeRooms[it.id] ?? null))} actions={actions} linkStudents={linkStudents} own={false} />
       ) : (
         <div className="p-5">
           {filtered ? (
-            <EmptyState title="No interactions match these filters" description="Try other dates, another instructor or a different search." />
+            <EmptyState title="No interactions match these filters" description="Try another period, another instructor or a different search." />
           ) : (
-            <EmptyState title="No interactions yet" description="Logged interactions will show here." />
+            <EmptyState title="No interactions in this period" description="Pick another period above." />
           )}
         </div>
       )}
+      {pages.count > 1 ? (
+        <nav aria-label="Interaction pages" className="flex items-center justify-between gap-3 border-t border-border px-5 py-3 text-[13px]">
+          {pages.page > 1 ? (
+            <Link href={pages.href(pages.page - 1)} scroll={false} className={pageLink}>
+              ← Newer
+            </Link>
+          ) : (
+            <span />
+          )}
+          <span className="text-muted-foreground tabular">
+            Page {pages.page} of {pages.count}
+          </span>
+          {pages.page < pages.count ? (
+            <Link href={pages.href(pages.page + 1)} scroll={false} className={pageLink}>
+              Older →
+            </Link>
+          ) : (
+            <span />
+          )}
+        </nav>
+      ) : null}
     </section>
   );
 }

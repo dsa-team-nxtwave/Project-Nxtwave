@@ -117,6 +117,8 @@ export type QueueItem = {
   /** POSTPONED: the new time (ISO) and why. */
   postponedUntil: string | null;
   postponeReason: string | null;
+  /** The staff member who raised it for the student (null: the student raised it). */
+  raisedBy: string | null;
   /** Inactive (no action for 48 hours): since when. Filled on the Inactive list and in the details. */
   inactiveSince: string | null;
 };
@@ -263,6 +265,8 @@ export type StudentRequest = {
   /** Still waiting although the booked slot has ended. */
   slotPassed: boolean;
   postponedUntil: string | null;
+  /** Raised for the student by this staff member (their POC asked for the interaction); null when they raised it. */
+  raisedBy: string | null;
   myRating: StudentRating | null;
   feedback: { at: string; author: string; tag: PerformanceTag; message: string }[];
 };
@@ -306,3 +310,9 @@ export const ERROR_STATUS: Record<ErrorCode, number> = {
 
 /** Staff tabs per role. */
 export type Tab = "upcoming" | "ongoing" | "fulfilled" | "approvals" | "team" | "all" | "slots";
+
+/** A student an instructor may raise a request for (Interaction Requests › Request a student). */
+export type RaiseStudent = { niatId: string; name: string; level: number; poc: string; hasOpen: boolean };
+
+/** Everything the "Request a student" form needs. */
+export type StaffRaiseOptions = { students: RaiseStudent[]; topics: TopicChoice[]; slots: Slot[] };

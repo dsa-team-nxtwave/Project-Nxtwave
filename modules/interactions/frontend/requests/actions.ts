@@ -142,6 +142,23 @@ export async function endSlotAction(slotId: string, how: string): Promise<Done> 
   return after(data.endSlot(s.user, parsed.data.id, parsed.data.how));
 }
 
+/** An instructor or Senior SDI requests an interaction with one of their students (Request a student tab). */
+export async function raiseForStudentAction(input: { niatId: string; subtopicIds: string[]; slotId: string | null; note: string; level: number }): Promise<Done<{ id?: string }>> {
+  const s = await staff();
+  if (s.blocked) return s.blocked;
+  const parsed = z
+    .object({
+      niatId: z.string().trim().min(1).max(40),
+      subtopicIds: z.array(z.string().max(40)).min(1).max(20),
+      slotId: id.nullable(),
+      note: z.string().max(1000),
+      level: z.number().int().min(0).max(20),
+    })
+    .safeParse(input);
+  if (!parsed.success) return bad();
+  return after(data.raiseForStudent(s.user, parsed.data));
+}
+
 // ---------------------------------------------------------------- student (their own session only; no NIAT ID is ever taken from the browser)
 
 async function student() {

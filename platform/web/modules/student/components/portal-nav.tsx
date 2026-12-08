@@ -23,9 +23,9 @@ const PAGES: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/me/requests", label: "Interaction Requests", icon: Ticket },
   { href: "/me/doubts", label: "Doubts", icon: CircleHelp },
   { href: "/me/attendance", label: "DSA Attendance", icon: CalendarCheck },
-  { href: "/me/contests", label: "Online Coding Contests", icon: Trophy },
-  { href: "/me/tests", label: "Weekly Tests", icon: ClipboardList },
   { href: "/me/rooms", label: "Code Rooms", icon: Code },
+  { href: "/me/tests", label: "Weekly Tests", icon: ClipboardList },
+  { href: "/me/contests", label: "Online Coding Contests", icon: Trophy },
 ];
 
 const isActive = (pathname: string, href: string) => (href === "/me" ? pathname === "/me" : pathname === href || pathname.startsWith(`${href}/`));

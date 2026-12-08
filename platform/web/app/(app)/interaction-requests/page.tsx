@@ -44,11 +44,13 @@ import {
   slotHosts,
   staffChoices,
   type AdminFilter,
+  staffRaiseOptions,
 } from "@nxtone/interactions-ui/requests/data";
 import { OpenRequestButton, OpenRequestOnLoad, QueueTab, RequestStatusPill } from "@nxtone/interactions-ui/requests/components/queue";
 import { SlotsPanel } from "@nxtone/interactions-ui/requests/components/slots";
 import { CooldownsPanel } from "@nxtone/interactions-ui/requests/components/cooldowns";
 import { SetupNotice } from "@nxtone/interactions-ui/requests/components/setup-notice";
+import { StaffRaise } from "@nxtone/interactions-ui/requests/components/staff-raise";
 import { at, slotLabel } from "@nxtone/interactions-ui/requests/components/format";
 import { REQUEST_STATUSES, STATUS_LABEL, topicLabel } from "@nxtone/interactions-ui/requests/lib/types";
 
@@ -75,6 +77,7 @@ function tabsFor(user: SessionUser, approvals: number, inactive: number): TabDef
       { key: "overview", label: "Team overview", intro: "Each SDI in your team (and you) at a glance: open work now, and the last 7 days.", empty: "" },
       { key: "performance", label: "Performance", intro: "How the team is doing: interactions completed, how long students wait, refusals, 48-hour escalations and students' ratings. Each closed request counts for the SDI who had it when it closed.", empty: "" },
       { key: "team", label: "Team queue", intro: "Open requests of your team's students (and your own students), nearest first.", empty: "No open requests in your team.", queue: "team", filters: true },
+      { key: "request", label: "Request a student", intro: REQUEST_INTRO, empty: "" },
       { key: "approvals", label: `Pending refusal approvals${pend}`, intro: "Not taken outcomes from your team, waiting for you. Approve to close it, or reject (with a reason) to send it back, to the same SDI or anyone else.", empty: "Nothing is waiting for your approval.", queue: "approvals" },
       { key: "ongoing", label: "Ongoing", intro: "Interactions your team has started.", empty: "Nothing is ongoing.", queue: "inprogress" },
       { key: "completed", label: "Completed", intro: "Taken and logged.", empty: "No completed requests yet.", queue: "fulfilled" },
@@ -86,6 +89,7 @@ function tabsFor(user: SessionUser, approvals: number, inactive: number): TabDef
   if (user.role === "instructor")
     return [
       { key: "upcoming", label: "Upcoming / My queue", intro: "Your students' requests waiting to be picked up: Ready first, then by slot time. Postponed ones come back at their new time.", empty: "No requests waiting. They appear here as students raise them.", queue: "upcoming" },
+      { key: "request", label: "Request a student", intro: REQUEST_INTRO, empty: "" },
       { key: "inprogress", label: "In progress", intro: "Interactions you've started. Log it (Mark taken) or mark it not taken.", empty: "Nothing in progress.", queue: "inprogress" },
       { key: "completed", label: "Completed", intro: "Taken and logged. No approval needed; the student's 5-day gap starts here.", empty: "No completed requests yet.", queue: "fulfilled" },
       { key: "nottaken", label: "Not taken", intro: "Your refusals: waiting for your Senior SDI's approval, or approved (Not taken / No-show).", empty: "Nothing here.", queue: "nottaken" },
@@ -97,6 +101,9 @@ function tabsFor(user: SessionUser, approvals: number, inactive: number): TabDef
     { key: "closed", label: "Closed", intro: "Closed requests of the students you coach, with any feedback.", empty: "No closed requests yet.", queue: "closed" },
   ];
 }
+
+/** Request a student: the tab's line under the header. */
+const REQUEST_INTRO = "Ask one of your students for an interaction (Senior SDIs: also your team's). It becomes a normal request that you take; the student sees it on their page and can mark Ready, postpone or cancel it.";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
 
@@ -240,6 +247,8 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
         <Performance user={viewer} period={readPeriod(params, todayIst(), [1], 1)} keepAll={!!managing.length && everyone} />
       ) : tab.key === "overview" ? (
         <TeamOverview user={user} />
+      ) : tab.key === "request" ? (
+        <RequestStudent user={user} />
       ) : tab.key === "cooldowns" ? (
         <Cooldowns user={viewer} />
       ) : tab.key === "slots" ? (
@@ -432,6 +441,18 @@ async function TeamOverview({ user }: { user: SessionUser }) {
 
 const FIELD = "h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 const PICKED = "border-primary/60 text-primary";
+
+async function RequestStudent({ user }: { user: SessionUser }) {
+  if (user.viewedBy) return <p className="text-sm text-muted-foreground">Read-only while viewing as {user.name}: requests can&apos;t be raised.</p>;
+  let options: Awaited<ReturnType<typeof staffRaiseOptions>>;
+  try {
+    options = await staffRaiseOptions(user);
+  } catch (error) {
+    return <LoadFailed user={user} error={error} what="your students" />;
+  }
+  if (!options) return <p className="text-sm text-muted-foreground">Requesting a student needs a database update (migration 20261213000001). Ask an admin to apply it.</p>;
+  return <StaffRaise options={options} />;
+}
 
 async function Cooldowns({ user }: { user: SessionUser }) {
   let loaded: [Awaited<ReturnType<typeof cooldownList>>, Awaited<ReturnType<typeof exceptionList>>];
