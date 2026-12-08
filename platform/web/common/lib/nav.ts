@@ -71,7 +71,7 @@ export const NAV: NavSection[] = [
       { href: "/my-students", label: "My Students", icon: "students", roles: ["senior_instructor"] },
       { href: "/students", label: "Students DSA Evaluation", icon: "students", roles: EVERYONE },
       { href: "/attendance", label: "DSA Attendance Marking", icon: "attendance", roles: EVERYONE },
-      { href: "/interactions", label: "Interactions", icon: "interactions", roles: EVERYONE },
+      { href: "/interactions", label: "Interaction Analysis", icon: "interactions", roles: EVERYONE },
       // Requests students raise for an interaction; each role sees its own queue (modules/interactions/frontend/requests).
       { href: "/interaction-requests", label: "Interaction Requests", icon: "requests", roles: EVERYONE },
       { href: "/doubts", label: "Doubt Requests", icon: "doubts", roles: LOGGERS },
