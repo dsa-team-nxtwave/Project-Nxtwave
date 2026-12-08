@@ -11,13 +11,13 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { StatusPill } from "@/common/components/chips";
 import { PageHeader } from "@/common/components/page-header";
-import { NewTestForm } from "@/modules/tests/components/admin-tools";
+import { UploadTestForm } from "@/modules/tests/components/upload-test";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
 import { isAdminRole } from "@/common/auth/roles";
 import { formatDate, isRealDate, todayIst } from "@/common/lib/dates";
 import type { SearchParamsRecord } from "@/common/lib/url";
-import { canCreateTests, getResults, listFormats, listSubmissions, listTests, studentsFor } from "@/modules/tests/data";
+import { canUploadTests, getResults, listFormats, listSubmissions, listTests, studentsFor } from "@/modules/tests/data";
 import { getRoster, usingSampleData } from "@/common/data/roster";
 import { BANDS, bandLabel, bandOf, isCodingTest } from "@/modules/tests/types";
 
@@ -33,7 +33,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   const admin = isAdminRole(user.role);
   const tests = await listTests();
   const myBands = new Set((await getRoster()).filter((s) => s.instructor === user.name).map((s) => bandOf(s.level)));
-  const canCreate = canCreateTests(user.role);
+  const canUpload = canUploadTests(user.role);
   // Instructors see their own bands and all-levels (coding) tests; a senior instructor also sees the tests they created.
   const mine = admin ? tests : tests.filter((t) => t.band === "ALL" || myBands.has(t.band as (typeof BANDS)[number]) || t.createdBy === user.name);
   // Filters (GET): band, and held between two dates (IST, both included).
@@ -47,7 +47,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
 
   const rows = await Promise.all(
     visible.map(async (t) => {
-      // A coding test counts every student (admins enter them all); a weekly test, the instructor's own.
+      // An uploaded test counts every student; a weekly test, the instructor's own.
       const students = await studentsFor(t, admin || isCodingTest(t) ? undefined : user.name);
       const results = await getResults(t.id, students.map((s) => s.niatId));
       const subs = await listSubmissions(t.id);
@@ -80,7 +80,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
           </>
         }
       />
-      {canCreate ? <NewTestForm formats={formats} suggestedName={`Weekly Test ${nextNumber}`} today={todayIst()} canCoding={user.role === "owner" || user.role === "admin"} /> : null}
+      {canUpload ? <UploadTestForm formats={formats} suggestedName={`Weekly Assessment ${String(nextNumber).padStart(2, "0")}`} today={todayIst()} /> : null}
       <form method="get" className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
           Band
@@ -147,7 +147,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
                     </td>
                     <td className="border-b border-muted px-3 py-3">
                       {coding ? (
-                        <StatusPill tone="neutral">Coding test · entered by admins</StatusPill>
+                        <StatusPill tone="neutral">Uploaded</StatusPill>
                       ) : admin ? (
                         <span className="tabular">
                           {submitted} / {of}

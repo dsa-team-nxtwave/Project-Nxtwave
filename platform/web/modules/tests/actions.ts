@@ -11,8 +11,8 @@ Date : 17 Nov 2026
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionUser, viewOnly } from "@/common/auth/session";
-import { createTest, publishFormat, saveResults, submitResults, unlockResults } from "@/modules/tests/data";
-import { BANDS, bandLabel, FIELD_TYPES } from "@/modules/tests/types";
+import { publishFormat, saveResults, submitResults, unlockResults, uploadTest, type UploadCheck } from "@/modules/tests/data";
+import { FIELD_TYPES } from "@/modules/tests/types";
 import { isRealDate } from "@/common/lib/dates";
 
 const value = z.union([z.number(), z.string().max(4000), z.array(z.string().max(200)).max(50), z.boolean(), z.null()]);
@@ -58,24 +58,35 @@ export async function unlockTestResults(testId: string, instructor: string): Pro
   return result;
 }
 
-const testSchema = z.object({
+const uploadSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  band: z.enum([...BANDS, "ALL"]),
   heldOn: z.string().refine(isRealDate),
-  dueAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).refine((v) => isRealDate(v.slice(0, 10))),
   formatId: z.string().min(1),
-  entry: z.enum(["instructors", "admins"]).optional(),
+  commit: z.boolean(),
+  rows: z
+    .array(
+      z.object({
+        niatId: z.string().trim().max(20),
+        name: z.string().trim().max(200),
+        score: z.number().finite().nullable(),
+        present: z.boolean(),
+      }),
+    )
+    .min(1)
+    .max(5000),
 });
 
-export async function createWeeklyTest(input: unknown): Promise<ActionResult> {
+/** Check (commit: false) or save (commit: true) an uploaded test sheet; see uploadTest in modules/tests/data.ts. */
+export async function uploadTestSheet(input: unknown): Promise<{ ok: true; check: UploadCheck; testId?: string } | { ok: false; error: string }> {
   const blocked = await viewOnly(); // read-only while viewing as someone
   if (blocked) return blocked;
   const user = await getSessionUser();
-  const parsed = testSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Fill in the name, band, date and due time." };
-  const result = await createTest(user, { ...parsed.data, dueAt: `${parsed.data.dueAt}:00+05:30` });
-  if (result.ok) revalidatePath("/tests");
-  return result.ok ? { ok: true, message: `${result.test.name} (${bandLabel(result.test.band)}) created.` } : result;
+  const parsed = uploadSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Fill in the name and date, and pick a sheet with at least one row." };
+  const result = await uploadTest(user, parsed.data);
+  if (!result.ok) return result;
+  if (result.test) revalidatePath("/tests");
+  return { ok: true, check: result.check, testId: result.test?.id };
 }
 
 const fieldSchema = z.object({

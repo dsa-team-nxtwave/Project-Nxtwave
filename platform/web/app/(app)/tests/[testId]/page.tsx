@@ -19,7 +19,7 @@ import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
 import { isAdminRole } from "@/common/auth/roles";
 import { formatDate } from "@/common/lib/dates";
-import { getFormatVersion, getResults, getSubmission, getTest, listSubmissions, listTests, studentsFor } from "@/modules/tests/data";
+import { canUploadTests, getFormatVersion, getResults, getSubmission, getTest, listSubmissions, listTests, studentsFor } from "@/modules/tests/data";
 import { autofillFor } from "@/modules/tests/autofill";
 import { bandLabel, isCodingTest, maxTotal, totalOf } from "@/modules/tests/types";
 import { CodingResults } from "@/modules/tests/components/coding-results";
@@ -50,7 +50,7 @@ async function Content({ params }: { params: Promise<{ testId: string }> }) {
       actions={
         <>
           {isCodingTest(test) ? (
-            <StatusPill>Coding test · results entered by admins</StatusPill>
+            <StatusPill>Uploaded test · every level</StatusPill>
           ) : (
             <StatusPill>Due {new Date(test.dueAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}</StatusPill>
           )}
@@ -67,7 +67,7 @@ async function Content({ params }: { params: Promise<{ testId: string }> }) {
   );
 
   if (isCodingTest(test)) {
-    // A coding test: one table of every student, with filters and sorting; admins and super admins edit it.
+    // An uploaded test: one table of every student, with filters and sorting; admins, super admins and Senior SDIs correct it.
     const students = await studentsFor(test);
     const [results, batches] = await Promise.all([getResults(test.id, students.map((s) => s.niatId)), listBatches(user)]);
     const batchOf = new Map(batches.map((b) => [b.niatId, `${batchName(b.mark.batch)} · Batch ${b.mark.batch}`]));
@@ -78,7 +78,7 @@ async function Content({ params }: { params: Promise<{ testId: string }> }) {
           testId={test.id}
           testName={test.name}
           format={format}
-          canEdit={user.role === "owner" || user.role === "admin"}
+          canEdit={canUploadTests(user.role)}
           rows={students.map((s, i) => ({
             niatId: s.niatId,
             name: s.name,

@@ -341,8 +341,8 @@ export async function saveResults(
   if (!version) return { ok: false, error: "This test's format is missing." };
   const coding = isCodingTest(test);
   if (coding) {
-    // A coding test: admins and super admins enter any student's result; nobody submits.
-    if (user.role !== "owner" && user.role !== "admin") return { ok: false, error: "Coding test results are entered by admins and super admins." };
+    // A coding (uploaded) test: admins, super admins and Senior SDIs correct any student's result; nobody submits.
+    if (!canUploadTests(user.role)) return { ok: false, error: "Coding test results are entered by admins, super admins and Senior SDIs." };
   } else {
     if (!(user.role === "instructor" || user.role === "senior_instructor")) return { ok: false, error: "Results are entered by instructors." };
     if (await getSubmission(testId, user.name)) return { ok: false, error: "You've already submitted. Ask an admin to unlock." };
@@ -392,7 +392,7 @@ export async function saveResults(
 export async function submitResults(user: SessionUser, testId: string): Promise<{ ok: true } | Fail> {
   const test = await getTest(testId);
   if (!test) return { ok: false, error: "Test not found." };
-  if (isCodingTest(test)) return { ok: false, error: "Coding tests aren't submitted; admins enter their results." };
+  if (isCodingTest(test)) return { ok: false, error: "Uploaded tests aren't submitted; their results come from the upload." };
   if (!canEnter(user, user.name) || (await getSubmission(testId, user.name))) return { ok: false, error: "Nothing to submit." };
   const version = (await getFormatVersion(test.formatId, test.version))!;
   const students = await studentsFor(test, user.name);
@@ -432,16 +432,15 @@ export async function unlockResults(user: SessionUser, testId: string, instructo
   return removed ? { ok: true } : { ok: false, error: "Those results aren't submitted." };
 }
 
-/** Who can create weekly tests: owners, admins and senior instructors. */
-export const canCreateTests = (role: SessionUser["role"]) => role === "owner" || role === "admin" || role === "senior_instructor";
+/** Who can upload tests (and correct an uploaded test's results): super admins, admins and Senior SDIs. */
+export const canUploadTests = (role: SessionUser["role"]) => role === "owner" || role === "admin" || role === "senior_instructor";
 
 export async function createTest(
   user: SessionUser,
   input: { name: string; band: Band; heldOn: string; dueAt: string; formatId: string; entry?: TestEntry },
 ): Promise<{ ok: true; test: WeeklyTest } | Fail> {
-  if (!canCreateTests(user.role)) return { ok: false, error: "Only admins and senior instructors create tests." };
+  if (!canUploadTests(user.role)) return { ok: false, error: "Only admins and Senior SDIs add tests." };
   const entry: TestEntry = input.entry === "admins" ? "admins" : "instructors";
-  if (entry === "admins" && user.role !== "owner" && user.role !== "admin") return { ok: false, error: "Only admins and super admins create coding tests." };
   const version = await getFormatVersion(input.formatId);
   if (!version) return { ok: false, error: "Pick a format." };
   if (!input.name.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(input.heldOn)) return { ok: false, error: "Give the test a name and a date." };
@@ -464,6 +463,99 @@ export async function createTest(
     store().tests.push(test);
   }
   return { ok: true, test };
+}
+
+/** One row of an uploaded sheet, as the browser read it (modules/tests/components/upload-test.tsx). */
+export type UploadRow = { niatId: string; name: string; score: number | null; present: boolean };
+export type UploadCheck = {
+  matched: number;
+  absent: number;
+  /** Sheet rows that matched no student, or more than one (by name). */
+  unmatched: { name: string; reason: string }[];
+  /** Students who appear more than once: their best score is kept. */
+  repeats: number;
+  scoreField: string;
+};
+
+/** Sheet names compared without case, accents, dots or word order. */
+const nameKey = (s: string) =>
+  s
+    .normalize("NFKD")
+    .replace(/[^\p{L} ]/gu, " ")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+
+/**
+ * Upload a test sheet (Topin export or any sheet with NIAT IDs and a score): one test for every level whose results
+ * come from the sheet. Students are found by NIAT ID, else by name (exact, then the sheet name being part of exactly
+ * one full name). A student listed more than once keeps their best score; "not attempted" (or no score) is Absent.
+ * Everything is checked before anything is written; `commit: false` only reports what would happen.
+ */
+export async function uploadTest(
+  user: SessionUser,
+  input: { name: string; heldOn: string; formatId: string; rows: UploadRow[]; commit: boolean },
+): Promise<{ ok: true; check: UploadCheck; test?: WeeklyTest } | Fail> {
+  if (!canUploadTests(user.role)) return { ok: false, error: "Only admins, super admins and Senior SDIs upload tests." };
+  const name = input.name.trim();
+  if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(input.heldOn)) return { ok: false, error: "Give the test a name and the day it was held." };
+  if ((await listTests()).some((t) => t.name.trim().toLowerCase() === name.toLowerCase())) return { ok: false, error: `A test called "${name}" already exists.` };
+  const version = await getFormatVersion(input.formatId);
+  if (!version) return { ok: false, error: "Pick a result format." };
+  const scoreField = version.fields.find((f) => f.type === "marks");
+  if (!scoreField) return { ok: false, error: `${(await listFormats()).find((f) => f.id === input.formatId)?.name ?? "That format"} has no marks field for the score.` };
+  if (!input.rows.length) return { ok: false, error: "The sheet has no rows." };
+
+  const roster = await getRoster();
+  const byId = new Map(roster.map((s) => [s.niatId, s]));
+  const keyed = roster.map((s) => ({ s, tokens: nameKey(s.name) }));
+  const exact = new Map<string, typeof roster>();
+  for (const k of keyed) {
+    const key = [...k.tokens].sort().join(" ");
+    exact.set(key, [...(exact.get(key) ?? []), k.s]);
+  }
+  const find = (row: UploadRow): { id?: string; reason?: string } => {
+    const id = row.niatId.trim().toUpperCase();
+    if (id) return byId.has(id) ? { id } : { reason: `${id} isn't an active student` };
+    const tokens = nameKey(row.name);
+    if (!tokens.length) return { reason: "No NIAT ID or name" };
+    const hits = exact.get([...tokens].sort().join(" ")) ?? [];
+    if (hits.length === 1) return { id: hits[0].niatId };
+    if (hits.length > 1) return { reason: `${hits.length} students have this name` };
+    const part = keyed.filter((k) => tokens.every((t) => k.tokens.includes(t)));
+    if (part.length === 1) return { id: part[0].s.niatId };
+    return { reason: part.length ? `${part.length} students match this name` : "No student with this name" };
+  };
+
+  const best = new Map<string, { present: boolean; score: number | null }>();
+  const unmatched: UploadCheck["unmatched"] = [];
+  let repeats = 0;
+  for (const row of input.rows) {
+    const hit = find(row);
+    if (!hit.id) {
+      unmatched.push({ name: row.name || row.niatId, reason: hit.reason! });
+      continue;
+    }
+    const took = row.present && row.score !== null;
+    const prev = best.get(hit.id);
+    if (prev) repeats++;
+    if (!prev || (took && (!prev.present || (prev.score ?? -1) < row.score!))) best.set(hit.id, { present: took, score: took ? row.score : null });
+  }
+  const results = [...best].map(([niatId, r]) => ({ niatId, present: r.present, values: { [scoreField.id]: r.present ? r.score : null } as Record<string, ResultValue> }));
+  const bad = results.filter((r) => resultProblems(version.fields.map((f) => ({ ...f, required: false })), r).length);
+  if (bad.length) {
+    const s = bad[0];
+    return { ok: false, error: `${bad.length} score${bad.length === 1 ? " is" : "s are"} outside 0–${scoreField.max ?? "?"} (e.g. ${byId.get(s.niatId)?.name}: ${s.values[scoreField.id]}). Nothing was saved.` };
+  }
+  const check: UploadCheck = { matched: results.length, absent: results.filter((r) => !r.present).length, unmatched, repeats, scoreField: scoreField.label };
+  if (!results.length) return { ok: false, error: "No row in the sheet matched a student. Check that it has a NIAT ID or name column." };
+  if (!input.commit) return { ok: true, check };
+
+  const created = await createTest(user, { name, band: "ALL", heldOn: input.heldOn, dueAt: `${input.heldOn}T23:59:00+05:30`, formatId: input.formatId, entry: "admins" });
+  if (!created.ok) return created;
+  const saved = await saveResults(user, created.test.id, results);
+  if (!saved.ok) return saved;
+  return { ok: true, check, test: created.test };
 }
 
 export async function publishFormat(user: SessionUser, formatId: string, input: { passMark: number; fields: FormatField[] }): Promise<{ ok: true; version: number } | Fail> {

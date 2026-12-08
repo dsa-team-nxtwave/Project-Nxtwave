@@ -40,7 +40,7 @@ const n = (v: number) => v.toLocaleString("en-IN");
 
 /**
  * A coding test's results: every student in one table, with filters (search, college, DSA batch, level, POC,
- * outcome, and each choice field such as the sitting) and sorting on every column. Admins and super admins can
+ * outcome, and each choice field such as the sitting) and sorting on every column. Admins, super admins and Senior SDIs can
  * edit a row; everyone else reads. Summary numbers and the CSV follow the filters.
  */
 export function CodingResults({ testId, testName, format, rows, canEdit }: { testId: string; testName: string; format: FormatVersion; rows: CodingRow[]; canEdit: boolean }) {
