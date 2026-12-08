@@ -118,7 +118,7 @@ export function PocSummary({
               <tr>
                 <th scope="col" className="border-b border-l border-border px-3 py-1.5 text-right font-semibold">Total</th>
                 <th scope="col" className="border-b border-border px-3 py-1.5 text-right font-semibold">For own students</th>
-                <th scope="col" className="border-b border-border px-3 py-1.5 text-right font-semibold">As support (other POC's students)</th>
+                <th scope="col" className="border-b border-border px-3 py-1.5 text-right font-semibold">As support (other POC&apos;s students)</th>
                 <th scope="col" className="border-b border-l border-border px-3 py-1.5 text-right font-semibold">Total</th>
                 <th scope="col" className="border-b border-border py-1.5 pr-5 pl-3 text-right font-semibold">Taken by another instructor</th>
               </tr>
