@@ -17,7 +17,7 @@ import { getRoster } from "@/common/data/roster";
 import { RISK_THRESHOLDS } from "@/common/domain/risk";
 import { STANDING_LABEL, STANDINGS, type Standing } from "@/common/domain/standing";
 import { inScope, type StudentScope } from "@/common/auth/student-access";
-import { eachDay, shortDay, type Range } from "@/common/lib/range";
+import { eachDay, rangeLabel, shortDay, type Range } from "@/common/lib/range";
 import { cn } from "@/common/lib/utils";
 import type { RosterStudent } from "@/common/sample-data/roster";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/common/ui/tooltip";
@@ -319,7 +319,7 @@ export async function EvaluationDashboard({
   ]);
   const byId = new Map(roster.map((s) => [s.niatId, s]));
   const colleges = [...new Set(roster.map((s) => s.college))].sort();
-  const dates = `${shortDay(range.from)} – ${shortDay(range.to)}`;
+  const dates = rangeLabel(range);
 
   // Tiles
   const standingCounts = Object.fromEntries(STANDINGS.map((st) => [st, roster.filter((s) => s.standing === st).length])) as Record<Standing, number>;
@@ -484,7 +484,7 @@ export async function EvaluationDashboard({
       {/* Dates for everything below: between the standing tiles (which don't depend on dates) and the
           DSA attendance cards. The Today button shows today's full date. */}
       <LiveForm className="flex min-w-0 flex-wrap items-end gap-3" aria-label="Choose dates">
-        <DateRange from={range.from} to={range.to} today={today} quick={["Today"]} todayLabel={fullDay(today)} />
+        <DateRange from={range.from} to={range.to} today={today} quick={["Today", "Yesterday", "7 days", "30 days"]} todayLabel={fullDay(today)} />
       </LiveForm>
 
       <section aria-label="DSA attendance" className="grid gap-2.5 sm:gap-3 md:grid-cols-3">
@@ -561,7 +561,7 @@ export async function EvaluationDashboard({
       </div>
 
       <Panel title="Level Conversions" description={`Students who moved up a level · ${dates} · open a row to see who`}>
-        <LevelConversions counted={counted} notCounted={notCounted} colleges={colleges} levels={levelCount} />
+        <LevelConversions counted={counted} notCounted={notCounted} colleges={colleges} levels={levelCount} days={range.from === range.to ? null : [...days].reverse()} />
       </Panel>
 
       <Panel title="Daily Overview by College" description="Students interacted with each day and their outcome that day (the latest, if seen more than once)">

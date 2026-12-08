@@ -83,7 +83,7 @@ export function RecentLogs({
       ) : (
         <div className="p-5">
           {filtered ? (
-            <EmptyState title="No interactions match these filters" description="Try other dates, another person or a different search." />
+            <EmptyState title="No interactions match these filters" description="Try other dates, another instructor or a different search." />
           ) : (
             <EmptyState title="No interactions yet" description="Logged interactions will show here." />
           )}
