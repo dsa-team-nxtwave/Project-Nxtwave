@@ -11,7 +11,9 @@ import { Suspense } from "react";
 import { EmptyState } from "@/common/components/empty-state";
 import { PageHeader } from "@/common/components/page-header";
 import { Skeleton } from "@/common/ui/skeleton";
-import { requireAccess } from "@/common/auth/guard";
+import { redirect } from "next/navigation";
+import { getSessionUser } from "@/common/auth/session";
+import { canSeeInstructorStatus } from "@/common/auth/page-access";
 import type { SearchParamsRecord } from "@/common/lib/url";
 import { loadStatus } from "@/modules/instructor-status/data";
 import { StatusBoard } from "@/modules/instructor-status/components/status-board";
@@ -19,12 +21,15 @@ import { StatusBoard } from "@/modules/instructor-status/components/status-board
 export const metadata = { title: "Instructor Status" };
 
 /**
- * Instructor Status (Super Admins only: the nav entry, this guard and the refresh action all check):
+ * Instructor Status (Super Admins, Senior Instructors and staff given it in core.page_access: the nav entry, this
+ * guard and the refresh action all check):
  * who is Available or Busy in each hall of a college, laid out as in the building.
  */
 async function Content({ searchParams }: { searchParams: Promise<SearchParamsRecord> }) {
   await connection();
-  await requireAccess("/instructor-status");
+  const user = await getSessionUser();
+  if (user.mustSetPassword) redirect("/set-password");
+  if (!(await canSeeInstructorStatus(user))) redirect("/forbidden");
   const params = await searchParams;
   const college = typeof params.college === "string" ? params.college : "BITS";
   const date = typeof params.date === "string" ? params.date : undefined;

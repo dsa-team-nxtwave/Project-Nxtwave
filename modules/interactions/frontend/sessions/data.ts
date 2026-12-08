@@ -13,6 +13,7 @@ import type { SessionUser } from "@/common/auth/roles";
 import { authMode } from "@/common/auth/config";
 import { getDb } from "@/common/db/pool";
 import { getRosterStudent } from "@/common/data/roster";
+import { canSeeInstructorStatus } from "@/common/auth/page-access";
 import { canLogFor, canLogForOthers } from "@nxtone/interactions-ui/lib/permissions";
 import type { OngoingSession, SessionDone, SessionResult } from "./types";
 
@@ -133,7 +134,7 @@ export async function startSession(user: SessionUser, niatId: string, requestId:
   }
 }
 
-/** Cancel: the instructor's own session, or any session for a Super Admin (a forgotten one). No log, no count. */
+/** Cancel: the instructor's own session, or any session for whoever sees Instructor Status (a forgotten one). No log, no count. */
 export async function cancelSession(user: SessionUser, sessionId: string, reason: string): Promise<SessionDone> {
   const me = staffId(user);
   if (!me || !(await sessionsReady())) return { ok: false, error: "Interaction timing isn't available here." };
@@ -144,7 +145,8 @@ export async function cancelSession(user: SessionUser, sessionId: string, reason
   );
   const row = rows[0];
   if (!row) return { ok: false, error: "This interaction isn't in progress any more." };
-  if (row.staff_id !== me && user.role !== "owner") return { ok: false, error: "Only the instructor (or a Super Admin) can cancel this interaction." };
+  if (row.staff_id !== me && !(await canSeeInstructorStatus(user)))
+    return { ok: false, error: "Only the instructor (or someone with Instructor Status) can cancel this interaction." };
   // Already saved (in another tab): it is complete, not cancelled.
   if (await logSaved(row.interaction_id)) {
     await completeSession(sessionId);

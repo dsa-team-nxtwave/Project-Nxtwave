@@ -39,6 +39,8 @@ export type NavItem = {
   roles: readonly Role[];
   /** Links shown under this one in the sidebar (same access as it); each is highlighted on its exact path. */
   children?: { href: string; label: string }[];
+  /** Also shown to staff given this page in core.page_access (common/auth/page-access.ts), whatever their role. */
+  grant?: string;
 };
 
 export type NavSection = {
@@ -88,6 +90,8 @@ export const NAV: NavSection[] = [
       { href: "/admin/change-log", label: "Change Log", icon: "changelog", roles: ADMINS },
       { href: "/admin/student-access", label: "Student Access", icon: "studentkey", roles: ADMINS },
       { href: "/admin/curriculum", label: "Question Bank", icon: "curriculum", roles: PANEL },
+      // Who is Available or Busy in each hall: Super Admins, Senior SDIs, and staff given it (core.page_access).
+      { href: "/instructor-status", label: "Instructor Status", icon: "status", roles: ["owner", "senior_instructor"], grant: "instructor_status" },
       // Senior SDIs message their own team.
       { href: "/admin/messages", label: "Messages", icon: "messages", roles: PANEL },
       // Regular: hall attendance (the attendance service). Extra classes: Titan / Platinum / Diamond (modules/extra-classes).
@@ -105,10 +109,7 @@ export const NAV: NavSection[] = [
   },
   {
     label: "Super Admin",
-    items: [
-      { href: "/instructor-status", label: "Instructor Status", icon: "status", roles: SUPER_ADMIN },
-      { href: "/superadmin", label: "Super Admins", icon: "shield", roles: SUPER_ADMIN },
-    ],
+    items: [{ href: "/superadmin", label: "Super Admins", icon: "shield", roles: SUPER_ADMIN }],
   },
 ];
 
@@ -134,6 +135,7 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
       { href: "/titan-batch" },
       { href: "/interaction-requests" },
       { href: "/doubts" },
+      { href: "/instructor-status" },
       { href: "/admin/messages" },
     ],
   },
@@ -151,27 +153,31 @@ const ADMIN_LAYOUT: { label?: string; divider?: boolean; items: { href: string; 
       { href: "/admin/curriculum" },
     ],
   },
-  { label: "Super Admin", items: [{ href: "/instructor-status" }, { href: "/superadmin" }] },
+  { label: "Super Admin", items: [{ href: "/superadmin" }] },
 ];
 
-function adminNav(role: Role): NavSection[] {
+/** On the sidebar for this person: their role allows it, or they were given the page. */
+const shows = (item: NavItem, role: Role, grants: readonly string[]) => item.roles.includes(role) || (!!item.grant && grants.includes(item.grant));
+
+function adminNav(role: Role, grants: readonly string[]): NavSection[] {
   const byHref = new Map(NAV.flatMap((section) => section.items).map((item) => [item.href, item]));
   return ADMIN_LAYOUT.map((section) => ({
     label: section.label,
     divider: section.divider,
     items: section.items.flatMap(({ href, label }) => {
       const item = byHref.get(href);
-      return item && item.roles.includes(role) ? [{ ...item, label: label ?? item.label }] : [];
+      return item && shows(item, role, grants) ? [{ ...item, label: label ?? item.label }] : [];
     }),
   })).filter((section) => section.items.length > 0);
 }
 
-export function navForRole(role: Role): NavSection[] {
-  if (role === "owner" || role === "admin") return adminNav(role);
+/** `grants`: pages this person was given on top of their role (common/auth/page-access.ts). */
+export function navForRole(role: Role, grants: readonly string[] = []): NavSection[] {
+  if (role === "owner" || role === "admin") return adminNav(role, grants);
   return NAV.map((section) => ({
     ...section,
     label: section.label === "Admin Panel" && role === "senior_instructor" ? "Senior SDI Panel" : section.label,
-    items: section.items.filter((item) => item.roles.includes(role)).map((item) => ({ ...item, label: labelFor(item, role) })),
+    items: section.items.filter((item) => shows(item, role, grants)).map((item) => ({ ...item, label: labelFor(item, role) })),
   })).filter((section) => section.items.length > 0);
 }
 

@@ -6,6 +6,7 @@ Date : 14 Nov 2026
 
 */
 
+import { pageGrants } from "@/common/auth/page-access";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { Suspense } from "react";
@@ -32,7 +33,8 @@ async function SideNavWithCounts({ sections, user }: { sections: ReturnType<type
  * content at phone width (flex-wrap), matching the prototype.
  */
 export async function AppShell({ user, children }: { user: SessionUser; children: React.ReactNode }) {
-  const sections = navForRole(user.role);
+  // Pages given to this person on top of their role (e.g. Instructor Status) are on their sidebar too.
+  const sections = navForRole(user.role, await pageGrants(user.id));
   const collapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === "collapsed";
   return (
     <div className="flex min-h-app flex-wrap bg-background lg:flex-nowrap">
