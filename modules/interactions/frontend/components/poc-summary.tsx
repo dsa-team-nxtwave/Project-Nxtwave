@@ -28,6 +28,7 @@ export function PocSummary({
   today,
   params,
   current = [],
+  only = null,
 }: {
   rows: PersonRow[];
   from: string;
@@ -36,6 +37,8 @@ export function PocSummary({
   params: SearchParamsRecord;
   /** People the page is filtered to (Taken by / POC): their rows are highlighted. */
   current?: string[];
+  /** Only this person's row (an admin viewing as them); everyone's when null. */
+  only?: string | null;
 }) {
   const [from, setFrom] = useState(pageFrom);
   const [to, setTo] = useState(pageTo);
@@ -66,7 +69,7 @@ export function PocSummary({
   }
   const words = name.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const list = [...people.values()]
-    .filter((r) => words.every((w) => r.name.toLowerCase().includes(w)))
+    .filter((r) => (!only || r.name === only) && words.every((w) => r.name.toLowerCase().includes(w)))
     .sort((a, b) => b.took + b.studentsGot - (a.took + a.studentsGot) || a.name.localeCompare(b.name));
 
   const link = (changes: Record<string, string | null>) => withParams("/interactions", params, changes);
@@ -75,7 +78,7 @@ export function PocSummary({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end gap-3 px-5">
         <label className="flex min-w-56 flex-1 flex-col gap-1 text-xs font-medium text-muted-foreground">
-          Search person
+          Search instructor
           <span className="relative">
             <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <input type="search" value={name} onChange={(e) => setName(e.target.value)} placeholder="Instructor or POC name" className={`${field} w-full pl-8`} />
@@ -107,20 +110,20 @@ export function PocSummary({
       {list.length ? (
         <div className="max-h-[480px] overflow-auto">
           <table className="w-full min-w-[760px] border-collapse text-[13px]">
-            <caption className="sr-only">Interactions per person: taken by them, and taken for their students</caption>
+            <caption className="sr-only">Interactions per instructor: interactions taken by them, and interactions their own students got</caption>
             {/* Each header cell gets the background: with border-collapse, the sticky <thead>'s own background doesn't cover scrolled rows. */}
             <thead className="sticky top-0 z-10 text-xs text-muted-foreground [&_th]:bg-surface-subtle">
               <tr>
-                <th scope="col" rowSpan={2} className="border-b border-border py-2 pr-3 pl-5 text-left align-bottom font-semibold">Person</th>
-                <th scope="colgroup" colSpan={3} className="border-b border-l border-border px-3 pt-2 pb-1 text-center font-semibold">Took</th>
-                <th scope="colgroup" colSpan={2} className="border-b border-l border-border px-3 pt-2 pb-1 pr-5 text-center font-semibold">Their students got (as POC)</th>
+                <th scope="col" rowSpan={2} className="border-b border-border py-2 pr-3 pl-5 text-left align-bottom font-semibold">Instructor</th>
+                <th scope="colgroup" colSpan={3} className="border-b border-l border-border px-3 pt-2 pb-1 text-center font-semibold">Interactions taken</th>
+                <th scope="colgroup" colSpan={2} className="border-b border-l border-border px-3 pt-2 pb-1 pr-5 text-center font-semibold">Interactions their students got (as POC)</th>
               </tr>
               <tr>
                 <th scope="col" className="border-b border-l border-border px-3 py-1.5 text-right font-semibold">Total</th>
-                <th scope="col" className="border-b border-border px-3 py-1.5 text-right font-semibold">Own students</th>
-                <th scope="col" className="border-b border-border px-3 py-1.5 text-right font-semibold">As support</th>
+                <th scope="col" className="border-b border-border px-3 py-1.5 text-right font-semibold">For own students</th>
+                <th scope="col" className="border-b border-border px-3 py-1.5 text-right font-semibold">As support (other POC&apos;s students)</th>
                 <th scope="col" className="border-b border-l border-border px-3 py-1.5 text-right font-semibold">Total</th>
-                <th scope="col" className="border-b border-border py-1.5 pr-5 pl-3 text-right font-semibold">Taken by support</th>
+                <th scope="col" className="border-b border-border py-1.5 pr-5 pl-3 text-right font-semibold">Taken by another instructor</th>
               </tr>
             </thead>
             <tbody>
@@ -132,7 +135,7 @@ export function PocSummary({
                   </th>
                   <td className={`${cell} border-l border-l-border`}>
                     {r.took ? (
-                      <Link href={link({ by: r.name, poc: null, from, to })} className="font-semibold text-primary hover:text-accent-strong" title={`Everything ${r.name} took`}>
+                      <Link href={link({ by: r.name, poc: null, from, to })} className="font-semibold text-primary hover:text-accent-strong" title={`All interactions taken by ${r.name}`}>
                         {n(r.took)}
                       </Link>
                     ) : (
@@ -143,7 +146,7 @@ export function PocSummary({
                   <td className={cell}>{r.supportTook ? <span className="font-semibold text-warning">{n(r.supportTook)}</span> : "0"}</td>
                   <td className={`${cell} border-l border-l-border`}>
                     {r.studentsGot ? (
-                      <Link href={link({ poc: r.name, by: null, from, to })} className="font-semibold text-primary hover:text-accent-strong" title={`Everything ${r.name}'s students got`}>
+                      <Link href={link({ poc: r.name, by: null, from, to })} className="font-semibold text-primary hover:text-accent-strong" title={`All interactions ${r.name}'s students got`}>
                         {n(r.studentsGot)}
                       </Link>
                     ) : (
@@ -157,7 +160,7 @@ export function PocSummary({
           </table>
         </div>
       ) : (
-        <p className="px-5 pb-4 text-[13px] text-muted-foreground">{words.length ? `No one matching “${name.trim()}” in these dates.` : "No interactions in these dates."}</p>
+        <p className="px-5 pb-4 text-[13px] text-muted-foreground">{words.length ? `No instructor matching “${name.trim()}” in these dates.` : "No interactions in these dates."}</p>
       )}
     </div>
   );

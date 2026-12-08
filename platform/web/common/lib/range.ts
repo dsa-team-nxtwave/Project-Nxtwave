@@ -33,3 +33,10 @@ export function eachDay(range: Pick<Range, "from" | "to">): string[] {
 
 export const shortDay = (ymd: string) =>
   new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** The dates for headings: one day reads "7 Dec", a range "1 Dec – 7 Dec". */
+export const rangeLabel = (r: Pick<Range, "from" | "to">) => (r.from === r.to ? shortDay(r.from) : `${shortDay(r.from)} – ${shortDay(r.to)}`);
+
+/** A weekday and date for day-by-day rows: "Mon, 7 Dec". */
+export const dayLabel = (ymd: string) =>
+  new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
