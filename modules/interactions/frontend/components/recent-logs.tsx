@@ -7,6 +7,7 @@ Date : 16 Nov 2026
 */
 
 import Link from "next/link";
+import { CollapsibleCard } from "@/common/components/collapsible-card";
 import { EmptyState } from "@/common/components/empty-state";
 import { formatDate } from "@/common/lib/dates";
 import { coveredLabel, isSupport, STATUS_LABEL, type Interaction } from "@nxtone/interactions-ui/lib/types";
@@ -66,17 +67,15 @@ export function RecentLogs({
   const first = (pages.page - 1) * pages.size + 1;
   const pageLink = "font-semibold text-primary hover:text-accent-strong";
   return (
-    <section id={id} aria-labelledby="recent-h" className="min-w-0 scroll-mt-6 overflow-hidden rounded-xl border border-border bg-card">
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border px-5 py-4">
-        <div className="flex flex-col">
-          <h2 id="recent-h" className="text-base font-semibold">
-            Interactions
-          </h2>
-          <span className="text-xs text-muted-foreground">
-            {period} · {n(total)} {total === 1 ? "interaction" : "interactions"}
-            {pages.count > 1 ? ` · showing ${n(first)}–${n(first + rows.length - 1)}` : ""}
-          </span>
-        </div>
+    <CollapsibleCard
+      id={id}
+      title="Interactions"
+      description={`${period} · ${n(total)} ${total === 1 ? "interaction" : "interactions"}${pages.count > 1 ? ` · showing ${n(first)}–${n(first + rows.length - 1)}` : ""}`}
+      className="overflow-hidden"
+      bodyClassName="px-0 py-0"
+    >
+      {/* Export sits inside: a link in the bar would also open and close it. */}
+      <div className="flex justify-end border-b border-border px-5 py-3">
         <a href={exportHref} download className="flex min-h-9 items-center rounded-lg border border-input bg-card px-3 text-[13px] font-semibold hover:bg-muted">
           Export CSV
         </a>
@@ -113,6 +112,6 @@ export function RecentLogs({
           )}
         </nav>
       ) : null}
-    </section>
+    </CollapsibleCard>
   );
 }

@@ -36,6 +36,7 @@ import { canLogInteractions } from "@nxtone/interactions-ui/lib/permissions";
 import { RISK_THRESHOLDS } from "@/common/domain/risk";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
 import { SectionCard } from "@/common/components/section-card";
+import { CollapsibleCard } from "@/common/components/collapsible-card";
 import { SyncedLiveForm } from "@/common/components/synced-live-form";
 import { FilterPanel } from "@/common/components/filter-panel";
 import { cn } from "@/common/lib/utils";
@@ -322,14 +323,22 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
               </p>
             )}
           </div>
-          <InteractionsByDay
-            days={[...eachDay(range)].reverse()}
-            rows={inRange}
-            dayHref={(day) => `${withParams("/interactions", {}, { from: day, to: day, q: q.trim() || null, by: takenBy, poc })}#interactions-list`}
-            linkStudents={user.role === "owner" || user.role === "admin" || user.role === "senior_instructor"}
-          />
         </div>
       </SectionCard>
+
+      {/* Day by day, the interactions list and By Instructor are bars that open like a dropdown (the arrow on the right). */}
+      <CollapsibleCard
+        title="Day by day"
+        description={`${rangeLabel(range)} · ${daily.filter((d) => d.value > 0).length} of ${daily.length} ${daily.length === 1 ? "day" : "days"} had interactions · open a day to see them`}
+      >
+        <InteractionsByDay
+          heading={false}
+          days={[...eachDay(range)].reverse()}
+          rows={inRange}
+          dayHref={(day) => `${withParams("/interactions", {}, { from: day, to: day, q: q.trim() || null, by: takenBy, poc })}#interactions-list`}
+          linkStudents={user.role === "owner" || user.role === "admin" || user.role === "senior_instructor"}
+        />
+      </CollapsibleCard>
 
       {/* Conversions sit with the interaction analytics: same period, same students in view. */}
       <SectionCard
@@ -346,13 +355,13 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
       </SectionCard>
 
       {showPeople ? (
-        <SectionCard
+        <CollapsibleCard
           title="By Instructor"
           description="Interactions taken by each instructor, and interactions their own students got"
-          bodyClassName="px-0 pb-2"
+          bodyClassName="px-0 pt-4 pb-2"
         >
           <PocSummary rows={all.map((it) => ({ date: it.date, takenBy: it.takenBy, poc: it.pocAtTime }))} from={range.from} to={range.to} today={today} params={params} current={[takenBy, poc].filter((p): p is string => !!p)} only={user.role === "success_coach" ? null : viewedPerson} />
-        </SectionCard>
+        </CollapsibleCard>
       ) : null}
 
       <RecentLogs

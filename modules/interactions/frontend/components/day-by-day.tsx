@@ -36,6 +36,7 @@ export function InteractionsByDay({
   rows,
   dayHref,
   linkStudents = false,
+  heading = true,
 }: {
   /** Every day in the chosen dates, latest first. */
   days: string[];
@@ -44,6 +45,8 @@ export function InteractionsByDay({
   /** The full list for one day, with the page's filters. */
   dayHref: (day: string) => string;
   linkStudents?: boolean;
+  /** Its own "Day by day" heading (off when a collapsible bar above already says it). */
+  heading?: boolean;
 }) {
   const byDay = new Map<string, Interaction[]>();
   for (const it of rows) byDay.set(it.date, [...(byDay.get(it.date) ?? []), it]);
@@ -51,12 +54,14 @@ export function InteractionsByDay({
   const withAny = days.filter((d) => byDay.has(d)).length;
   return (
     <div className="flex flex-col gap-1.5">
-      <h3 className="text-[13px] font-semibold text-sidebar-foreground">
-        Day by day{" "}
-        <span className="font-normal text-muted-foreground">
-          · {withAny} of {days.length} {days.length === 1 ? "day" : "days"} had interactions · open a day to see them
-        </span>
-      </h3>
+      {heading ? (
+        <h3 className="text-[13px] font-semibold text-sidebar-foreground">
+          Day by day{" "}
+          <span className="font-normal text-muted-foreground">
+            · {withAny} of {days.length} {days.length === 1 ? "day" : "days"} had interactions · open a day to see them
+          </span>
+        </h3>
+      ) : null}
       <div className="max-h-[520px] overflow-auto rounded-lg border border-border">
         <div className="min-w-[640px] text-[13px]">
           <div className={cn(grid, "sticky top-0 z-10 border-b border-border bg-surface-subtle px-3 py-2 text-xs font-semibold text-muted-foreground")}>
