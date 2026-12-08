@@ -13,7 +13,7 @@ import { isAdminRole } from "@/common/auth/roles";
 import { createInteraction, getInteractionLog, updateInteractionLog, type InteractionEdit } from "@nxtone/interactions-ui/data";
 import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
 import { reachedSteps } from "@nxtone/interactions-ui/curriculum/lib/structure";
-import type { Interaction } from "@nxtone/interactions-ui/lib/types";
+import { samePerson, type Interaction } from "@nxtone/interactions-ui/lib/types";
 import { attachRoom } from "@nxtone/interactions-ui/room/data";
 import { markTaken } from "@nxtone/interactions-ui/requests/data";
 import { notifyPocOfSupport } from "@nxtone/interactions-ui/support-notice";
@@ -102,7 +102,7 @@ export async function openInteractionLog(id: string): Promise<{ ok: true; view: 
     view: {
       ...detail,
       // Super admins, admins and every senior instructor; otherwise who took it or the student's assigned POC.
-      canEdit: !user.viewedBy && (isAdminRole(user.role) || user.role === "senior_instructor" || it.takenBy === user.name || it.assignedInstructor === user.name),
+      canEdit: !user.viewedBy && (isAdminRole(user.role) || user.role === "senior_instructor" || samePerson(it.takenBy, user.name) || samePerson(it.assignedInstructor, user.name)),
       stepOptions: steps.length ? items.map((item) => ({ item, steps })) : [],
     },
   };

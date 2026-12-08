@@ -308,7 +308,11 @@ function toInteraction(r: DbRow): Interaction {
 function interactionSelect(withTranscript: boolean) {
   return `
     SELECT it.id, upper(it.student_id) AS niat_id, it.student_name, it.date::text AS date, it.interaction_round AS round,
-           it.instructor_name AS taken_by, COALESCE(cur.name, it.assigned_instructor_name) AS assigned_instructor, it.assigned_instructor_name AS poc_at_time,
+           -- Instructors are named from the instructor list by ID (one spelling per person, whatever was typed or
+           -- saved on the interaction); the saved name is only the fallback.
+           COALESCE(ti.full_name, it.instructor_name) AS taken_by,
+           COALESCE(cur.name, ai.full_name, it.assigned_instructor_name) AS assigned_instructor,
+           COALESCE(ai.full_name, it.assigned_instructor_name) AS poc_at_time,
            it.level, it.topics, it.subtopics, it.steps_reached, it.status_post_interaction AS status, it.rating::float8 AS rating,
            it.questions_asked, it.tweaked_questions, it.remarks, it.performed_well, it.improvement_areas, it.action_items,
            it.meet_recording, ${withTranscript ? "it.granola_transcript" : "NULL"} AS transcript,
@@ -320,11 +324,13 @@ function interactionSelect(withTranscript: boolean) {
            CASE WHEN it.updated_by IS NOT NULL AND it.updated_at > it.created_at + interval '5 seconds'
                 THEN it.updated_at END AS edited_at
     FROM logs.interactions it
+    LEFT JOIN logs.instructors ti ON ti.id = it.taken_by_instructor_id
+    LEFT JOIN logs.instructors ai ON ai.id = it.assigned_instructor_id
     LEFT JOIN logs.users u ON u.id = it.created_by
     LEFT JOIN logs.users ue ON ue.id = it.updated_by
     LEFT JOIN core.staff se ON 'staff:' || se.id::text = it.updated_by
     LEFT JOIN LATERAL (
-      SELECT st.name FROM core.student_assignments a JOIN core.staff st ON st.id = a.staff_id
+      SELECT st.name, st.instructor_code AS code FROM core.student_assignments a JOIN core.staff st ON st.id = a.staff_id
       WHERE a.niat_id = upper(it.student_id) AND a.kind = 'instructor' AND a.to_date IS NULL LIMIT 1
     ) cur ON true`;
 }
@@ -337,8 +343,11 @@ async function dbListInteractions(filter: InteractionFilter): Promise<Interactio
     `${interactionSelect(!!filter.niatId)}
      WHERE ($1::text IS NULL OR cur.name = $1) AND ($2::text IS NULL OR upper(it.student_id) = $2)
        AND ($4::text[] IS NULL OR upper(it.student_id) = ANY($4::text[]))
-       AND ($5::text IS NULL OR it.instructor_name = $5)
-       AND (NOT $6 OR COALESCE(cur.name, it.assigned_instructor_name) IS DISTINCT FROM it.instructor_name)
+       AND ($5::text IS NULL OR lower(btrim(COALESCE(ti.full_name, it.instructor_name))) = lower(btrim($5)))
+       -- Taken for another POC's student: by instructor ID when both are known, else by name (any case).
+       AND (NOT $6 OR CASE WHEN it.taken_by_instructor_id IS NOT NULL AND COALESCE(cur.code, it.assigned_instructor_id) IS NOT NULL
+                           THEN COALESCE(cur.code, it.assigned_instructor_id) <> it.taken_by_instructor_id
+                           ELSE lower(btrim(COALESCE(cur.name, ai.full_name, it.assigned_instructor_name, ''))) <> lower(btrim(COALESCE(ti.full_name, it.instructor_name))) END)
      ORDER BY it.date DESC, it.created_at DESC
      LIMIT $3`,
     [filter.instructor ?? null, filter.niatId?.toUpperCase() ?? null, filter.limit ?? 100_000, filter.niatIds ?? null, filter.takenBy ?? null, !!filter.othersOnly],

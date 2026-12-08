@@ -9,7 +9,7 @@ Date : 08 Dec 2026
 import "server-only";
 import { isAdminRole, type SessionUser } from "@/common/auth/roles";
 import { scopedStudents } from "@nxtone/interactions-ui/my-students-data";
-import type { Interaction } from "@nxtone/interactions-ui/lib/types";
+import { samePerson, type Interaction } from "@nxtone/interactions-ui/lib/types";
 
 /**
  * While an admin is viewing as an instructor, Senior SDI or success coach ("View as"), the Interactions
@@ -26,5 +26,5 @@ export async function viewAsScope(user: SessionUser, all: Interaction[]): Promis
     const ids = new Set((await scopedStudents(user)).students.map((s) => s.niatId.toUpperCase()));
     return { rows: all.filter((it) => ids.has(it.niatId.toUpperCase())), person: user.name };
   }
-  return { rows: all.filter((it) => it.takenBy === user.name || it.pocAtTime === user.name), person: user.name };
+  return { rows: all.filter((it) => samePerson(it.takenBy, user.name) || samePerson(it.pocAtTime, user.name)), person: user.name };
 }

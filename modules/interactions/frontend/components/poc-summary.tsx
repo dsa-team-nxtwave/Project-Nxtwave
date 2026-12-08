@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useResetWhenShown } from "@/common/lib/use-reset-when-shown";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
+import { samePerson } from "@nxtone/interactions-ui/lib/types";
 
 /** One interaction, reduced to what the By person table counts. poc = the student's instructor when it was logged. */
 export type PersonRow = { date: string; takenBy: string; poc: string };
@@ -56,7 +57,7 @@ export function PocSummary({
   };
   for (const it of rows) {
     if ((from && it.date < from) || (to && it.date > to)) continue;
-    const support = !!it.poc && it.takenBy !== it.poc;
+    const support = !!it.poc && !samePerson(it.takenBy, it.poc);
     const taker = get(it.takenBy);
     taker.took++;
     if (support) taker.supportTook++;

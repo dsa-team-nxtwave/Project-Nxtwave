@@ -54,7 +54,10 @@ export type Interaction = {
 };
 
 /** Taken by someone other than the student's POC at the time (a support POC covering). */
-export const isSupport = (it: Pick<Interaction, "takenBy" | "pocAtTime">) => !!it.pocAtTime && it.takenBy !== it.pocAtTime;
+/** Same person: names compared without case or extra spaces ("Rajveer Sharma" is "Rajveer sharma"). */
+export const samePerson = (a: string, b: string) => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
+/** Taken by someone other than the student's POC (support). */
+export const isSupport = (it: Pick<Interaction, "takenBy" | "pocAtTime">) => !!it.pocAtTime && !samePerson(it.takenBy, it.pocAtTime);
 
 const httpsUrl = z
   .string()
