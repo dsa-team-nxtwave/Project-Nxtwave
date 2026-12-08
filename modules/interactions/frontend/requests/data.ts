@@ -40,7 +40,9 @@ import {
   type RequestDetail,
   type RequestEvent,
   type RequestStatus,
+  type RaiseStudent,
   type Slot,
+  type StaffRaiseOptions,
   type StudentRequest,
   type StudentView,
   type TopicChoice,
@@ -237,6 +239,7 @@ SELECT q.id::text, q.niat_id, s.full_name AS student_name, q.level, q.sdi_id::te
        q.slot_id::text, sl.slot_date::text AS slot_date, to_char(sl.start_time, 'HH24:MI') AS slot_start, to_char(sl.end_time, 'HH24:MI') AS slot_end,
        q.status, q.sdi_outcome, q.not_taken_kind, q.sdi_reason, q.interaction_id, q.approval_status, q.approval_reason, q.student_note,
        q.requested_at, q.ready_at, q.started_at, q.outcome_at, q.closed_at, q.postponed_until, q.postpone_reason,
+       rb.name AS raised_by,
        COALESCE((SELECT json_agg(json_build_object('subtopicId', t.subtopic_id, 'level', t.level, 'topic', t.topic, 'subtopic', t.subtopic) ORDER BY t.position)
                  FROM core.interaction_request_topics t WHERE t.request_id = q.id), '[]') AS topics,
        EXISTS (SELECT 1 FROM core.interaction_feedback f WHERE f.request_id = q.id) AS has_feedback,
@@ -252,6 +255,9 @@ FROM core.interaction_requests q
 JOIN core.students s ON s.niat_id = q.niat_id
 JOIN core.staff sdi ON sdi.id = q.sdi_id
 LEFT JOIN core.staff sen ON sen.id = q.senior_id
+-- Who raised it for the student (core.interaction_requests.raised_by_staff_id, 20261213000001); read through
+-- to_jsonb so lists still load on a database without that column yet.
+LEFT JOIN core.staff rb ON rb.id = (to_jsonb(q) ->> 'raised_by_staff_id')::bigint
 LEFT JOIN core.interaction_slots sl ON sl.id = q.slot_id`;
 
 type ItemRow = {
@@ -282,6 +288,7 @@ type ItemRow = {
   closed_at: Date | null;
   postponed_until: Date | null;
   postpone_reason: string | null;
+  raised_by: string | null;
   topics: QueueItem["topics"];
   has_feedback: boolean;
   events: number;
@@ -322,6 +329,7 @@ function toItem(r: ItemRow): QueueItem {
     slotPassed: r.slot_passed,
     postponedUntil: iso(r.postponed_until),
     postponeReason: r.postpone_reason,
+    raisedBy: r.raised_by,
     inactiveSince: null,
   };
 }
@@ -1498,6 +1506,7 @@ function toStudentRequest(r: ItemRow, feedback: Map<string, StudentRequest["feed
     position: r.position,
     slotPassed: r.slot_passed,
     postponedUntil: iso(r.postponed_until),
+    raisedBy: r.raised_by,
     myRating: ratings.get(r.id) ?? null,
     feedback: feedback.get(r.id) ?? [],
   };
@@ -1749,5 +1758,157 @@ export async function rateInteraction(student: StudentUser, id: string, rating: 
     );
     if (!rows.length) stop("BAD_STATE", "You've already rated this interaction.");
     return { ok: true as const, message: "Thanks for rating your interaction." };
+  });
+}
+
+// ---------------------------------------------------------------- raised by an instructor
+
+/**
+ * An instructor (or Senior SDI) can raise a request for a student, the other way round from the student
+ * raising it: an ordinary request (same queue, lifecycle, slots and student page), with raised_by_staff_id
+ * set and the raiser as the one who takes it. Instructors: the students they are POC of. Senior SDIs: theirs
+ * and their team's. No 5-day cooldown (that limits students, not staff); still one open request per student.
+ */
+const canRaiseFor = (user: SessionUser) => (user.role === "instructor" || user.role === "senior_instructor") && !!staffId(user) && !user.viewedBy;
+
+function raisableSql(user: SessionUser, alias: string, params: unknown[]): string {
+  params.push(staffId(user));
+  const me = `$${params.length}::bigint`;
+  const team = user.role === "senior_instructor" ? ` OR p.senior_id = ${me}` : "";
+  return `EXISTS (SELECT 1 FROM core.student_assignments a JOIN core.staff p ON p.id = a.staff_id
+                  WHERE a.niat_id = ${alias}.niat_id AND a.kind = 'instructor' AND a.to_date IS NULL AND (p.id = ${me}${team}))`;
+}
+
+/** Whether the database has raised_by_staff_id (migration 20261213000001). */
+async function staffRaiseReady(db: Db): Promise<boolean> {
+  const { rows } = await db.query(
+    "SELECT 1 FROM information_schema.columns WHERE table_schema = 'core' AND table_name = 'interaction_requests' AND column_name = 'raised_by_staff_id'",
+  );
+  return rows.length > 0;
+}
+
+/** What the "Request a student" form shows; null for anyone who can't raise one (or before the migration). */
+export async function staffRaiseOptions(user: SessionUser): Promise<StaffRaiseOptions | null> {
+  if (!requestsAvailable() || !canRaiseFor(user)) return null;
+  await resumeDue();
+  const db = getDb();
+  if (!(await staffRaiseReady(db))) return null;
+  const params: unknown[] = [];
+  const scope = raisableSql(user, "s", params);
+  const [{ rows: students }, { rows: topics }, slots] = await Promise.all([
+    db.query<{ niat_id: string; name: string; level: number; poc: string; has_open: boolean }>(
+      `SELECT s.niat_id, s.full_name AS name, COALESCE(ls.level, 0)::int AS level, COALESCE(p.name, '') AS poc,
+              EXISTS (SELECT 1 FROM core.interaction_requests q WHERE q.niat_id = s.niat_id AND q.status = ANY($${params.length + 1}::text[])) AS has_open
+       FROM core.students s
+       LEFT JOIN logs.students ls ON upper(ls.id) = s.niat_id
+       LEFT JOIN LATERAL (SELECT st.name FROM core.student_assignments a JOIN core.staff st ON st.id = a.staff_id
+                          WHERE a.niat_id = s.niat_id AND a.kind = 'instructor' AND a.to_date IS NULL LIMIT 1) p ON true
+       WHERE s.status = 'active' AND ${scope}
+       ORDER BY s.full_name`,
+      [...params, [...OPEN_STATUSES]],
+    ),
+    db.query<{ id: string; level: number; topic: string; subtopic: string }>(`${CHOICES_SQL} ORDER BY c.level, c.tpos, c.spos`),
+    db
+      .query<SlotRow>(
+        `${SLOT_SQL} WHERE sl.host_staff_id = $1::bigint AND sl.status = 'open' AND (sl.slot_date + sl.start_time) > ${IST_NOW}
+         ORDER BY sl.slot_date, sl.start_time LIMIT 30`,
+        [staffId(user)],
+      )
+      .then((r) => r.rows.map(toSlot)),
+  ]);
+  return {
+    students: students.map((s): RaiseStudent => ({ niatId: s.niat_id, name: s.name, level: s.level, poc: s.poc, hasOpen: s.has_open })),
+    topics: topics.map((t): TopicChoice => ({ id: t.id, level: t.level, topic: t.topic, subtopic: t.subtopic })),
+    slots,
+  };
+}
+
+/**
+ * Raise a request for a student: one of yours (see raisableSql) with no open request, one topic (1–5 of its
+ * subtopics, or the whole topic) of one level up to the student's, and optionally one of your own open slots
+ * (else your open queue). You take it; the student sees it on their page, can mark Ready, postpone or cancel.
+ */
+export async function raiseForStudent(
+  user: SessionUser,
+  input: { niatId: string; subtopicIds: string[]; slotId: string | null; note: string; level: number },
+): Promise<Done<{ id?: string }>> {
+  if (!requestsAvailable()) return noDb();
+  if (!canRaiseFor(user)) return fail("FORBIDDEN", "Only instructors and Senior SDIs can request an interaction with a student.");
+  const ids = [...new Set(input.subtopicIds.map(String))];
+  if (ids.length < 1 || ids.length > MAX_TOPICS) return fail("BAD_TOPICS", `Pick 1 to ${MAX_TOPICS} topics.`);
+  const note = input.note.trim();
+  if (note.length > 1000) return fail("INVALID", "Keep the note under 1,000 characters.");
+  const niatId = input.niatId.trim().toUpperCase();
+  return tx({ kind: "staff", user }, async (db) => {
+    if (!(await staffRaiseReady(db))) stop("INVALID", "This needs a database update (migration 20261213000001) first. Ask an admin.");
+    const params: unknown[] = [niatId];
+    const { rows: st } = await db.query<{ niat_id: string; level: number }>(
+      `SELECT s.niat_id, COALESCE((SELECT ls.level FROM logs.students ls WHERE upper(ls.id) = s.niat_id LIMIT 1), 0)::int AS level
+       FROM core.students s WHERE s.niat_id = $1 AND s.status = 'active' AND ${raisableSql(user, "s", params)}`,
+      params,
+    );
+    const student = st[0] ?? stop("NOT_FOUND", "That student isn't one of yours (or isn't active).");
+    const { rows: open } = await db.query("SELECT 1 FROM core.interaction_requests WHERE niat_id = $1 AND status = ANY($2::text[]) LIMIT 1", [niatId, [...OPEN_STATUSES]]);
+    if (open.length) stop("ALREADY_OPEN", "This student already has an open request. Pick that one up from your queue instead.");
+    if (!Number.isInteger(input.level) || input.level < 0 || input.level > student.level) stop("BAD_TOPICS", `Pick a level from 0 to ${student.level}.`);
+    const { rows: picked } = await db.query<{ id: string; level: number; topic: string; subtopic: string }>(`${CHOICES_SQL} WHERE c.id = ANY($1::text[]) AND c.level = $2`, [
+      ids,
+      input.level,
+    ]);
+    if (picked.length !== ids.length) stop("BAD_TOPICS", "Some topics aren't available for that level any more. Pick again.");
+    if (picked.some((p) => p.topic !== picked[0].topic)) stop("BAD_TOPICS", "Pick one topic, then its subtopics.");
+    if (picked.length > 1 && picked.some((p) => !p.subtopic)) stop("BAD_TOPICS", "Pick one topic, then its subtopics.");
+    // The raiser takes it; their Senior SDI approves any refusal, as for their students' own requests.
+    const { rows: me } = await db.query<{ senior_id: string | null }>("SELECT senior_id::text FROM core.staff WHERE id = $1::bigint AND active", [staffId(user)]);
+    if (!me[0]) stop("FORBIDDEN", "Your staff account isn't active.");
+    let slotId: string | null = null;
+    let slotLabel = "";
+    if (input.slotId) {
+      const { rows } = await db.query<{ id: string; host: string; status: string; capacity: number; booked_count: number; future: boolean; label: string }>(
+        `SELECT id::text, host_staff_id::text AS host, status, capacity, booked_count, (slot_date + start_time) > ${IST_NOW} AS future,
+                to_char(slot_date, 'Dy DD Mon') || ', ' || to_char(start_time, 'HH24:MI') || '–' || to_char(end_time, 'HH24:MI') AS label
+         FROM core.interaction_slots WHERE id = $1::bigint FOR UPDATE`,
+        [input.slotId],
+      );
+      const slot = rows[0];
+      if (!slot || slot.host !== staffId(user) || slot.status !== "open" || !slot.future) stop("BAD_SLOT", "That slot isn't available. Pick another or use your open queue.");
+      if (slot!.booked_count >= slot!.capacity) stop("SLOT_FULL", "That slot just filled up. Pick another or use your open queue.");
+      slotId = slot!.id;
+      slotLabel = slot!.label;
+    }
+    await because(db, `Raised by ${user.name} for the student`);
+    const { rows: made } = await db.query<{ id: string }>(
+      `INSERT INTO core.interaction_requests (niat_id, slot_id, sdi_id, senior_id, level, student_note, raised_by_staff_id)
+       VALUES ($1, $2::bigint, $3::bigint, $4::bigint, $5, $6, $3::bigint) RETURNING id::text`,
+      [niatId, slotId, staffId(user), me[0]!.senior_id, input.level, note],
+    );
+    const id = made[0].id;
+    const ordered = ids.map((sid) => picked.find((p) => p.id === sid)!);
+    await db.query(
+      `INSERT INTO core.interaction_request_topics (request_id, position, subtopic_id, level, topic, subtopic)
+       SELECT $1::bigint, x.pos, x.sid, x.level, x.topic, x.subtopic FROM jsonb_to_recordset($2::jsonb) AS x(pos int, sid text, level int, topic text, subtopic text)`,
+      [id, JSON.stringify(ordered.map((p, i) => ({ pos: i + 1, sid: p.subtopic ? p.id : null, level: p.level, topic: p.topic, subtopic: p.subtopic })))],
+    );
+    if (slotId) {
+      await db.query(
+        `UPDATE core.interaction_slots SET booked_count = booked_count + 1, status = CASE WHEN booked_count + 1 >= capacity THEN 'full' ELSE status END WHERE id = $1::bigint`,
+        [slotId],
+      );
+    }
+    await event(db, id, { kind: "staff", user }, "status", `Raised the request for the student${slotId ? ` (slot ${slotLabel} IST)` : ""}`, false);
+    // A Senior SDI raising it for a team member's student: that student's POC hears about it.
+    const basics = await studentBasics(db, niatId);
+    if (basics.poc && basics.poc.id !== staffId(user)) {
+      const who = await studentLabel(db, niatId);
+      await notify(
+        db,
+        [basics.poc.id],
+        { kind: "staff", user },
+        `Interaction requested with ${who}`,
+        `${user.name} raised an interaction request for your student ${who} and will take it.\nTopics: ${ordered.map((t) => t.subtopic || t.topic).join(", ")}`,
+        requestLink(id),
+      );
+    }
+    return { ok: true as const, message: `Requested. It's in your queue${slotId ? ` for ${slotLabel} (IST)` : ""}, and on the student's page.`, id };
   });
 }

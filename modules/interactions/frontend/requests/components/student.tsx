@@ -132,7 +132,7 @@ export function StudentRequests({ initial }: { initial: StudentView }) {
               <li key={r.id} className="flex flex-col gap-1.5 rounded-xl border border-border bg-card px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[13px] text-muted-foreground">
-                    Raised {at(r.requestedAt)} · POC <b className="text-foreground">{r.pocName}</b>
+                    {r.raisedBy ? `Requested by ${r.raisedBy}` : "Raised"} {at(r.requestedAt)} · POC <b className="text-foreground">{r.pocName}</b>
                   </span>
                   <StudentStatus status={r.status} />
                 </div>
@@ -330,7 +330,15 @@ function OpenRequest({
             Your Open Request
           </h2>
           <p className="text-[13px] text-muted-foreground">
-            With your POC <b className="text-foreground">{r.pocName}</b> · raised {at(r.requestedAt)} · updates every 10 seconds
+            {r.raisedBy ? (
+              <>
+                <b className="text-foreground">{r.raisedBy}</b> asked you for an interaction · {at(r.requestedAt)} · updates every 10 seconds
+              </>
+            ) : (
+              <>
+                With your POC <b className="text-foreground">{r.pocName}</b> · raised {at(r.requestedAt)} · updates every 10 seconds
+              </>
+            )}
           </p>
         </div>
         <StudentStatus status={r.status} />
@@ -363,7 +371,7 @@ function OpenRequest({
         ) : null}
         {!waiting && !postponed ? <span>Your POC has started this interaction.</span> : null}
       </div>
-      {r.note ? <p className="text-[13px] text-muted-foreground">Your note: {r.note}</p> : null}
+      {r.note ? <p className="text-[13px] text-muted-foreground">{r.raisedBy ? `Note from ${r.raisedBy}` : "Your note"}: {r.note}</p> : null}
       {(waiting || postponed) && !readOnly ? (
         <div className="flex flex-wrap gap-2">
           {r.status === "requested" ? (
