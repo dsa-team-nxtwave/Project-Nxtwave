@@ -17,12 +17,13 @@ import { cn } from "@/common/lib/utils";
  * that shows or hides the rest (`children`). Hidden filters stay in the form, so the values in the URL
  * keep applying; the panel just isn't taking room. `count` badges the button with how many are set.
  */
-export function FilterPanel({ bar, after, count, children }: { bar: React.ReactNode; after?: React.ReactNode; count: number; children: React.ReactNode }) {
+export function FilterPanel({ bar, after, count, children, alignEnd = false }: { bar: React.ReactNode; after?: React.ReactNode; count: number; children: React.ReactNode; alignEnd?: boolean }) {
   const [open, setOpen] = useState(false);
   const panel = useId();
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
+      {/* alignEnd: a bar whose fields carry a label above (e.g. "Period") lines everything up along the bottom. */}
+      <div className={cn("flex flex-wrap gap-2", alignEnd ? "items-end" : "items-center")}>
         {bar}
         <button
           type="button"

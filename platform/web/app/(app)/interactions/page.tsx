@@ -48,6 +48,7 @@ import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
 import { getConversions } from "@/modules/analytics/evaluation";
 import { LevelConversions, type ConversionItem } from "@/modules/analytics/components/evaluation-sections";
 import { DailyBars } from "@/common/components/charts";
+import { calendarNotes } from "@/common/data/calendar-notes";
 import { eachDay, parseRange, rangeLabel, shortDay } from "@/common/lib/range";
 
 export const metadata = { title: "Interaction Analysis" };
@@ -79,7 +80,9 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
   // it, senior instructors and admins (Inspect → Edit). The overdue reminder below stays about the
   // person's own (or a Senior SDI's team's) students.
   // View as an instructor, Senior SDI or coach: every number below is only that person's interactions.
+  // An SDI (instructor) signed in as themselves sees only their own: the ones they took or their students got.
   const { rows: all, person: viewedPerson } = await viewAsScope(user, await listInteractions({}));
+  const selfScoped = user.role === "instructor" && !user.viewedBy;
   const overdue = (user.role === "senior_instructor" ? (teamStudents ?? roster) : myStudents).filter(isOverdue);
   // Whether the Overdue banner starts open (its toggle is remembered in a cookie).
   const overduePref = parseOverduePref((await cookies()).get(OVERDUE_COOKIE)?.value);
@@ -109,7 +112,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
 
   // Level conversions in the period, for the students in view: everyone's, or (View as) the viewed
   // instructor's current students / the viewed coach's students. The POC filter and the search apply too.
-  const [conversions, structure] = await Promise.all([getConversions(), getStructure()]);
+  const [conversions, structure, dayNotes] = await Promise.all([getConversions(), getStructure(), calendarNotes(range.from, range.to)]);
   const viewedIds = viewedPerson
     ? new Set((user.role === "success_coach" ? myStudents : roster.filter((s) => s.instructor === viewedPerson)).map((s) => s.niatId.toUpperCase()))
     : null;
@@ -130,7 +133,8 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
   const conversionColleges = [...new Set(roster.map((s) => s.college))].sort();
   const perDay = new Map<string, number>();
   for (const it of inRange) perDay.set(it.date, (perDay.get(it.date) ?? 0) + 1);
-  const daily = eachDay(range).map((day) => ({ day, label: shortDay(day), value: perDay.get(day) ?? 0 }));
+  // Hovering a day also says what the attendance calendar has for it (a holiday, an exam, …).
+  const daily = eachDay(range).map((day) => ({ day, label: shortDay(day), value: perDay.get(day) ?? 0, notes: dayNotes[day] }));
   const busiest = daily.reduce((best, d) => (d.value > (best?.value ?? 0) ? d : best), null as (typeof daily)[number] | null);
   const reached = new Set(inRange.map((it) => it.niatId)).size;
   const n = (v: number) => v.toLocaleString("en-IN");
@@ -208,7 +212,12 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
       <p className="-mt-2 flex items-start gap-2 text-[13px] text-muted-foreground">
         <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         <span>
-          {viewedPerson ? (
+          {selfScoped ? (
+            <>
+              <strong className="font-semibold text-foreground">Your interactions:</strong> only the interactions you took, or your
+              students got, are shown and counted here (and in Export).{" "}
+            </>
+          ) : viewedPerson ? (
             <>
               <strong className="font-semibold text-foreground">Viewing as {viewedPerson}:</strong>{" "}
               {user.role === "success_coach"
@@ -216,7 +225,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
                 : `only interactions ${viewedPerson} took, or ${viewedPerson}'s students got, are counted here.`}{" "}
             </>
           ) : null}
-          Everyone can read and export every interaction. An interaction can be edited by the student&apos;s assigned POC, the
+          {selfScoped ? "" : "SDIs see only their own interactions here; everyone else can read and export every interaction. "}An interaction can be edited by the student&apos;s assigned POC, the
           instructor the interaction was taken by, senior instructors, admins and super admins.
         </span>
       </p>
@@ -235,6 +244,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
           >
             <FilterPanel
               count={(poc ? 1 : 0) + (takenBy ? 1 : 0)}
+              alignEnd
               bar={
                 <>
                   <input
@@ -251,7 +261,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
               }
               after={
                 filtered ? (
-                  <Link href="/interactions" scroll={false} className="text-[13px] font-semibold text-primary hover:text-accent-strong">
+                  <Link href="/interactions" scroll={false} className="flex h-10 items-center text-[13px] font-semibold text-primary hover:text-accent-strong">
                     Clear all
                   </Link>
                 ) : null
@@ -341,9 +351,9 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
       </CollapsibleCard>
 
       {/* Conversions sit with the interaction analytics: same period, same students in view. */}
-      <SectionCard
+      <CollapsibleCard
         title="Level Conversions"
-        description={`Students who moved up a level · ${rangeLabel(range)}${poc ? ` · ${poc}'s students` : ""}${viewedPerson ? ` · ${viewedPerson}'s students` : ""}${q.trim() ? ` · matching “${q.trim()}”` : ""} · open a row to see who`}
+        description={`Students who moved up a level · ${rangeLabel(range)}${poc ? ` · ${poc}'s students` : ""}${viewedPerson ? ` · ${selfScoped ? "your" : `${viewedPerson}'s`} students` : ""}${q.trim() ? ` · matching “${q.trim()}”` : ""} · ${n(counted.length)} ${counted.length === 1 ? "conversion" : "conversions"} · open a row to see who`}
       >
         <LevelConversions
           counted={counted}
@@ -352,11 +362,11 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
           levels={Math.max(structure.levels.length, 1)}
           days={range.from === range.to ? null : [...eachDay(range)].reverse()}
         />
-      </SectionCard>
+      </CollapsibleCard>
 
       {showPeople ? (
         <CollapsibleCard
-          title="By Instructor"
+          title="Interactions taken by instructor"
           description="Interactions taken by each instructor, and interactions their own students got"
           bodyClassName="px-0 pt-4 pb-2"
         >

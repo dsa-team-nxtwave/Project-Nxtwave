@@ -16,7 +16,7 @@ import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartToo
  * legend), thin marks with rounded data ends, recessive grid, one axis, a hover tooltip on every
  * point. Colours come from the chart tokens (--chart-1), checked for light and dark surfaces.
  */
-export type Point = { day: string; label: string; value: number | null };
+export type Point = { day: string; label: string; value: number | null; /** Lines shown under the date on hover (e.g. "Holiday · Diwali"). */ notes?: string[] };
 
 /** Counts per day (e.g. interactions logged). */
 export function DailyBars({ data, valueLabel, height = 220 }: { data: Point[]; valueLabel: string; height?: number }) {
@@ -24,11 +24,33 @@ export function DailyBars({ data, valueLabel, height = 220 }: { data: Point[]; v
   const many = data.length > 45;
   return (
     <ChartContainer config={config} className="aspect-auto w-full" style={{ height }}>
-      <BarChart data={data} margin={{ top: 8, right: 4, left: -18, bottom: 0 }} barCategoryGap={many ? 1 : 3}>
+      {/* left 0, not -18: three-digit counts ("100") were cut to "00". */}
+      <BarChart data={data} margin={{ top: 8, right: 4, left: 0, bottom: 0 }} barCategoryGap={many ? 1 : 3}>
         <CartesianGrid vertical={false} strokeOpacity={0.5} />
         <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={6} minTickGap={18} interval="preserveStartEnd" />
         <YAxis tickLine={false} axisLine={false} allowDecimals={false} width={40} />
-        <ChartTooltip cursor={{ fill: "var(--muted)", opacity: 0.6 }} content={<ChartTooltipContent indicator="dot" />} />
+        <ChartTooltip
+          cursor={{ fill: "var(--muted)", opacity: 0.6 }}
+          content={
+            <ChartTooltipContent
+              indicator="dot"
+              // The day, then what the calendar says about it (holiday, exam, …), if anything.
+              labelFormatter={(label, payload) => {
+                const notes = (payload?.[0]?.payload as Point | undefined)?.notes ?? [];
+                return (
+                  <div className="flex flex-col gap-0.5">
+                    <span>{label}</span>
+                    {notes.map((note) => (
+                      <span key={note} className="max-w-56 text-xs font-medium text-warning">
+                        {note}
+                      </span>
+                    ))}
+                  </div>
+                );
+              }}
+            />
+          }
+        />
         <Bar dataKey="value" fill="var(--color-value)" radius={[4, 4, 0, 0]} maxBarSize={28} />
       </BarChart>
     </ChartContainer>
