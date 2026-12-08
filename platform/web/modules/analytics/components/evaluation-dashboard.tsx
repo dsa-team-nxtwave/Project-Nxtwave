@@ -288,13 +288,6 @@ function Panel({ title, action, description, className, children }: { title: str
 }
 
 /** pageTitle: the page's heading for screen readers (the visible header is the eyebrow and the date controls). */
-/** "2026-12-07" → "Mon, 7 Dec 2026" */
-function fullDay(ymd: string): string {
-  const [y, m, d] = ymd.split("-").map(Number);
-  const at = new Date(Date.UTC(y, m - 1, d));
-  const part = (o: Intl.DateTimeFormatOptions) => at.toLocaleDateString("en-IN", { ...o, timeZone: "UTC" });
-  return `${part({ weekday: "short" })}, ${d} ${part({ month: "short" })} ${y}`;
-}
 
 export async function EvaluationDashboard({
   range,
@@ -482,9 +475,9 @@ export async function EvaluationDashboard({
       </section>
 
       {/* Dates for everything below: between the standing tiles (which don't depend on dates) and the
-          DSA attendance cards. The Today button shows today's full date. */}
+          DSA attendance cards. The Today button shows today's date ("8th Dec"). */}
       <LiveForm className="flex min-w-0 flex-wrap items-end gap-3" aria-label="Choose dates">
-        <DateRange from={range.from} to={range.to} today={today} quick={["Today", "Yesterday", "7 days", "30 days"]} todayLabel={fullDay(today)} />
+        <DateRange from={range.from} to={range.to} today={today} />
       </LiveForm>
 
       <section aria-label="DSA attendance" className="grid gap-2.5 sm:gap-3 md:grid-cols-3">

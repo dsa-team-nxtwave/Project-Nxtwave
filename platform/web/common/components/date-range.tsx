@@ -13,9 +13,17 @@ import { addDays, isRealDate } from "@/common/lib/dates";
 import { useResetWhenShown } from "@/common/lib/use-reset-when-shown";
 import { cn } from "@/common/lib/utils";
 
+/** "8th Dec": the Today button's label (the day with its ordinal suffix, and the month). */
+export function ordinalDay(ymd: string) {
+  const d = Number(ymd.slice(8, 10));
+  const suffix = d % 100 >= 11 && d % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][d % 10] ?? "th");
+  const month = new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" });
+  return `${d}${suffix} ${month}`;
+}
+
 /**
- * Date range for any data view: quick ranges (Today by default), One day (a single date), or a Date
- * range from–to. Lives inside a <LiveForm>: its two date fields are named "from" and "to" (hidden, but
+ * Date range for any data view: quick ranges (Today by default, labelled with today's date, e.g. "8th Dec"),
+ * Select a day (a single date), or a Range from–to. Lives inside a <LiveForm>: its two date fields are named "from" and "to" (hidden, but
  * still sent, unless Date range is chosen), and picking a quick range or a day fills them and applies the form.
  */
 const field =
@@ -26,9 +34,9 @@ const tab = (on: boolean) =>
 export type QuickRange = "Today" | "Yesterday" | "7 days" | "30 days" | "90 days" | "This month";
 
 /**
- * `quick` picks which quick ranges show before One day / Date range, in this order: Today, Yesterday, 7 / 30 / 90 days,
+ * `quick` picks which quick ranges show before Select a day / Range, in this order: Today, Yesterday, 7 / 30 / 90 days,
  * This month. Just Today when left out.
- * `todayLabel` replaces the Today button's text (e.g. the full date); the range it picks is still today.
+ * `todayLabel` replaces the Today button's text (today's date as "8th Dec" when left out); the range it picks is still today.
  */
 export function DateRange({
   from,
@@ -94,17 +102,17 @@ export function DateRange({
       <div role="group" aria-label="Dates" className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
         {presets.map((p, i) => (
           <button key={p.label} type="button" aria-pressed={active === i} onClick={() => pick(p)} className={tab(active === i)}>
-            {p.label === "Today" && todayLabel ? todayLabel : p.label}
+            {p.label === "Today" ? (todayLabel ?? ordinalDay(today)) : p.label}
           </button>
         ))}
         <button type="button" aria-pressed={mode === "day"} onClick={pickDay} className={tab(mode === "day")}>
-          One day
+          Select a day
         </button>
         <button type="button" aria-pressed={mode === "range"} onClick={pickRange} className={tab(mode === "range")}>
-          Date range
+          Range
         </button>
       </div>
-      {/* One day: a single date; it sets From and To to that day (the named fields below carry it). */}
+      {/* Select a day: a single date; it sets From and To to that day (the named fields below carry it). */}
       <label className={cn("flex flex-col gap-1 text-xs font-medium text-muted-foreground", mode !== "day" && "hidden")}>
         Day
         <input

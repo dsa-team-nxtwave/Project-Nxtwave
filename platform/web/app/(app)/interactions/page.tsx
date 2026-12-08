@@ -211,8 +211,8 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
                     placeholder="Search student, topic or instructor"
                     className="h-10 w-full max-w-80 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
                   />
-                  {/* Everyone (super admins too) gets Today / This month; any other dates are under Custom. */}
-                  <DateRange from={range.from} to={range.to} today={today} quick={["Today", "Yesterday", "7 days", "30 days"]} />
+                  {/* Dates: Today (shown as today's date, e.g. "8th Dec"), Select a day, or a Range. */}
+                  <DateRange from={range.from} to={range.to} today={today} />
                 </>
               }
               after={
