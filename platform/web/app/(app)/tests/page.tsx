@@ -17,7 +17,7 @@ import { requireAccess } from "@/common/auth/guard";
 import { isAdminRole } from "@/common/auth/roles";
 import { formatDate, isRealDate, todayIst } from "@/common/lib/dates";
 import type { SearchParamsRecord } from "@/common/lib/url";
-import { canUploadTests, getResults, listFormats, listSubmissions, listTests, studentsFor } from "@/modules/tests/data";
+import { canUploadTests, getResults, listSubmissions, listTests, studentsFor } from "@/modules/tests/data";
 import { getRoster, usingSampleData } from "@/common/data/roster";
 import { BANDS, bandLabel, bandOf, isCodingTest } from "@/modules/tests/types";
 
@@ -62,7 +62,6 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
       };
     }),
   );
-  const formats = (await listFormats()).map((f) => ({ id: f.id, name: f.name, version: f.versions.at(-1)!.version }));
   const nextNumber = Math.max(0, ...tests.map((t) => Number(t.name.match(/(\d+)$/)?.[1] ?? 0))) + 1;
 
   return (
@@ -71,16 +70,11 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
         title="Weekly Tests"
         actions={
           <>
-            {admin ? (
-              <Link href="/tests/formats" className="flex min-h-10 items-center rounded-lg border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted">
-                Result format
-              </Link>
-            ) : null}
             {usingSampleData() ? <StatusPill>Sample data</StatusPill> : null}
           </>
         }
       />
-      {canUpload ? <UploadTestForm formats={formats} suggestedName={`Weekly Assessment ${String(nextNumber).padStart(2, "0")}`} today={todayIst()} /> : null}
+      {canUpload ? <UploadTestForm suggestedName={`Weekly Assessment ${String(nextNumber).padStart(2, "0")}`} today={todayIst()} /> : null}
       <form method="get" className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
           Band

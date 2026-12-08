@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import { uploadTestSheet } from "@/modules/tests/actions";
 import type { UploadCheck } from "@/modules/tests/data";
 import { Button } from "@/common/ui/button";
-import { Dropdown } from "@/common/components/dropdown";
+import { Download } from "lucide-react";
 
 const input =
   "h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
@@ -110,15 +110,15 @@ function rowsOf(s: Sheet) {
 }
 
 /**
- * Upload a test (admins, super admins and Senior SDIs): a name, the day it was held, the result format and one or more
- * CSV sheets (a Topin export works as it is). "Check sheet" shows who matched before anything is saved.
+ * Upload a test (admins, super admins and Senior SDIs): download the template (every student, an empty score), fill it
+ * in and upload the records with the test's name and day. A Topin export also works as it is. "Check records" shows
+ * who matched before anything is saved.
  */
-export function UploadTestForm({ formats, suggestedName, today }: { formats: { id: string; name: string; version: number }[]; suggestedName: string; today: string }) {
+export function UploadTestForm({ suggestedName, today }: { suggestedName: string; today: string }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [name, setName] = useState(suggestedName);
   const [heldOn, setHeldOn] = useState(today);
-  const [formatId, setFormatId] = useState((formats.find((f) => /coding|topin/i.test(f.name)) ?? formats[0])?.id ?? "");
   const [sheets, setSheets] = useState<Sheet[]>([]);
   const [check, setCheck] = useState<UploadCheck | null>(null);
   const [inputKey, setInputKey] = useState(0);
@@ -145,7 +145,7 @@ export function UploadTestForm({ formats, suggestedName, today }: { formats: { i
   function send(commit: boolean) {
     startTransition(async () => {
       const rows = sheets.flatMap(rowsOf);
-      const result = await uploadTestSheet({ name, heldOn, formatId, rows, commit });
+      const result = await uploadTestSheet({ name, heldOn, rows, commit });
       if (!result.ok) {
         toast.error(result.error);
         return;
@@ -161,22 +161,28 @@ export function UploadTestForm({ formats, suggestedName, today }: { formats: { i
     });
   }
 
-  const ready = !!(sheets.length && name.trim() && heldOn && formatId);
+  const ready = !!(sheets.length && name.trim() && heldOn);
 
   return (
     <form
-      aria-label="Upload a test"
+      aria-label="Upload test records"
       onSubmit={(e) => {
         e.preventDefault();
         send(false);
       }}
       className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
     >
-      <div>
-        <h2 className="text-base font-semibold">Upload a Test</h2>
-        <p className="text-xs text-muted-foreground">
-          A CSV with a score per student (a Topin export works as it is). Students are matched by NIAT ID, or by name when there is none. Every level sees the test; admins, super admins and Senior SDIs can correct a result afterwards.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold">Upload Test Records</h2>
+          <p className="text-xs text-muted-foreground">
+            Download the template, fill in each student&apos;s score (leave it blank if they were absent) and upload it. A Topin export also works as it is.
+          </p>
+        </div>
+        <a href="/api/tests/template" download className="flex h-10 items-center gap-2 rounded-lg border border-input bg-card px-3.5 text-sm font-semibold hover:bg-muted">
+          <Download className="size-4" aria-hidden />
+          Download template
+        </a>
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
@@ -196,20 +202,7 @@ export function UploadTestForm({ formats, suggestedName, today }: { formats: { i
           <input type="date" value={heldOn} max={today} onChange={(e) => setHeldOn(e.target.value)} className={input} required />
         </label>
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-          Result format
-          <Dropdown
-            value={formatId}
-            onValueChange={(v) => {
-              setFormatId(v);
-              setCheck(null);
-            }}
-            options={formats.map((f) => ({ value: f.id, label: `${f.name} · v${f.version}` }))}
-            searchPlaceholder="Search formats…"
-            className="w-full"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-          Sheet (CSV, one or more)
+          Records (CSV)
           <input key={inputKey} type="file" accept=".csv,text/csv" multiple onChange={(e) => void choose(e.target.files)} className={`${input} w-72 py-1.5 file:mr-2 file:rounded file:border-0 file:bg-muted file:px-2 file:text-xs`} />
         </label>
       </div>
@@ -266,7 +259,7 @@ export function UploadTestForm({ formats, suggestedName, today }: { formats: { i
 
       <div className="flex justify-end gap-2">
         <Button type="submit" variant={check ? "outline" : "default"} className="h-10" disabled={pending || !ready}>
-          {pending && !check ? "Checking…" : "Check sheet"}
+          {pending && !check ? "Checking…" : "Check records"}
         </Button>
         {check ? (
           <Button type="button" className="h-10" disabled={pending || !ready} onClick={() => send(true)}>

@@ -492,18 +492,26 @@ const nameKey = (s: string) =>
  * one full name). A student listed more than once keeps their best score; "not attempted" (or no score) is Absent.
  * Everything is checked before anything is written; `commit: false` only reports what would happen.
  */
+/** The format uploaded tests use: the Topin coding test (Score /50, pass mark 10), else the first with a marks field. */
+export async function uploadFormat() {
+  const formats = await listFormats();
+  const pick = formats.find((f) => f.id === "topin") ?? formats.find((f) => f.versions.at(-1)?.fields.some((x) => x.type === "marks"));
+  const version = pick?.versions.at(-1);
+  const score = version?.fields.find((f) => f.type === "marks");
+  return pick && version && score ? { id: pick.id, version, score } : null;
+}
+
 export async function uploadTest(
   user: SessionUser,
-  input: { name: string; heldOn: string; formatId: string; rows: UploadRow[]; commit: boolean },
+  input: { name: string; heldOn: string; rows: UploadRow[]; commit: boolean },
 ): Promise<{ ok: true; check: UploadCheck; test?: WeeklyTest } | Fail> {
   if (!canUploadTests(user.role)) return { ok: false, error: "Only admins, super admins and Senior SDIs upload tests." };
   const name = input.name.trim();
   if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(input.heldOn)) return { ok: false, error: "Give the test a name and the day it was held." };
   if ((await listTests()).some((t) => t.name.trim().toLowerCase() === name.toLowerCase())) return { ok: false, error: `A test called "${name}" already exists.` };
-  const version = await getFormatVersion(input.formatId);
-  if (!version) return { ok: false, error: "Pick a result format." };
-  const scoreField = version.fields.find((f) => f.type === "marks");
-  if (!scoreField) return { ok: false, error: `${(await listFormats()).find((f) => f.id === input.formatId)?.name ?? "That format"} has no marks field for the score.` };
+  const format = await uploadFormat();
+  if (!format) return { ok: false, error: "No result format with a score is set up." };
+  const { version, score: scoreField } = format;
   if (!input.rows.length) return { ok: false, error: "The sheet has no rows." };
 
   const roster = await getRoster();
@@ -551,7 +559,7 @@ export async function uploadTest(
   if (!results.length) return { ok: false, error: "No row in the sheet matched a student. Check that it has a NIAT ID or name column." };
   if (!input.commit) return { ok: true, check };
 
-  const created = await createTest(user, { name, band: "ALL", heldOn: input.heldOn, dueAt: `${input.heldOn}T23:59:00+05:30`, formatId: input.formatId, entry: "admins" });
+  const created = await createTest(user, { name, band: "ALL", heldOn: input.heldOn, dueAt: `${input.heldOn}T23:59:00+05:30`, formatId: format.id, entry: "admins" });
   if (!created.ok) return created;
   const saved = await saveResults(user, created.test.id, results);
   if (!saved.ok) return saved;

@@ -61,7 +61,6 @@ export async function unlockTestResults(testId: string, instructor: string): Pro
 const uploadSchema = z.object({
   name: z.string().trim().min(1).max(80),
   heldOn: z.string().refine(isRealDate),
-  formatId: z.string().min(1),
   commit: z.boolean(),
   rows: z
     .array(
