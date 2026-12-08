@@ -126,7 +126,8 @@ export function SessionBar({
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-dashed border-input bg-background px-3.5 py-3 text-[13px]">
         <span className="min-w-0 flex-1">
-          <b>Logging a past interaction</b>: not timed, and you stay Available. Use this only for an interaction that already happened.
+          <b>Logging a past interaction</b>: one that already happened (taken on paper or in a sheet). Pick the <b>date it happened</b> above,
+          then fill in the form as usual. It isn&apos;t timed, and you stay Available.
         </span>
         <button type="button" onClick={() => onPast(false)} className="min-h-9 rounded-md px-2 font-semibold text-primary underline-offset-2 hover:underline">
           Use Start Interaction instead
@@ -135,15 +136,23 @@ export function SessionBar({
     );
   }
 
+  // Start Interaction (now, timed), and under it Log a past interaction (one that already happened).
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-background px-3.5 py-3">
-      <Button type="button" size="lg" className="h-10 px-4 text-sm font-semibold" onClick={start} disabled={pending}>
-        {pending ? "Starting…" : "Start Interaction"}
-      </Button>
-      <span className="min-w-0 flex-1 text-[13px] text-muted-foreground">The form unlocks when you start. The time runs until you save or cancel.</span>
-      <button type="button" onClick={() => onPast(true)} className="min-h-9 rounded-md px-2 text-[13px] font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-        Log a past interaction
-      </button>
+    <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-background px-3.5 py-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Button type="button" size="lg" className="h-10 w-48 px-4 text-sm font-semibold" onClick={start} disabled={pending}>
+          {pending ? "Starting…" : "Start Interaction"}
+        </Button>
+        <span className="min-w-0 flex-1 text-[13px] text-muted-foreground">The form unlocks when you start. The time runs until you save or cancel.</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Button type="button" size="lg" variant="outline" className="h-10 w-48 px-4 text-sm font-semibold" onClick={() => onPast(true)}>
+          Log a past interaction
+        </Button>
+        <span className="min-w-0 flex-1 text-[13px] text-muted-foreground">
+          For an interaction that already happened (taken on paper or in a sheet): pick the day it happened, then fill the same form.
+        </span>
+      </div>
     </div>
   );
 }

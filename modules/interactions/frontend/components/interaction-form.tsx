@@ -27,6 +27,8 @@ import { questionsFor, type BankQuestion, type CoveredItem } from "@nxtone/inter
 import { parseSheetRow } from "@nxtone/interactions-ui/lib/sheet-row-parser";
 import { interactionInput, STATUSES, STATUS_LABEL, type InteractionStatus } from "@nxtone/interactions-ui/lib/types";
 import { cn } from "@/common/lib/utils";
+import { addDays } from "@/common/lib/dates";
+import { PAST_DAYS } from "@nxtone/interactions-ui/sessions/types";
 import { COMPLETED_RATING, clearedDate, clearedOn, nextItem, progressOf, type ClearedMap, type ItemProgress, type ProgressMap } from "@nxtone/interactions-ui/lib/cleared";
 
 export type FormStudent = {
@@ -463,6 +465,8 @@ export function InteractionForm({
   // Interaction timing: the ongoing session (any student) and "Log a past interaction" (no timing).
   const [mine, setMine] = useState<OngoingSession | null>(timing?.mine ?? null);
   const [past, setPast] = useState(false);
+  // A past interaction (taken on paper / in a sheet while the app was down): the day it happened, up to PAST_DAYS back.
+  const [pastDate, setPastDate] = useState(today);
   const active = mine && mine.niatId === niatId ? mine : null;
   const locked = !!timing && !active && !past;
 
@@ -588,7 +592,7 @@ export function InteractionForm({
     }
     const payload = {
       niatId,
-      date: today,
+      date: past ? pastDate : today,
       takenBy: f.takenBy,
       level: f.level,
       topics: f.topics,
@@ -621,7 +625,7 @@ export function InteractionForm({
       return;
     }
     startTransition(async () => {
-      const result = await logInteraction(payload, f.roomId || null, request?.id ?? null, active?.id ?? null);
+      const result = await logInteraction(payload, f.roomId || null, request?.id ?? null, active?.id ?? null, past);
       if (!result.ok) {
         // Not saved: an interaction in progress stays in progress (still Busy).
         setErrors(result.fieldErrors ?? {});
@@ -634,6 +638,7 @@ export function InteractionForm({
       // Saved: the session is complete, so the form locks again for the next interaction.
       if (active) setMine(null);
       setPast(false);
+      setPastDate(today);
       const took = typeof result.durationSeconds === "number" ? ` · ${Math.max(1, Math.round(result.durationSeconds / 60))} min` : "";
       toast.success(
         `Saved${took} · round ${result.round} logged for ${result.studentName}` +
@@ -686,7 +691,22 @@ export function InteractionForm({
           <FieldError id="err-student" message={errors.niatId} />
         </label>
         )}
-        {/* Always today: plain text, not a field (the server saves today's date too). */}
+        {/* Today: plain text, not a field (the server saves today's date too). A past interaction: the day it happened. */}
+        {past ? (
+          <label className={cn(label, "flex-[1_1_150px]")}>
+            <span>Date it happened<Req /></span>
+            <input
+              type="date"
+              value={pastDate}
+              min={addDays(today, -PAST_DAYS)}
+              max={today}
+              onChange={(e) => setPastDate(e.target.value || today)}
+              aria-describedby="err-date"
+              className={input}
+            />
+            <FieldError id="err-date" message={errors.date} />
+          </label>
+        ) : (
         <div className={cn(label, "flex-[1_1_150px]")}>
           <span>Date<Req /></span>
           <span title="Interactions are logged on today's date" className="flex h-11 items-center rounded-lg border border-input bg-muted px-3 text-sm font-semibold">
@@ -694,6 +714,7 @@ export function InteractionForm({
           </span>
           <FieldError id="err-date" message={errors.date} />
         </div>
+        )}
         {fixedTakenBy ? (
           <div className={cn(label, "flex-[1_1_170px]")}>
             <span>Taken by<Req /></span>

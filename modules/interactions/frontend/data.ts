@@ -15,7 +15,8 @@ import { getRosterStudent, invalidateRoster } from "@/common/data/roster";
 import { expire, TAGS } from "@/common/data/cache";
 import { cacheLife, cacheTag } from "next/cache";
 import { callService } from "@/common/services/call";
-import { todayIst } from "@/common/lib/dates";
+import { addDays, todayIst } from "@/common/lib/dates";
+import { PAST_DAYS } from "@nxtone/interactions-ui/sessions/types";
 import { INTERACTIONS_SERVICE } from "@nxtone/interactions-ui/service";
 import { canLogFor, canLogForOthers } from "@nxtone/interactions-ui/lib/permissions";
 import { interactionInput, STATUSES, type AskedQuestion, type Interaction, type InteractionInput, type InteractionStatus } from "@nxtone/interactions-ui/lib/types";
@@ -142,7 +143,7 @@ export type CreateResult =
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 /** `id`: the id to save it under (an interaction session reserves one at Start, so a repeated save can't make a second log). */
-export async function createInteraction(raw: unknown, user: SessionUser, id?: string): Promise<CreateResult> {
+export async function createInteraction(raw: unknown, user: SessionUser, id?: string, pastDate = false): Promise<CreateResult> {
   const parsed = interactionInput.safeParse(raw);
   if (!parsed.success) {
     const fieldErrors: Record<string, string> = {};
@@ -154,7 +155,11 @@ export async function createInteraction(raw: unknown, user: SessionUser, id?: st
   }
   // A new interaction is always logged on today's date (IST): the form shows it read-only, and a stale
   // draft, pasted sheet row or crafted request can't set another day. Corrections go through Edit.
-  const input: InteractionInput = { ...parsed.data, date: todayIst() };
+  // A past interaction (Log a past interaction) keeps the day it happened, within PAST_DAYS and never in the future.
+  const today = todayIst();
+  if (pastDate && (parsed.data.date > today || parsed.data.date < addDays(today, -PAST_DAYS)))
+    return { ok: false, error: `Pick a date from the last ${PAST_DAYS} days.`, fieldErrors: { date: `Pick a date from the last ${PAST_DAYS} days` } };
+  const input: InteractionInput = { ...parsed.data, date: pastDate ? parsed.data.date : today };
   if (authMode() === "database") return dbCreateInteraction(input, user, id);
   const student = ROSTER.find((s) => s.niatId === input.niatId);
   if (!student) return { ok: false, error: "That student isn't in the roster." };

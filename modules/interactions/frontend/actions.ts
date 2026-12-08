@@ -27,7 +27,11 @@ export type LogResult =
  * Saves one interaction. Validation and permission checks run here, whatever the form did. A code
  * room used during it (roomId) is attached to the saved interaction and ended.
  */
-export async function logInteraction(payload: unknown, roomId?: string | null, requestId?: string | null, sessionId?: string | null): Promise<LogResult> {
+/**
+ * `past`: "Log a past interaction" (taken on paper or in a sheet): saved on the date it happened, up to
+ * PAST_DAYS back, instead of today. Never with a session (a timed interaction is always today).
+ */
+export async function logInteraction(payload: unknown, roomId?: string | null, requestId?: string | null, sessionId?: string | null, past = false): Promise<LogResult> {
   const blocked = await viewOnly(); // read-only while viewing as someone
   if (blocked) return blocked;
   const user = await getSessionUser();
@@ -46,7 +50,7 @@ export async function logInteraction(payload: unknown, roomId?: string | null, r
       return { ok: true, round: already.round, offRoadmap: 0, studentName: already.studentName, durationSeconds: seconds };
     }
   }
-  const result = await createInteraction(payload, user, session?.interactionId);
+  const result = await createInteraction(payload, user, session?.interactionId, !session && past === true);
   if (!result.ok) {
     const saved = session ? await logSaved(session.interactionId) : null;
     if (!session || !saved) return result;

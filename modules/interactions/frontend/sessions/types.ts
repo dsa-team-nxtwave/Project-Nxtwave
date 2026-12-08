@@ -40,3 +40,6 @@ export function clockIst(iso: string): string {
 
 /** A session running this long is probably forgotten: Instructor Status flags it. */
 export const LONG_SESSION_MS = 2 * 60 * 60_000;
+
+/** A past interaction (Log a past interaction) can be dated this many days back at most. */
+export const PAST_DAYS = 90;
