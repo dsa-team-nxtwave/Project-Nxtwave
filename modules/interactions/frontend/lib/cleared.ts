@@ -21,8 +21,13 @@ export type ClearedMap = Record<string, string>;
 export const COMPLETED_RATING = 3;
 const completes = (it: { status: Interaction["status"]; rating?: number }) => it.status === "Cleared" || (it.rating ?? 0) >= COMPLETED_RATING;
 
-const subKey = (level: number, sub: string) => `${level}|s|${sub}`;
-const topicKey = (level: number, topic: string) => `${level}|t|${topic}`;
+// Names are compared loosely (case, spaces, punctuation and a plural "s" ignored, and the word "and" read as "&"),
+// so an interaction logged as "Binary Search on Answers" or "Same Side and Opposite Ends" counts for the Question
+// Bank's "Binary Search on answers" / "Same Side & Opposite Ends".
+const loose = (name: string) =>
+  name.toLowerCase().replace(/\band\b/g, "&").replace(/[^a-z0-9&]/g, "").replace(/s$/, "");
+const subKey = (level: number, sub: string) => `${level}|s|${loose(sub)}`;
+const topicKey = (level: number, topic: string) => `${level}|t|${loose(topic)}`;
 
 export function clearedItems(interactions: Logged[]): ClearedMap {
   const out: ClearedMap = {};
@@ -31,8 +36,9 @@ export function clearedItems(interactions: Logged[]): ClearedMap {
   };
   for (const it of interactions) {
     if (!completes(it)) continue;
-    if (it.subtopics.length) for (const s of it.subtopics) put(subKey(it.level, s), it.date);
-    else for (const t of it.topics) put(topicKey(it.level, t), it.date);
+    for (const s of it.subtopics) put(subKey(it.level, s), it.date);
+    // The topic too, so a topic without subtopics counts even when an older interaction listed subtopics under it.
+    for (const t of it.topics) put(topicKey(it.level, t), it.date);
   }
   return out;
 }

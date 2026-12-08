@@ -509,10 +509,19 @@ export function InteractionForm({
   // Already cleared: marked on its chip, and a notice when it is picked (logging it again is a revisit).
   const clearedMap = student?.cleared ?? {};
   const clearedAt = (topic: string, subtopic: string | null) => clearedOn(clearedMap, structure, f.level, topic, subtopic);
-  const pickedCleared = covered.flatMap((c) => {
-    const at = clearedAt(c.topic, c.subtopic);
-    return at ? [{ name: itemName(c), at }] : [];
-  });
+  const pickedCleared = [
+    ...covered.flatMap((c) => {
+      const at = clearedAt(c.topic, c.subtopic);
+      return at ? [{ name: itemName(c), at, last: false }] : [];
+    }),
+    // A topic with subtopics, none ticked yet, but every one of them completed: say so as soon as the topic is picked.
+    ...f.topics
+      .filter((t) => subsOf(t).length > 0 && !subsOf(t).some((s) => f.subtopics.includes(s)))
+      .flatMap((t) => {
+        const at = clearedAt(t, null);
+        return at ? [{ name: `all of ${t}`, at, last: true }] : [];
+      }),
+  ];
   const workedAt = (topic: string, subtopic: string | null) => (student?.progress ? progressOf(student.progress, f.level, topic, subtopic) : null);
   const nextDue = student ? (student.start !== undefined ? student.start : nextItem(structure, student.level, clearedMap)) : null;
   const bank = questionsFor(level, covered, questionBank);
@@ -875,7 +884,7 @@ export function InteractionForm({
               <p role="status" className="flex items-start gap-2 rounded-lg border border-warning-border bg-warning-soft px-3 py-2.5 text-[13px] text-warning">
                 <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                 <span>
-                  <b className="font-semibold">Already completed:</b> {pickedCleared.map((c) => `${c.name} (${clearedDate(c.at)})`).join(", ")}. Logging it again records a revisit.
+                  <b className="font-semibold">Already completed:</b> {pickedCleared.map((c) => `${c.name} (${c.last ? "last on " : ""}${clearedDate(c.at)})`).join(", ")}. Logging it again records a revisit.
                   {nextDue && !(nextDue.level === f.level && f.topics.includes(nextDue.topic) && (!nextDue.subtopic || f.subtopics.includes(nextDue.subtopic)))
                     ? ` Next due: ${nextDue.subtopic ? `${nextDue.topic} › ${nextDue.subtopic}` : nextDue.topic}${nextDue.level !== f.level ? ` (Level ${nextDue.level})` : ""}.`
                     : ""}
