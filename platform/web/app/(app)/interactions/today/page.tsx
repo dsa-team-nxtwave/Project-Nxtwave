@@ -14,6 +14,7 @@ import { withParams, type SearchParamsRecord } from "@/common/lib/url";
 import { InteractionsTable } from "@/modules/students/components/interactions-table";
 import { listInteractions } from "@nxtone/interactions-ui/data";
 import { filterLog } from "@nxtone/interactions-ui/lib/log-filter";
+import { viewAsScope } from "@nxtone/interactions-ui/view-as-scope";
 import { isSupport } from "@nxtone/interactions-ui/lib/types";
 
 export const metadata = { title: "Today's Interactions" };
@@ -30,7 +31,7 @@ const stepBtn = "inline-flex size-10 items-center justify-center rounded-lg bord
  */
 async function TodayContent({ searchParams }: { searchParams: Promise<SearchParamsRecord> }) {
   await connection();
-  await requireAccess("/interactions");
+  const user = await requireAccess("/interactions");
   const params = await searchParams;
   const today = todayIst();
   const range = parseRange(params, today, 1);
@@ -40,7 +41,8 @@ async function TodayContent({ searchParams }: { searchParams: Promise<SearchPara
   const poc = typeof params.poc === "string" && params.poc ? params.poc : null;
 
   // Every interaction is visible to everyone (read-only).
-  const all = await listInteractions({});
+  // View as an instructor or coach: only their interactions, as on the Interactions page.
+  const { rows: all } = await viewAsScope(user, await listInteractions({}));
   // Date order (the Date header's arrow): newest first unless ?sort=asc. The whole list is sorted before paging.
   const dir: "asc" | "desc" = params.sort === "asc" ? "asc" : "desc";
   const sign = dir === "asc" ? 1 : -1;

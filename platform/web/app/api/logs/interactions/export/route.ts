@@ -12,6 +12,7 @@ import { todayIst } from "@/common/lib/dates";
 import { listInteractions } from "@nxtone/interactions-ui/data";
 import { isSupport, STATUS_LABEL } from "@nxtone/interactions-ui/lib/types";
 import { filterLog } from "@nxtone/interactions-ui/lib/log-filter";
+import { viewAsScope } from "@nxtone/interactions-ui/view-as-scope";
 import { parseRange } from "@/common/lib/range";
 
 /**
@@ -23,7 +24,8 @@ export async function GET(request: Request) {
   if (!user) return Response.json({ error: "Not signed in" }, { status: 401 });
 
   // Every interaction is visible to everyone signed in (staff), as on the Interactions page.
-  const visible = await listInteractions({});
+  // View as an instructor or coach: only their interactions, as on the Interactions page.
+  const { rows: visible } = await viewAsScope(user, await listInteractions({}));
   const url = new URL(request.url);
   const dated = url.searchParams.has("from") || url.searchParams.has("to");
   const range = dated ? parseRange(Object.fromEntries(url.searchParams), todayIst(), 1) : null;

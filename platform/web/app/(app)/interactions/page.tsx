@@ -31,6 +31,7 @@ import { isSupport } from "@nxtone/interactions-ui/lib/types";
 import { PocSummary } from "@nxtone/interactions-ui/components/poc-summary";
 import { InteractionsByDay } from "@nxtone/interactions-ui/components/day-by-day";
 import { filterLog } from "@nxtone/interactions-ui/lib/log-filter";
+import { viewAsScope } from "@nxtone/interactions-ui/view-as-scope";
 import { canLogInteractions } from "@nxtone/interactions-ui/lib/permissions";
 import { RISK_THRESHOLDS } from "@/common/domain/risk";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
@@ -69,7 +70,8 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
   // Every interaction is visible to everyone (read-only); editing stays with the assigned POC, who took
   // it, senior instructors and admins (Inspect → Edit). The overdue reminder below stays about the
   // person's own (or a Senior SDI's team's) students.
-  const all = await listInteractions({});
+  // View as an instructor, Senior SDI or coach: every number below is only that person's interactions.
+  const { rows: all, person: viewedPerson } = await viewAsScope(user, await listInteractions({}));
   const overdue = (user.role === "senior_instructor" ? (teamStudents ?? roster) : myStudents).filter(isOverdue);
   // Whether the Overdue banner starts open (its toggle is remembered in a cookie).
   const overduePref = parseOverduePref((await cookies()).get(OVERDUE_COOKIE)?.value);
@@ -182,6 +184,14 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
       <p className="-mt-2 flex items-start gap-2 text-[13px] text-muted-foreground">
         <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         <span>
+          {viewedPerson ? (
+            <>
+              <strong className="font-semibold text-foreground">Viewing as {viewedPerson}:</strong>{" "}
+              {user.role === "success_coach"
+                ? `only the interactions ${viewedPerson}'s students got are counted here.`
+                : `only interactions ${viewedPerson} took, or ${viewedPerson}'s students got, are counted here.`}{" "}
+            </>
+          ) : null}
           Everyone can read and export every interaction. An interaction can be edited by the student&apos;s assigned POC, the
           instructor the interaction was taken by, senior instructors, admins and super admins.
         </span>
@@ -304,7 +314,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
           description="Interactions taken by each instructor, and interactions their own students got"
           bodyClassName="px-0 pb-2"
         >
-          <PocSummary rows={all.map((it) => ({ date: it.date, takenBy: it.takenBy, poc: it.pocAtTime }))} from={range.from} to={range.to} today={today} params={params} current={[takenBy, poc].filter((p): p is string => !!p)} />
+          <PocSummary rows={all.map((it) => ({ date: it.date, takenBy: it.takenBy, poc: it.pocAtTime }))} from={range.from} to={range.to} today={today} params={params} current={[takenBy, poc].filter((p): p is string => !!p)} only={user.role === "success_coach" ? null : viewedPerson} />
         </SectionCard>
       ) : null}
 

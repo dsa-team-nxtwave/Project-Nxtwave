@@ -28,6 +28,7 @@ export function PocSummary({
   today,
   params,
   current = [],
+  only = null,
 }: {
   rows: PersonRow[];
   from: string;
@@ -36,6 +37,8 @@ export function PocSummary({
   params: SearchParamsRecord;
   /** People the page is filtered to (Taken by / POC): their rows are highlighted. */
   current?: string[];
+  /** Only this person's row (an admin viewing as them); everyone's when null. */
+  only?: string | null;
 }) {
   const [from, setFrom] = useState(pageFrom);
   const [to, setTo] = useState(pageTo);
@@ -66,7 +69,7 @@ export function PocSummary({
   }
   const words = name.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const list = [...people.values()]
-    .filter((r) => words.every((w) => r.name.toLowerCase().includes(w)))
+    .filter((r) => (!only || r.name === only) && words.every((w) => r.name.toLowerCase().includes(w)))
     .sort((a, b) => b.took + b.studentsGot - (a.took + a.studentsGot) || a.name.localeCompare(b.name));
 
   const link = (changes: Record<string, string | null>) => withParams("/interactions", params, changes);
