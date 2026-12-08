@@ -18,6 +18,8 @@ const nextConfig: NextConfig = {
   // Docker image (platform/web/Dockerfile) builds a self-contained server; Vercel and local builds don't.
   output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   // Each module's screens are a workspace package (modules/<module>/frontend), compiled with the app.
+  // Note: Vercel's "skip unaffected projects" doesn't see these as dependencies, so a push that changes only
+  // modules/** can be skipped for production ("Skipped - Not affected"); redeploy, or touch platform/web.
   transpilePackages: ["@nxtone/attendance-ui", "@nxtone/contest-ui", "@nxtone/interactions-ui"],
   outputFileTracingRoot: repoRoot,
   experimental: {
