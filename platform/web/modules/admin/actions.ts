@@ -19,6 +19,8 @@ import {
   assignStudent,
   previewAssignmentImport,
   restoreAssignment,
+  transferAllStudents,
+  transferPreview,
   type AssignmentHistory,
   type ImportPreview,
 } from "@/modules/admin/assignments-data";
@@ -282,5 +284,22 @@ export async function applyClearanceAction(importId: string): Promise<ActionResu
   const user = await getSessionUser();
   const result = await applyClearanceImport(user, String(importId));
   if (result.ok) revalidatePath("/admin/student-access");
+  return result;
+}
+
+/** Transfer all students: who would move from this POC (the pop-up's preview). */
+export async function transferPreviewAction(fromId: string): Promise<{ ok: true; students: { niatId: string; name: string; where: string }[] } | { ok: false; error: string }> {
+  return transferPreview(await getSessionUser(), String(fromId));
+}
+
+/** Transfer all students of one POC to another (with a reason). */
+export async function transferAllStudentsAction(fromId: string, toId: string, reason: string): Promise<ActionResult> {
+  const blocked = await viewOnly(); // read-only while viewing as someone
+  if (blocked) return blocked;
+  const result = await transferAllStudents(await getSessionUser(), String(fromId), String(toId), String(reason ?? ""));
+  if (result.ok) {
+    invalidateRoster();
+    revalidatePath("/admin/assignments");
+  }
   return result;
 }

@@ -482,3 +482,184 @@ export async function applyAssignmentImport(user: SessionUser, importId: string)
   expire(TAGS.staff);
   return { ok: true, message: `Applied ${changed} change${changed === 1 ? "" : "s"} from ${imp.file_name}.` };
 }
+
+// ---------------------------------------------------------------- transfer all of one POC's students
+
+/** Everyone who is the POC of at least one active student now (people who have left included), with how many. */
+export type PocOwner = { id: string; name: string; active: boolean; students: number };
+
+export async function pocOwners(): Promise<PocOwner[]> {
+  if (!fromDb()) return [];
+  const { rows } = await getDb().query<PocOwner>(
+    `SELECT s.id::text, s.name, (s.active AND s.left_on IS NULL AND s.deleted_at IS NULL) AS active, count(*)::int AS students
+     FROM core.student_assignments a
+     JOIN core.staff s ON s.id = a.staff_id
+     JOIN core.students st ON st.niat_id = a.niat_id AND st.status = 'active'
+     WHERE a.kind = 'instructor' AND a.to_date IS NULL
+     GROUP BY s.id, s.name, s.active, s.left_on, s.deleted_at
+     ORDER BY s.name`,
+  );
+  return rows;
+}
+
+type Moving = { niatId: string; name: string; where: string };
+
+async function studentsOf(db: Db, staffId: string): Promise<Moving[]> {
+  const { rows } = await db.query<{ niat_id: string; name: string; college: string; section: string; hall: string | null }>(
+    `SELECT st.niat_id, st.full_name AS name, st.college, st.section, st.hall
+     FROM core.student_assignments a JOIN core.students st ON st.niat_id = a.niat_id AND st.status = 'active'
+     WHERE a.kind = 'instructor' AND a.to_date IS NULL AND a.staff_id = $1::bigint
+     ORDER BY st.full_name`,
+    [staffId],
+  );
+  return rows.map((r) => ({ niatId: r.niat_id, name: r.name, where: [r.college, r.section, r.hall].filter(Boolean).join(" · ") }));
+}
+
+/** The students that would move, for the pop-up's preview. */
+export async function transferPreview(user: SessionUser, fromId: string): Promise<{ ok: true; students: Moving[] } | { ok: false; error: string }> {
+  const problem = permissionError(user);
+  if (problem) return { ok: false, error: problem };
+  if (!/^\d+$/.test(fromId)) return { ok: false, error: "Pick the current POC." };
+  return { ok: true, students: await studentsOf(getDb(), fromId) };
+}
+
+const OPEN_REQUESTS = ["requested", "ready", "in_progress", "pending_approval", "postponed"];
+
+/**
+ * Every active student of one POC to another, in one transaction: each through applyOne (assignment history,
+ * the change log with the reason, the Interactions service's field), their open interaction requests handed to
+ * the new POC (with a history entry each), and one message to the new POC, the old POC (if still active), every
+ * Senior Instructor, Admin and Super Admin; and to each moved student's success coach, a message with just their students.
+ */
+export async function transferAllStudents(user: SessionUser, fromId: string, toId: string, reason: string): Promise<Result> {
+  const problem = permissionError(user);
+  if (problem) return { ok: false, error: problem };
+  const why = reason.trim();
+  if (!/^\d+$/.test(fromId) || !/^\d+$/.test(toId)) return { ok: false, error: "Pick both POCs." };
+  if (fromId === toId) return { ok: false, error: "Pick two different POCs." };
+  if (why.length < 5) return { ok: false, error: "Say why (at least 5 characters)." };
+  if (why.length > 500) return { ok: false, error: "Keep the reason under 500 characters." };
+  const to = (await staffOptions()).instructor.find((o) => o.id === toId);
+  if (!to) return { ok: false, error: "Pick an active instructor (with an Interactions instructor code) as the new POC." };
+  const from = (await pocOwners()).find((o) => o.id === fromId);
+  if (!from) return { ok: false, error: "That person has no students to move." };
+
+  const detail = `Transfer all students: ${from.name} → ${to.name}. Reason: ${why}`;
+  const outcome = await withChange(user, "ui", detail, async (db) => {
+    const students = await studentsOf(db, fromId);
+    let moved = 0;
+    for (const s of students) if (await applyOne(db, s.niatId, "instructor", to)) moved++;
+
+    // Their open interaction requests waiting on the old POC go to the new one (as a Senior SDI hand-over does).
+    const { rows: seniorRows } = await db.query<{ senior: string | null }>(
+      `SELECT CASE WHEN EXISTS (SELECT 1 FROM core.staff_roles r WHERE r.staff_id = s.id AND r.module = 'platform' AND r.role = 'senior_instructor')
+                   THEN s.id::text ELSE s.senior_id::text END AS senior
+       FROM core.staff s WHERE s.id = $1::bigint`,
+      [toId],
+    );
+    const { rows: open } = await db.query<{ id: string; slot_id: string | null }>(
+      `SELECT id::text, slot_id::text FROM core.interaction_requests
+       WHERE sdi_id = $1::bigint AND status = ANY($2::text[]) AND niat_id = ANY($3::text[]) FOR UPDATE`,
+      [fromId, OPEN_REQUESTS, students.map((s) => s.niatId)],
+    );
+    if (open.length) await db.query("SELECT set_config('app.request_reason', $1, true)", [`POC transfer by ${user.name}: ${why}`.slice(0, 1000)]);
+    for (const r of open) {
+      await db.query("UPDATE core.interaction_requests SET sdi_id = $2::bigint, senior_id = $3::bigint, slot_id = NULL WHERE id = $1::bigint", [
+        r.id,
+        toId,
+        seniorRows[0]?.senior ?? null,
+      ]);
+      if (r.slot_id)
+        await db.query(
+          `UPDATE core.interaction_slots SET booked_count = booked_count - 1, status = CASE WHEN status = 'full' THEN 'open' ELSE status END
+           WHERE id = $1::bigint AND booked_count > 0`,
+          [r.slot_id],
+        );
+      await db.query(
+        `INSERT INTO core.interaction_request_events (request_id, author_staff_id, author_niat_id, author_name, author_role, kind, message, internal)
+         VALUES ($1::bigint, $2::bigint, NULL, $3, $4, 'reassignment', $5, false)`,
+        [r.id, /^\d+$/.test(user.id) ? user.id : null, user.name, user.role, `Handed to ${to.name} (all of ${from.name}'s students moved: ${why})`.slice(0, 2000)],
+      );
+    }
+
+    // One message to the people who need to know.
+    if (moved) {
+      const list = students.map((s) => `• ${s.name} (${s.niatId})${s.where ? ` · ${s.where}` : ""}`);
+      let shown = list.join("\n");
+      if (shown.length > 2800) {
+        const keep: string[] = [];
+        for (const line of list) {
+          if ([...keep, line].join("\n").length > 2700) break;
+          keep.push(line);
+        }
+        shown = `${keep.join("\n")}\n…and ${list.length - keep.length} more (see Assign POC › Change log).`;
+      }
+      const body =
+        `${user.name} moved all of ${from.name}'s students to ${to.name}.\nReason: ${why}\n\n` +
+        `Students (${moved}):\n${shown}` +
+        (open.length ? `\n\n${open.length} open interaction request${open.length === 1 ? " was" : "s were"} handed to ${to.name} too.` : "");
+      await db.query(
+        `WITH r AS (
+           SELECT DISTINCT s.id FROM core.staff s
+           WHERE s.active AND s.left_on IS NULL AND s.deleted_at IS NULL
+             AND (s.id IN ($1::bigint, $2::bigint)
+                  OR EXISTS (SELECT 1 FROM core.staff_roles x WHERE x.staff_id = s.id AND x.module = 'platform'
+                             AND x.role IN ('senior_instructor', 'admin', 'owner')))
+         ), m AS (
+           INSERT INTO core.messages (sender_staff_id, sender_name, subject, body, priority, require_ack, also_email, audience, audience_label)
+           SELECT $3::bigint, $4, $5, $6, 'normal', false, false, $7::jsonb, 'POC change (automatic)'
+           WHERE EXISTS (SELECT 1 FROM r) RETURNING id
+         )
+         INSERT INTO core.message_recipients (message_id, staff_id) SELECT m.id, r.id FROM m CROSS JOIN r`,
+        [
+          toId,
+          fromId,
+          /^\d+$/.test(user.id) ? user.id : null,
+          user.name,
+          `POC change: ${moved} student${moved === 1 ? "" : "s"} moved from ${from.name} to ${to.name}`.slice(0, 200),
+          body.slice(0, 4000),
+          JSON.stringify({ mode: "people", source: "poc_transfer", from: fromId, to: toId }),
+        ],
+      );
+
+      // Each moved student's success coach: their own message, listing only their students.
+      const { rows: coaches } = await db.query<{ staff_id: string; niat_ids: string[] }>(
+        `SELECT a.staff_id::text, array_agg(a.niat_id ORDER BY a.niat_id) AS niat_ids
+         FROM core.student_assignments a JOIN core.staff s ON s.id = a.staff_id
+         WHERE a.kind = 'coach' AND a.to_date IS NULL AND a.niat_id = ANY($1::text[])
+           AND s.active AND s.left_on IS NULL AND s.deleted_at IS NULL
+         GROUP BY a.staff_id`,
+        [students.map((s) => s.niatId)],
+      );
+      for (const c of coaches) {
+        const mine = students.filter((s) => c.niat_ids.includes(s.niatId));
+        const lines = mine.map((s) => `• ${s.name} (${s.niatId})${s.where ? ` · ${s.where}` : ""}`).join("\n");
+        await db.query(
+          `WITH m AS (
+             INSERT INTO core.messages (sender_staff_id, sender_name, subject, body, priority, require_ack, also_email, audience, audience_label)
+             VALUES ($2::bigint, $3, $4, $5, 'normal', false, false, $6::jsonb, 'POC change (automatic)') RETURNING id
+           )
+           INSERT INTO core.message_recipients (message_id, staff_id) SELECT m.id, $1::bigint FROM m`,
+          [
+            c.staff_id,
+            /^\d+$/.test(user.id) ? user.id : null,
+            user.name,
+            `POC change for ${mine.length === 1 ? mine[0].name : `${mine.length} of your students`}: now ${to.name}`.slice(0, 200),
+            `The POC of ${mine.length === 1 ? "your student" : "these students you coach"} changed from ${from.name} to ${to.name}.\nReason: ${why}\n\n${lines}`.slice(0, 4000),
+            JSON.stringify({ mode: "people", source: "poc_transfer_coach", from: fromId, to: toId }),
+          ],
+        );
+      }
+    }
+    return { moved, requests: open.length };
+  });
+  expire(TAGS.staff, TAGS.roster, TAGS.home, TAGS.interactions);
+  if (!outcome.moved) return { ok: true, message: `${from.name} has no students to move.` };
+  return {
+    ok: true,
+    message:
+      `${outcome.moved} student${outcome.moved === 1 ? "" : "s"} moved from ${from.name} to ${to.name}` +
+      (outcome.requests ? `, with ${outcome.requests} open interaction request${outcome.requests === 1 ? "" : "s"}` : "") +
+      ". Senior Instructors, Admins and the students' success coaches were notified.",
+  };
+}

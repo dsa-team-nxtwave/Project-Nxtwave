@@ -20,7 +20,8 @@ import { requireAccess } from "@/common/auth/guard";
 import { isAdminRole } from "@/common/auth/roles";
 import { getRoster, usingSampleData } from "@/common/data/roster";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
-import { staffOptions } from "@/modules/admin/assignments-data";
+import { pocOwners, staffOptions } from "@/modules/admin/assignments-data";
+import { TransferStudentsButton } from "@/modules/admin/components/transfer-students";
 import { AssignSelect, ImportPanel } from "@/modules/admin/components/assignment-controls";
 import { AssignmentHistoryButton } from "@/modules/admin/components/assignment-history";
 
@@ -39,7 +40,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   const hall = one(params.hall);
   const page = Math.max(1, Number(one(params.page)) || 1);
 
-  const [roster, options] = await Promise.all([getRoster(), staffOptions()]);
+  const [roster, options, owners] = await Promise.all([getRoster(), staffOptions(), pocOwners()]);
   const filtered = roster.filter(
     (s) =>
       match(s.name, s.niatId) &&
@@ -96,6 +97,13 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
           Clear
         </Link>
       </LiveForm>
+      {/* Every student of one POC to another at once (e.g. when someone leaves). */}
+      {sample ? null : (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
+          <span className="text-[13px] text-muted-foreground">Someone left or changed role? Move all of their students to a new POC at once.</span>
+          <TransferStudentsButton owners={owners} targets={options.instructor} />
+        </div>
+      )}
       <SectionCard title={`${filtered.length} students`} description={`Page ${Math.min(page, pageCount)} of ${pageCount}`} bodyClassName="px-0 pb-2">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[940px] border-collapse text-[13px]">
