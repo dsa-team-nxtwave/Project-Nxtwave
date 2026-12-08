@@ -58,6 +58,16 @@ export const inBand = (band: Band, level: number) => band === "ALL" || bandOf(le
 export type TestEntry = "instructors" | "admins";
 export const isCodingTest = (t: Pick<WeeklyTest, "entry">) => t.entry === "admins";
 
+/**
+ * What a result at or above / below the pass mark is called. A coding test whose pass mark is one question (10 marks)
+ * reads "Solved at least 1" / "Couldn't solve any"; other coding tests say the score; weekly tests keep Passed / Below pass.
+ */
+export function outcomeWords(coding: boolean, passMark: number): { pass: string; below: string } {
+  if (!coding) return { pass: "Passed", below: "Below pass" };
+  if (passMark === 10) return { pass: "Solved at least 1", below: "Couldn't solve any" };
+  return { pass: `Scored ${passMark} or more`, below: `Scored under ${passMark}` };
+}
+
 export type WeeklyTest = {
   id: string;
   name: string;

@@ -25,7 +25,7 @@ import { asOfDay, weekRange } from "@/modules/tests/autofill";
 import { PrintButton, ReportView } from "@/modules/tests/components/report-view";
 import { getTest } from "@/modules/tests/data";
 import { loadReport } from "@/modules/tests/report";
-import { bandLabel } from "@/modules/tests/types";
+import { bandLabel, isCodingTest, outcomeWords } from "@/modules/tests/types";
 
 export const metadata = { title: "Weekly Test Report" };
 
@@ -52,6 +52,8 @@ async function Content({ params, searchParams }: { params: Promise<{ testId: str
   const report = await loadReport(test, user, wanted);
   if (!report) notFound();
   const { summary: s, format, max, scope } = report;
+  const coding = isCodingTest(test);
+  const words = outcomeWords(coding, format.passMark);
   const asOf = asOfDay(test);
   const week = weekRange(asOf);
   const semesterName = report.rows.find((r) => r.auto?.semesterName)?.auto?.semesterName ?? null;
@@ -105,17 +107,26 @@ async function Content({ params, searchParams }: { params: Promise<{ testId: str
       ) : (
         <>
           <dl className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3 print:grid-cols-3">
+            {/* A coding test reads "Solved at least 1" / "Couldn't solve any" and has no average tile. */}
             <Tile label="Took the test" value={`${s.present} / ${s.students}`} sub={[`${s.absent} absent`, s.incomplete ? `${s.incomplete} incomplete` : "", s.missing ? `${s.missing} not entered` : ""].filter(Boolean).join(" · ")} warn={s.missing + s.incomplete > 0} />
-            <Tile label="Average" value={fmt(s.average)} sub={`median ${fmt(s.median)} · out of ${max}`} />
+            {coding ? null : <Tile label="Average" value={fmt(s.average)} sub={`median ${fmt(s.median)} · out of ${max}`} />}
             <Tile label="Highest · lowest" value={s.highest === null ? "—" : `${s.highest} · ${s.lowest}`} sub={`of ${s.passed + s.below} with all marks in`} />
-            <Tile label="Pass rate" value={fmt(s.passRate, "%")} sub={`${s.passed} passed · ${s.below} below ${format.passMark}`} warn={s.below > 0} />
+            {coding ? (
+              <Tile label={words.pass} value={fmt(s.passRate, "%")} sub={`${s.passed} ${words.pass.toLowerCase()} · ${s.below} ${words.below.toLowerCase()}`} warn={s.below > 0} />
+            ) : (
+              <Tile label="Pass rate" value={fmt(s.passRate, "%")} sub={`${s.passed} passed · ${s.below} below ${format.passMark}`} warn={s.below > 0} />
+            )}
             <Tile label="Semester attendance" value={fmt(s.semester, "%")} sub="average, counted days" warn={s.semester !== null && s.semester < 75} />
             <Tile label="DSA attendance last week" value={fmt(s.week, "%")} sub={`${formatDate(week.from)} – ${formatDate(week.to)}`} warn={s.week !== null && s.week < 75} />
             <Tile label="Roadmap progress" value={fmt(s.progress, "%")} sub="average through their level" />
           </dl>
 
           <div className="grid gap-5 md:grid-cols-2 print:grid-cols-2">
-            <SectionCard title="Score Distribution" description={`Totals out of ${max}; orange bands are under the pass mark (${format.passMark})`} className="break-inside-avoid">
+            <SectionCard
+              title="Score Distribution"
+              description={coding ? `Scores out of ${max}; orange: ${words.below.toLowerCase()}` : `Totals out of ${max}; orange bands are under the pass mark (${format.passMark})`}
+              className="break-inside-avoid"
+            >
               {s.passed + s.below ? (
                 <BarList
                   items={report.distribution.map((d) => ({ label: d.label, value: d.count, warn: d.belowPass, display: `${d.count}` }))}
@@ -151,7 +162,7 @@ async function Content({ params, searchParams }: { params: Promise<{ testId: str
             </SectionCard>
           </div>
 
-          <ReportView testId={test.id} rows={report.rows} fields={format.fields} max={max} passMark={format.passMark} />
+          <ReportView testId={test.id} rows={report.rows} fields={format.fields} max={max} passMark={format.passMark} words={coding ? words : undefined} />
 
           <p className="text-xs text-muted-foreground">
             Attendance counts only counted days (working days in a term, from when the student joined). For saved results the

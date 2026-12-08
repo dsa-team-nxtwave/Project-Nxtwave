@@ -94,7 +94,23 @@ export function PrintButton() {
   );
 }
 
-export function ReportView({ testId, rows, fields, max, passMark }: { testId: string; rows: ReportRow[]; fields: FormatField[]; max: number; passMark: number }) {
+export function ReportView({
+  testId,
+  rows,
+  fields,
+  max,
+  passMark,
+  words,
+}: {
+  testId: string;
+  rows: ReportRow[];
+  fields: FormatField[];
+  max: number;
+  passMark: number;
+  /** What pass / below are called (a coding test: "Solved at least 1" / "Couldn't solve any"). */
+  words?: { pass: string; below: string };
+}) {
+  const label = (v: ReportResult | "all" | "attention", fallback: string) => (v === "pass" ? (words?.pass ?? fallback) : v === "below" ? (words?.below ?? fallback) : fallback);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["value"]>("all");
   const [sort, setSort] = useState<Sort>("name");
@@ -176,7 +192,7 @@ export function ReportView({ testId, rows, fields, max, passMark }: { testId: st
                 filter === f.value ? "border-primary bg-primary text-primary-foreground" : "border-input bg-card hover:bg-muted",
               )}
             >
-              {f.label} <span className="tabular opacity-75">{count(f.value)}</span>
+              {label(f.value, f.label)} <span className="tabular opacity-75">{count(f.value)}</span>
             </button>
           ))}
         </div>
@@ -221,7 +237,7 @@ export function ReportView({ testId, rows, fields, max, passMark }: { testId: st
                     </div>
                   </td>
                   <td className="border-b border-muted px-2 py-2.5">
-                    <StatusPill tone={RESULT[r.result].tone}>{RESULT[r.result].label}</StatusPill>
+                    <StatusPill tone={RESULT[r.result].tone}>{label(r.result, RESULT[r.result].label)}</StatusPill>
                   </td>
                   <td className="border-b border-muted px-2 py-2.5">
                     <div className={cn("font-bold tabular", r.result === "below" && "text-warning")}>{r.total ?? "—"}</div>
@@ -287,7 +303,7 @@ export function ReportView({ testId, rows, fields, max, passMark }: { testId: st
                       {r.total === null ? "—" : `${r.total}`}
                       <span className="text-sm text-muted-foreground"> / {max}</span>
                     </span>
-                    <StatusPill tone={RESULT[r.result].tone}>{RESULT[r.result].label}</StatusPill>
+                    <StatusPill tone={RESULT[r.result].tone}>{label(r.result, RESULT[r.result].label)}</StatusPill>
                     <Change total={r.total} previous={r.previous} />
                   </div>
                 </header>

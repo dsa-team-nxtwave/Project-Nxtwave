@@ -17,7 +17,7 @@ import { saveTestResults } from "@/modules/tests/actions";
 import { FieldInput } from "@/modules/tests/components/field-input";
 import { Button } from "@/common/ui/button";
 import { cn } from "@/common/lib/utils";
-import { maxTotal, totalOf, valueText, type FormatVersion, type ResultValue } from "@/modules/tests/types";
+import { maxTotal, outcomeWords, totalOf, valueText, type FormatVersion, type ResultValue } from "@/modules/tests/types";
 
 /** One student of a coding test, with their result (null: nothing entered yet). */
 export type CodingRow = {
@@ -31,7 +31,6 @@ export type CodingRow = {
 };
 
 type Outcome = "passed" | "below" | "absent" | "none";
-const OUTCOME_LABEL: Record<Outcome, string> = { passed: "Passed", below: "Below pass", absent: "Absent", none: "No result" };
 const OUTCOME_TONE: Record<Outcome, string> = { passed: "text-accent-strong", below: "text-warning", absent: "text-muted-foreground", none: "text-muted-foreground" };
 type SortKey = "name" | "college" | "batch" | "level" | "poc" | "score" | "outcome" | `f:${string}`;
 
@@ -51,6 +50,8 @@ export function CodingResults({ testId, testName, format, rows, canEdit }: { tes
   const shown = format.fields.filter((f) => f.column);
   const choices = format.fields.filter((f) => f.type === "single" && f.column && (f.options ?? []).length);
   const max = maxTotal(format.fields);
+  const words = outcomeWords(true, format.passMark);
+  const OUTCOME_LABEL: Record<Outcome, string> = { passed: words.pass, below: words.below, absent: "Absent", none: "No result" };
 
   const scoreOf = (r: CodingRow) => (r.result?.present ? totalOf(format.fields, r.result.values) : null);
   const outcomeOf = (r: CodingRow): Outcome => {
@@ -83,11 +84,11 @@ export function CodingResults({ testId, testName, format, rows, canEdit }: { tes
   }, [rows]);
 
   const filtered = useMemo(() => {
-    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const lo = minScore === "" ? null : Number(minScore);
     const hi = maxScore === "" ? null : Number(maxScore);
     const list = rows.filter((r) => {
-      if (words.length && !words.every((w) => `${r.name} ${r.niatId}`.toLowerCase().includes(w))) return false;
+      if (terms.length && !terms.every((w) => `${r.name} ${r.niatId}`.toLowerCase().includes(w))) return false;
       if (college && r.college !== college) return false;
       if (batch && (batch === "none" ? r.batch !== null : r.batch !== batch)) return false;
       if (level !== "" && String(r.level) !== level) return false;
@@ -131,7 +132,6 @@ export function CodingResults({ testId, testName, format, rows, canEdit }: { tes
       below: count("below"),
       absent: count("absent"),
       none: count("none"),
-      avg: scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : "—",
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- scoreOf / outcomeOf only read format and rows
   }, [filtered]);
@@ -209,15 +209,14 @@ export function CodingResults({ testId, testName, format, rows, canEdit }: { tes
 
   return (
     <div className="flex flex-col gap-4">
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {[
           ["Students", n(summary.students)],
           ["Attempted", n(summary.attempted)],
-          [`Passed (≥ ${format.passMark})`, n(summary.passed)],
-          ["Below pass", n(summary.below)],
+          [words.pass, n(summary.passed)],
+          [words.below, n(summary.below)],
           ["Absent", n(summary.absent)],
           ["No result", n(summary.none)],
-          [`Average / ${max}`, summary.avg],
         ].map(([label, value]) => (
           <div key={label} className="flex flex-col rounded-xl border border-border bg-card px-3.5 py-2.5">
             <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
