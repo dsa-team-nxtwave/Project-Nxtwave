@@ -12,7 +12,7 @@ import { ChevronDown, ChevronRight, CircleCheck, CircleDot, ClipboardPaste, X } 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { logInteraction } from "@nxtone/interactions-ui/actions";
+import { logInteractions } from "@nxtone/interactions-ui/actions";
 import { RoomPanel } from "@nxtone/interactions-ui/room/components/room-panel";
 import { SessionBar } from "@nxtone/interactions-ui/components/session-bar";
 import type { OngoingSession } from "@nxtone/interactions-ui/sessions/types";
@@ -51,21 +51,45 @@ export type FormStudent = {
   start?: { level: number; topic: string; subtopic: string | null } | null;
 };
 
-type Fields = {
-  date: string;
-  takenBy: string;
-  level: number;
-  topics: string[];
-  subtopics: string[];
+/**
+ * What is recorded for each subtopic covered (or the topic, when it has no subtopics). Several subtopics taken in
+ * one sitting share the transcript, but each has its own outcome, rating and feedback and is saved as its own
+ * interaction (user, 9 Dec 2026).
+ */
+type ItemFields = {
   status: InteractionStatus;
   rating: number;
-  picked: string[];
   offRoadmap: string[];
   tweakedQuestions: string;
   remarks: string;
   performedWell: string;
   improvementAreas: string;
   actionItems: string;
+};
+
+const blankItem = (): ItemFields => ({
+  status: "In Progress",
+  rating: 3,
+  offRoadmap: [],
+  tweakedQuestions: "",
+  remarks: "",
+  performedWell: "",
+  improvementAreas: "",
+  actionItems: "",
+});
+
+/** Fields checked per subtopic: their errors are keyed "<subtopic>:<field>". */
+const ITEM_ERRORS = new Set(["subtopics", "stepsReached", "status", "rating", "questions", "tweakedQuestions", "remarks", "performedWell", "improvementAreas", "actionItems"]);
+
+type Fields = {
+  date: string;
+  takenBy: string;
+  level: number;
+  topics: string[];
+  subtopics: string[];
+  picked: string[];
+  /** Per subtopic (or topic without subtopics), by its name. */
+  items: Record<string, ItemFields>;
   meetRecording: string;
   transcriptUrl: string;
   transcriptText: string;
@@ -75,6 +99,17 @@ type Fields = {
 
 const levelName = (n: number) => `Level ${n}`;
 
+/** Drafts saved before the details were per subtopic hold one set of them: it goes to the first item picked. */
+function fromDraft(d: Partial<Fields> & Partial<ItemFields>): Partial<Fields> {
+  const { status, rating, offRoadmap, tweakedQuestions, remarks, performedWell, improvementAreas, actionItems, ...rest } = d;
+  if (rest.items) return rest;
+  const legacy = Object.fromEntries(
+    Object.entries({ status, rating, offRoadmap, tweakedQuestions, remarks, performedWell, improvementAreas, actionItems }).filter(([, v]) => v !== undefined),
+  );
+  const first = rest.subtopics?.[0] ?? rest.topics?.[0];
+  return { ...rest, items: first && Object.keys(legacy).length ? { [first]: { ...blankItem(), ...legacy } } : {} };
+}
+
 function blankFields(student: FormStudent | undefined, today: string, takenBy: string): Fields {
   return {
     date: today,
@@ -82,15 +117,8 @@ function blankFields(student: FormStudent | undefined, today: string, takenBy: s
     level: student?.level ?? 0,
     topics: student ? [student.topic] : [],
     subtopics: student?.subtopic ? [student.subtopic] : [],
-    status: "In Progress",
-    rating: 3,
     picked: [],
-    offRoadmap: [],
-    tweakedQuestions: "",
-    remarks: "",
-    performedWell: "",
-    improvementAreas: "",
-    actionItems: "",
+    items: {},
     meetRecording: "",
     transcriptUrl: "",
     transcriptText: "",
@@ -455,7 +483,8 @@ export function InteractionForm({
   const [f, setF] = useState<Fields>(freshFields);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
-  const [draftOff, setDraftOff] = useState("");
+  // The "question that isn't listed" being typed, per subtopic.
+  const [draftOff, setDraftOff] = useState<Record<string, string>>({});
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [pasteWarnings, setPasteWarnings] = useState<string[]>([]);
@@ -477,8 +506,8 @@ export function InteractionForm({
   useEffect(() => {
     if (!draftKey || loadedKey.current === draftKey) return;
     loadedKey.current = draftKey;
-    const draft = loadInteractionDraft<Fields>(draftKey);
-    setF(draft ? { ...freshFields(), ...draft.fields, date: today, ...(fixedTakenBy ? { takenBy: fixedTakenBy } : {}) } : freshFields());
+    const draft = loadInteractionDraft<Fields & Partial<ItemFields>>(draftKey);
+    setF(draft ? { ...freshFields(), ...fromDraft(draft.fields), date: today, ...(fixedTakenBy ? { takenBy: fixedTakenBy } : {}) } : freshFields());
     setDraftNotice(draft ? new Date(draft.savedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : null);
     setErrors({});
   }, [draftKey, today, fixedTakenBy, freshFields]);
@@ -504,6 +533,11 @@ export function InteractionForm({
   });
   const itemName = (c: CoveredItem) => c.subtopic ?? c.topic;
   const whereOf = (c: CoveredItem) => (c.subtopic ? `${c.topic} › ${c.subtopic}` : c.topic);
+  // A subtopic's details; details filled for its topic (a pasted sheet row) are where it starts.
+  const itemOf = (c: CoveredItem, items = f.items): ItemFields => items[itemName(c)] ?? items[c.topic] ?? blankItem();
+  const setItem = <K extends keyof ItemFields>(c: CoveredItem, key: K, value: ItemFields[K]) =>
+    setF((prev) => ({ ...prev, items: { ...prev.items, [itemName(c)]: { ...itemOf(c, prev.items), [key]: value } } }));
+  const errorOf = (c: CoveredItem, field: string) => errors[`${itemName(c)}:${field}`];
   const missingSubs = topicsWithSubs.filter((t) => !subsOf(t).some((s) => f.subtopics.includes(s)));
   const stepOptions = reachedSteps(structure, f.level);
   // Already cleared: marked on its chip, and a notice when it is picked (logging it again is a revisit).
@@ -554,32 +588,45 @@ export function InteractionForm({
   function toggleSubtopic(sub: string) {
     setF((prev) => ({ ...prev, subtopics: prev.subtopics.includes(sub) ? prev.subtopics.filter((s) => s !== sub) : [...prev.subtopics, sub] }));
   }
-  function addOffRoadmap() {
-    const title = draftOff.trim();
-    if (!title || f.offRoadmap.includes(title)) return;
-    set("offRoadmap", [...f.offRoadmap, title]);
-    setDraftOff("");
+  function addOffRoadmap(c: CoveredItem) {
+    const title = (draftOff[itemName(c)] ?? "").trim();
+    const list = itemOf(c).offRoadmap;
+    if (!title || list.includes(title)) return;
+    setItem(c, "offRoadmap", [...list, title]);
+    setDraftOff((prev) => ({ ...prev, [itemName(c)]: "" }));
   }
 
   function applyPaste() {
     const result = parseSheetRow(pasteText, topicOptions, today);
     const v = result.values;
-    setF((prev) => ({
-      ...prev,
-      date: today,
-      takenBy: !fixedTakenBy && v.takenByName && instructors.includes(v.takenByName) ? v.takenByName : prev.takenBy,
-      // One topic per interaction: a sheet row naming several keeps the first (warned below).
-      topics: v.topics?.length ? [v.topics[0]] : prev.topics,
-      subtopics: v.topics?.length ? [] : prev.subtopics,
-      status: v.status ?? prev.status,
-      rating: v.rating ?? prev.rating,
-      tweakedQuestions: [prev.tweakedQuestions, v.questionsAsked, v.tweakedQuestions].filter(Boolean).join("\n"),
-      remarks: v.remarks ?? prev.remarks,
-      performedWell: v.performedWell ?? prev.performedWell,
-      improvementAreas: v.improvementAreas ?? prev.improvementAreas,
-      actionItems: v.actionItems ?? prev.actionItems,
-      meetRecording: v.meetRecording ?? prev.meetRecording,
-    }));
+    setF((prev) => {
+      // The row's details go to every subtopic picked (or to the row's topic, when it names a new one).
+      const targets: CoveredItem[] = v.topics?.length ? [{ topic: v.topics[0], subtopic: null }] : covered.length ? covered : prev.topics.map((t) => ({ topic: t, subtopic: null }));
+      const items = { ...prev.items };
+      for (const c of targets) {
+        const it = itemOf(c, prev.items);
+        items[itemName(c)] = {
+          ...it,
+          status: v.status ?? it.status,
+          rating: v.rating ?? it.rating,
+          tweakedQuestions: [it.tweakedQuestions, v.questionsAsked, v.tweakedQuestions].filter(Boolean).join("\n"),
+          remarks: v.remarks ?? it.remarks,
+          performedWell: v.performedWell ?? it.performedWell,
+          improvementAreas: v.improvementAreas ?? it.improvementAreas,
+          actionItems: v.actionItems ?? it.actionItems,
+        };
+      }
+      return {
+        ...prev,
+        date: today,
+        takenBy: !fixedTakenBy && v.takenByName && instructors.includes(v.takenByName) ? v.takenByName : prev.takenBy,
+        // One topic per interaction: a sheet row naming several keeps the first (warned below).
+        topics: v.topics?.length ? [v.topics[0]] : prev.topics,
+        subtopics: v.topics?.length ? [] : prev.subtopics,
+        items,
+        meetRecording: v.meetRecording ?? prev.meetRecording,
+      };
+    });
     const warnings = [...result.warnings];
     if (v.topics && v.topics.length > 1) warnings.push(`The sheet lists ${v.topics.join(", ")}. An interaction covers one topic, so only ${v.topics[0]} was picked; log the others separately.`);
     if (!fixedTakenBy && v.takenByName && !instructors.includes(v.takenByName)) warnings.push(`"${v.takenByName}" isn't in the instructor list. Pick "Taken by" by hand.`);
@@ -599,33 +646,47 @@ export function InteractionForm({
       toast.error("Press Start Interaction first.");
       return;
     }
-    const payload = {
+    // Shared by every subtopic covered: the student, day, who took it and the transcript.
+    const common = {
       niatId,
       date: past ? pastDate : today,
       takenBy: f.takenBy,
       level: f.level,
       topics: f.topics,
-      subtopics: covered.flatMap((c) => (c.subtopic ? [c.subtopic] : [])),
-      stepsReached,
-      status: f.status,
-      rating: f.rating,
-      questions: [
-        ...bank.filter((q) => f.picked.includes(q.title)).map((q) => ({ title: q.title, step: q.step, offRoadmap: false })),
-        ...f.offRoadmap.map((title) => ({ title, offRoadmap: true })),
-      ],
-      tweakedQuestions: f.tweakedQuestions,
-      remarks: f.remarks,
-      performedWell: f.performedWell,
-      improvementAreas: f.improvementAreas,
-      actionItems: f.actionItems,
       // One transcript link (the old recording and transcript links were the same thing); older drafts may hold it as transcriptUrl.
       meetRecording: f.meetRecording.trim() || f.transcriptUrl.trim(),
       transcriptUrl: "",
       transcriptText: f.transcriptText,
     };
+    // One interaction per subtopic covered (or the topic, when it has none). Nothing covered yet (a subtopic
+    // still to pick): one, so the shared fields are checked too.
+    const items: CoveredItem[] = covered.length ? covered : [{ topic: f.topics[0] ?? "", subtopic: null }];
+    const payloads = items.map((c) => {
+      const it = itemOf(c);
+      const name = itemName(c);
+      return {
+        ...common,
+        subtopics: c.subtopic ? [c.subtopic] : [],
+        stepsReached: stepsReached[name] ? { [name]: stepsReached[name] } : {},
+        status: it.status,
+        rating: it.rating,
+        questions: [
+          ...bank.filter((q) => q.where === whereOf(c) && f.picked.includes(q.title)).map((q) => ({ title: q.title, step: q.step, offRoadmap: false })),
+          ...it.offRoadmap.map((title) => ({ title, offRoadmap: true })),
+        ],
+        tweakedQuestions: it.tweakedQuestions,
+        remarks: it.remarks,
+        performedWell: it.performedWell,
+        improvementAreas: it.improvementAreas,
+        actionItems: it.actionItems,
+      };
+    });
+    const errorKey = (c: CoveredItem, field: string) => (ITEM_ERRORS.has(field) ? `${itemName(c)}:${field}` : field);
     const next: Record<string, string> = {};
-    const parsed = interactionInput.safeParse(payload);
-    if (!parsed.success) for (const issue of parsed.error.issues) next[String(issue.path[0])] ??= issue.message;
+    payloads.forEach((payload, i) => {
+      const parsed = interactionInput.safeParse(payload);
+      if (!parsed.success) for (const issue of parsed.error.issues) next[errorKey(items[i], String(issue.path[0]))] ??= issue.message;
+    });
     if (missingSubs.length) next.subtopics = `Pick the subtopic(s) covered for ${missingSubs.join(", ")}`;
     setErrors(next);
     if (Object.keys(next).length) {
@@ -634,11 +695,13 @@ export function InteractionForm({
       return;
     }
     startTransition(async () => {
-      const result = await logInteraction(payload, f.roomId || null, request?.id ?? null, active?.id ?? null, past);
+      const result = await logInteractions(payloads, f.roomId || null, request?.id ?? null, active?.id ?? null, past);
       if (!result.ok) {
         // Not saved: an interaction in progress stays in progress (still Busy).
-        setErrors(result.fieldErrors ?? {});
+        const fieldErrors = Object.fromEntries(Object.entries(result.fieldErrors ?? {}).map(([k, v]) => [errorKey(items[0], k), v]));
+        setErrors(fieldErrors);
         toast.error(result.error);
+        if (result.saved) router.refresh();
         return;
       }
       if (draftKey) clearInteractionDraft(draftKey);
@@ -650,7 +713,9 @@ export function InteractionForm({
       setPastDate(today);
       const took = typeof result.durationSeconds === "number" ? ` · ${Math.max(1, Math.round(result.durationSeconds / 60))} min` : "";
       toast.success(
-        `Saved${took} · round ${result.round} logged for ${result.studentName}` +
+        (result.count > 1
+          ? `Saved${took} · ${result.count} interactions logged for ${result.studentName} (${items.map(itemName).join(", ")})`
+          : `Saved${took} · round ${result.round} logged for ${result.studentName}`) +
           (result.offRoadmap ? ` · ${result.offRoadmap} off-roadmap question${result.offRoadmap === 1 ? "" : "s"} sent for review` : ""),
       );
       if (request) {
@@ -661,6 +726,146 @@ export function InteractionForm({
       }
       router.refresh();
     });
+  }
+
+  /** One subtopic's (or topic's) questions, outcome, rating and feedback: saved as its own interaction. */
+  function renderItem(c: CoveredItem, i: number, multi: boolean) {
+    const it = itemOf(c);
+    const name = itemName(c);
+    const here = bank.filter((q) => q.where === whereOf(c));
+    const err = (field: string) => errorOf(c, field);
+    const id = (field: string) => `err-${field}-${i}`;
+    const body = (
+      <>
+        <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-4">
+          {/* Count only ticks on questions shown now; ticks under a subtopic that was unticked aren't saved. */}
+          <legend className="px-1.5 text-[13px] font-semibold">Questions asked<Req /> · {here.filter((q) => f.picked.includes(q.title)).length + it.offRoadmap.length} selected</legend>
+          {here.length ? (
+            <StepGroups
+              title={name}
+              // "Maths › Digit Manipulation", so the heading names the topic too.
+              heading={whereOf(c)}
+              questions={here}
+              steps={stepOptions}
+              blocks={blockById}
+              picked={f.picked}
+              open={openSteps}
+              onToggleOpen={(keys, on) => setOpenSteps((prev) => toggleKeys(prev, keys, on))}
+              onTogglePick={(title) => set("picked", f.picked.includes(title) ? f.picked.filter((t) => t !== title) : [...f.picked, title])}
+            />
+          ) : (
+            <p className="text-[13px] text-muted-foreground">No roadmap questions for {whereOf(c)} yet. Add what you asked below.</p>
+          )}
+          <div className="flex flex-col gap-2 border-t border-dashed border-input pt-3">
+            <span className="text-xs font-bold text-muted-foreground">Outside the roadmap</span>
+            {it.offRoadmap.map((title) => (
+              <div key={title} className="flex min-h-10 items-center gap-2.5 rounded-lg border border-warning-border bg-warning-soft pr-1 pl-3 text-sm">
+                <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{title}</span>
+                <span className="text-xs font-semibold text-warning">Off-roadmap · goes to admin review</span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${title}`}
+                  onClick={() => setItem(c, "offRoadmap", it.offRoadmap.filter((t) => t !== title))}
+                  className="flex size-9 items-center justify-center rounded-md text-warning hover:bg-card"
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </button>
+              </div>
+            ))}
+            <div className="flex flex-wrap items-end gap-2">
+              <label className={cn(label, "flex-[1_1_260px]")}>
+                Asked a question that isn&apos;t listed?
+                <input
+                  value={draftOff[name] ?? ""}
+                  onChange={(e) => setDraftOff((prev) => ({ ...prev, [name]: e.target.value }))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addOffRoadmap(c);
+                    }
+                  }}
+                  placeholder="e.g. Trapping Rain Water, or a link"
+                  maxLength={OFF_ROADMAP_MAX}
+                  className={input}
+                />
+              </label>
+              <Button type="button" variant="outline" className="h-11" onClick={() => addOffRoadmap(c)} disabled={!(draftOff[name] ?? "").trim()}>
+                + Add question
+              </Button>
+            </div>
+          </div>
+          <label className={label}>
+            Tweaked questions asked (optional)
+            <textarea rows={2} maxLength={4000} value={it.tweakedQuestions} onChange={(e) => setItem(c, "tweakedQuestions", e.target.value)} className={area} />
+          </label>
+          <FieldError id={id("questions")} message={err("questions")} />
+        </fieldset>
+
+        <div className="flex flex-col gap-3">
+          <div role="group" aria-label={multi ? `Outcome for ${name}` : "Outcome"} className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-semibold">Outcome<Req /></span>
+            <div className="flex flex-wrap gap-2">
+              {STATUSES.map((st) => (
+                <Chip key={st} on={it.status === st} onClick={() => setItem(c, "status", st)}>
+                  {STATUS_LABEL[st]}
+                </Chip>
+              ))}
+            </div>
+          </div>
+          <div role="group" aria-label={multi ? `Rating for ${name}` : "Rating"} className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-semibold">Rating<Req /> · {it.rating} / 5</span>
+            <div className="flex flex-wrap gap-1.5">
+              {[0, 1, 2, 3, 4, 5].map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  aria-pressed={it.rating === r}
+                  onClick={() => setItem(c, "rating", r)}
+                  className={cn(
+                    "min-h-10 min-w-11 rounded-lg border text-[13px] font-semibold",
+                    it.rating === r ? "border-primary bg-primary text-primary-foreground" : "border-input bg-card text-sidebar-foreground hover:bg-muted",
+                  )}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className={cn(label, "sm:col-span-2")}>
+            <span>Remarks<Req /></span>
+            <textarea rows={3} maxLength={4000} value={it.remarks} onChange={(e) => setItem(c, "remarks", e.target.value)} aria-invalid={!!err("remarks")} aria-describedby={id("remarks")} className={area} />
+            <FieldError id={id("remarks")} message={err("remarks")} />
+          </label>
+          <label className={label}>
+            <span>Performed well<Req /></span>
+            <textarea rows={2} maxLength={4000} value={it.performedWell} onChange={(e) => setItem(c, "performedWell", e.target.value)} aria-invalid={!!err("performedWell")} aria-describedby={id("well")} className={area} />
+            <FieldError id={id("well")} message={err("performedWell")} />
+          </label>
+          <label className={label}>
+            <span>Improvement areas<Req /></span>
+            <textarea rows={2} maxLength={4000} value={it.improvementAreas} onChange={(e) => setItem(c, "improvementAreas", e.target.value)} aria-invalid={!!err("improvementAreas")} aria-describedby={id("improve")} className={area} />
+            <FieldError id={id("improve")} message={err("improvementAreas")} />
+          </label>
+          <label className={cn(label, "sm:col-span-2")}>
+            <span>Action items<Req /></span>
+            <textarea rows={2} maxLength={4000} value={it.actionItems} onChange={(e) => setItem(c, "actionItems", e.target.value)} aria-invalid={!!err("actionItems")} aria-describedby={id("actions")} className={area} />
+            <FieldError id={id("actions")} message={err("actionItems")} />
+          </label>
+        </div>
+      </>
+    );
+    if (!multi) return <div key={name} className="flex flex-col gap-5">{body}</div>;
+    return (
+      <section key={name} aria-label={whereOf(c)} className="flex flex-col gap-5 rounded-xl border-2 border-primary/30 p-4">
+        <h3 className="text-base font-semibold">
+          {i + 1}. {whereOf(c)}
+        </h3>
+        {body}
+      </section>
+    );
   }
 
   return (
@@ -893,132 +1098,19 @@ export function InteractionForm({
             ) : null}
           </fieldset>
 
-          <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-4">
-            {/* Count only ticks on questions shown now; ticks under a subtopic that was unticked aren't saved. */}
-            <legend className="px-1.5 text-[13px] font-semibold">Questions asked<Req /> · {bank.filter((q) => f.picked.includes(q.title)).length + f.offRoadmap.length} selected</legend>
-            {missingSubs.length ? (
-              <p className="text-[13px] text-muted-foreground">Pick a subtopic of {missingSubs.join(" and ")} above to see its questions.</p>
-            ) : null}
-            {bank.length ? (
-              <div className="flex flex-col gap-5">
-                {covered.map((c) => (
-                  <StepGroups
-                    key={itemName(c)}
-                    title={itemName(c)}
-                    // "Maths › Digit Manipulation", so the heading names the topic too.
-                    heading={whereOf(c)}
-                    questions={bank.filter((q) => q.where === whereOf(c))}
-                    steps={stepOptions}
-                    blocks={blockById}
-                    picked={f.picked}
-                    open={openSteps}
-                    onToggleOpen={(keys, on) => setOpenSteps((prev) => toggleKeys(prev, keys, on))}
-                    onTogglePick={(title) => set("picked", f.picked.includes(title) ? f.picked.filter((t) => t !== title) : [...f.picked, title])}
-                  />
-                ))}
-              </div>
-            ) : covered.length ? (
-              <p className="text-[13px] text-muted-foreground">No roadmap questions for this selection yet. Add what you asked below.</p>
-            ) : null}
-            <div className="flex flex-col gap-2 border-t border-dashed border-input pt-3">
-              <span className="text-xs font-bold text-muted-foreground">Outside the roadmap</span>
-              {f.offRoadmap.map((title) => (
-                <div key={title} className="flex min-h-10 items-center gap-2.5 rounded-lg border border-warning-border bg-warning-soft pr-1 pl-3 text-sm">
-                  <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{title}</span>
-                  <span className="text-xs font-semibold text-warning">Off-roadmap · goes to admin review</span>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${title}`}
-                    onClick={() => set("offRoadmap", f.offRoadmap.filter((t) => t !== title))}
-                    className="flex size-9 items-center justify-center rounded-md text-warning hover:bg-card"
-                  >
-                    <X aria-hidden="true" className="size-4" />
-                  </button>
-                </div>
-              ))}
-              <div className="flex flex-wrap items-end gap-2">
-                <label className={cn(label, "flex-[1_1_260px]")}>
-                  Asked a question that isn&apos;t listed?
-                  <input
-                    value={draftOff}
-                    onChange={(e) => setDraftOff(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        addOffRoadmap();
-                      }
-                    }}
-                    placeholder="e.g. Trapping Rain Water, or a link"
-                    maxLength={OFF_ROADMAP_MAX}
-                    className={input}
-                  />
-                </label>
-                <Button type="button" variant="outline" className="h-11" onClick={addOffRoadmap} disabled={!draftOff.trim()}>
-                  + Add question
-                </Button>
-              </div>
-            </div>
-            <label className={label}>
-              Tweaked questions asked (optional)
-              <textarea rows={2} maxLength={4000} value={f.tweakedQuestions} onChange={(e) => set("tweakedQuestions", e.target.value)} className={area} />
-            </label>
-            <FieldError id="err-questions" message={errors.questions} />
-          </fieldset>
-
-          <div className="flex flex-col gap-3">
-            <div role="group" aria-label="Outcome" className="flex flex-col gap-1.5">
-              <span className="text-[13px] font-semibold">Outcome<Req /></span>
-              <div className="flex flex-wrap gap-2">
-                {STATUSES.map((s) => (
-                  <Chip key={s} on={f.status === s} onClick={() => set("status", s)}>
-                    {STATUS_LABEL[s]}
-                  </Chip>
-                ))}
-              </div>
-            </div>
-            <div role="group" aria-label="Rating" className="flex flex-col gap-1.5">
-              <span className="text-[13px] font-semibold">Rating<Req /> · {f.rating} / 5</span>
-              <div className="flex flex-wrap gap-1.5">
-                {[0, 1, 2, 3, 4, 5].map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    aria-pressed={f.rating === r}
-                    onClick={() => set("rating", r)}
-                    className={cn(
-                      "min-h-10 min-w-11 rounded-lg border text-[13px] font-semibold",
-                      f.rating === r ? "border-primary bg-primary text-primary-foreground" : "border-input bg-card text-sidebar-foreground hover:bg-muted",
-                    )}
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className={cn(label, "sm:col-span-2")}>
-              <span>Remarks<Req /></span>
-              <textarea rows={3} maxLength={4000} value={f.remarks} onChange={(e) => set("remarks", e.target.value)} aria-invalid={!!errors.remarks} aria-describedby="err-remarks" className={area} />
-              <FieldError id="err-remarks" message={errors.remarks} />
-            </label>
-            <label className={label}>
-              <span>Performed well<Req /></span>
-              <textarea rows={2} maxLength={4000} value={f.performedWell} onChange={(e) => set("performedWell", e.target.value)} aria-invalid={!!errors.performedWell} aria-describedby="err-well" className={area} />
-              <FieldError id="err-well" message={errors.performedWell} />
-            </label>
-            <label className={label}>
-              <span>Improvement areas<Req /></span>
-              <textarea rows={2} maxLength={4000} value={f.improvementAreas} onChange={(e) => set("improvementAreas", e.target.value)} aria-invalid={!!errors.improvementAreas} aria-describedby="err-improve" className={area} />
-              <FieldError id="err-improve" message={errors.improvementAreas} />
-            </label>
-            <label className={cn(label, "sm:col-span-2")}>
-              <span>Action items<Req /></span>
-              <textarea rows={2} maxLength={4000} value={f.actionItems} onChange={(e) => set("actionItems", e.target.value)} aria-invalid={!!errors.actionItems} aria-describedby="err-actions" className={area} />
-              <FieldError id="err-actions" message={errors.actionItems} />
-            </label>
-          </div>
+          {covered.length > 1 ? (
+            <p role="note" className="rounded-lg border border-primary/40 bg-primary/5 px-3 py-2 text-[13px]">
+              <b>{covered.length} subtopics:</b> fill each one&apos;s questions, outcome, rating and feedback below. Each is saved as its own interaction, with the same transcript.
+            </p>
+          ) : null}
+          {covered.length ? (
+            covered.map((c, i) => renderItem(c, i, covered.length > 1))
+          ) : (
+            <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-4">
+              <legend className="px-1.5 text-[13px] font-semibold">Questions asked<Req /></legend>
+              {missingSubs.length ? <p className="text-[13px] text-muted-foreground">Pick a subtopic of {missingSubs.join(" and ")} above to see its questions.</p> : null}
+            </fieldset>
+          )}
 
           <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-4">
             <legend className="px-1.5 text-[13px] font-semibold">Transcript</legend>
@@ -1058,7 +1150,7 @@ export function InteractionForm({
           <div className="flex flex-wrap items-center justify-end gap-3">
             <span className="text-xs text-muted-foreground">Drafts save automatically in this browser.</span>
             <Button type="submit" size="lg" className="h-11 px-5 text-sm font-semibold" disabled={pending}>
-              {pending ? "Saving…" : "Save interaction"}
+              {pending ? "Saving…" : covered.length > 1 ? `Save ${covered.length} interactions` : "Save interaction"}
             </Button>
           </div>
           </fieldset>

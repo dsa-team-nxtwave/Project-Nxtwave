@@ -13,7 +13,7 @@ import { isAdminRole } from "@/common/auth/roles";
 import { createInteraction, getInteractionEdits, getInteractionLog, updateInteractionLog, type InteractionEdit, type InteractionEditRecord } from "@nxtone/interactions-ui/data";
 import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
 import { reachedSteps } from "@nxtone/interactions-ui/curriculum/lib/structure";
-import { samePerson, type Interaction } from "@nxtone/interactions-ui/lib/types";
+import { interactionInput, samePerson, type Interaction } from "@nxtone/interactions-ui/lib/types";
 import { attachRoom } from "@nxtone/interactions-ui/room/data";
 import { markTaken } from "@nxtone/interactions-ui/requests/data";
 import { notifyPocOfSupport } from "@nxtone/interactions-ui/support-notice";
@@ -76,6 +76,33 @@ export async function logInteraction(payload: unknown, roomId?: string | null, r
     studentName: result.interaction.studentName,
     durationSeconds,
   };
+}
+
+export type LogManyResult =
+  | (Extract<LogResult, { ok: true }> & { count: number })
+  | { ok: false; error: string; fieldErrors?: Record<string, string>; saved?: number };
+
+/**
+ * Several subtopics covered in one sitting (the same transcript): each is saved as its own interaction, with its
+ * own questions, outcome, rating and feedback. Every one is checked before any is saved. The first carries the
+ * interaction timing, the code room and the interaction request; the rest are saved on the same day.
+ */
+export async function logInteractions(payloads: unknown[], roomId?: string | null, requestId?: string | null, sessionId?: string | null, past = false): Promise<LogManyResult> {
+  if (!Array.isArray(payloads) || payloads.length === 0) return { ok: false, error: "Nothing to save." };
+  if (payloads.length > 10) return { ok: false, error: "Save at most 10 subtopics at once." };
+  for (const p of payloads) {
+    const parsed = interactionInput.safeParse(p);
+    if (!parsed.success) return { ok: false, error: "Some fields need attention.", fieldErrors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
+  }
+  const first = await logInteraction(payloads[0], roomId, requestId, sessionId, past);
+  if (!first.ok) return first;
+  let offRoadmap = first.offRoadmap;
+  for (let i = 1; i < payloads.length; i++) {
+    const next = await logInteraction(payloads[i], null, null, null, past);
+    if (!next.ok) return { ok: false, saved: i, error: `${i} of ${payloads.length} saved; the next one wasn't: ${next.error}` };
+    offRoadmap += next.offRoadmap;
+  }
+  return { ...first, offRoadmap, count: payloads.length };
 }
 
 // ---------------------------------------------------------------- one interaction (Interactions page)
