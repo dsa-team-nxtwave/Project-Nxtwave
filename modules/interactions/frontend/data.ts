@@ -446,8 +446,30 @@ export async function getInteractionLog(id: string): Promise<InteractionLogDetai
   return rows[0] ? { interaction: toInteraction(rows[0]), questionsText: rows[0].questions_asked } : null;
 }
 
-/** What can be corrected after logging (topics and who took it stay as logged). */
+/** One saved edit of an interaction (logs.interaction_edits): who, when, why, and each field old → new. */
+export type InteractionEditRecord = { by: string; at: string; reason: string; changes: { field: string; label: string; from: string; to: string }[] };
+
+/** An interaction's edit history, oldest first. Empty in sample data, or before migration 20261215000001 is applied. */
+export async function getInteractionEdits(id: string): Promise<InteractionEditRecord[]> {
+  if (authMode() !== "database") return [];
+  try {
+    const { rows } = await getDb().query<{ by: string; at: Date; reason: string; changes: InteractionEditRecord["changes"] }>(
+      `SELECT edited_by_name AS by, edited_at AS at, reason, changes FROM logs.interaction_edits WHERE interaction_id = $1 ORDER BY edited_at, id`,
+      [id],
+    );
+    return rows.map((r) => ({ by: r.by, at: new Date(r.at).toISOString(), reason: r.reason, changes: Array.isArray(r.changes) ? r.changes : [] }));
+  } catch {
+    return [];
+  }
+}
+
+/** What can be corrected after logging (the student, level and who took it stay as logged). */
 export type InteractionEdit = {
+  /** The topic (one) and its subtopics; checked against the interaction's level by the service. */
+  topics: string[];
+  subtopics: string[];
+  /** Why: required when an SDI edits an interaction that isn't theirs or their student's. */
+  reason: string;
   date: string;
   status: InteractionStatus;
   rating: number;
@@ -470,6 +492,8 @@ export async function updateInteractionLog(id: string, edit: InteractionEdit, us
     const it = store().interactions.find((x) => x.id === id);
     if (!it) return { ok: false, error: "Interaction not found." };
     Object.assign(it, {
+      topics: edit.topics,
+      subtopics: edit.subtopics,
       date: edit.date,
       status: edit.status,
       rating: edit.rating,
@@ -487,6 +511,9 @@ export async function updateInteractionLog(id: string, edit: InteractionEdit, us
   const before = await getInteractionLog(id);
   if (!before) return { ok: false, error: "Interaction not found. It may have been deleted." };
   const result = await callService(INTERACTIONS_SERVICE, user, "PATCH", `/interactions/${encodeURIComponent(id)}`, {
+    topics: edit.topics.map((t) => t.trim()).filter(Boolean).join(", "),
+    subtopics: edit.subtopics.map((t) => t.trim()).filter(Boolean).join(", "),
+    editReason: edit.reason.trim(),
     date: edit.date,
     statusPostInteraction: edit.status,
     rating: edit.rating,

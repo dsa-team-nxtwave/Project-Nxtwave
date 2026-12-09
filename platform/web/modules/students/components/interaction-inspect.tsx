@@ -21,8 +21,8 @@ const label = "text-xs font-semibold text-muted-foreground";
 /**
  * "Inspect" on an interactions row (Today's interactions, Log interaction, Recent interactions): that
  * one interaction's full record in a pop-up (loaded on click: for whoever may see the student, or the
- * person who took it). Super admins, admins, senior instructors, who took it and the student's assigned
- * POC also get Edit.
+ * person who took it). Every instructor (SDI), senior instructor, admin and super admin also gets Edit
+ * (an SDI gives a reason when it is not theirs or their student's). Everyone sees the edit history.
  */
 /**
  * The Inspect button and the interaction record it opens. `trigger`: draw your own opener instead of the
@@ -44,6 +44,7 @@ export function InteractionInspect({
   const [error, setError] = useState<string | null>(null);
   const [loading, startLoading] = useTransition();
   const [editable, setEditable] = useState<InteractionLogView | null>(null);
+  const [edits, setEdits] = useState<InteractionLogView["edits"]>([]);
   const [editing, setEditing] = useState(false);
   const router = useRouter();
 
@@ -53,6 +54,7 @@ export function InteractionInspect({
       if (result.ok) setEntry(result.entry);
       else setError(result.error);
       setEditable(log.ok && log.view.canEdit ? log.view : null);
+      setEdits(log.ok ? log.view.edits : []);
     });
   }
 
@@ -119,7 +121,10 @@ export function InteractionInspect({
                 }}
               />
             ) : entry ? (
-              <Record entry={entry} />
+              <>
+                <Record entry={entry} />
+                <EditHistory edits={edits} />
+              </>
             ) : null}
           </div>
           <DialogFooter className="border-t border-border px-6 py-3">
@@ -256,5 +261,40 @@ function Transcript({ link, text }: { link?: string; text?: string }) {
         </>
       ) : null}
     </div>
+  );
+}
+
+/** The interaction's saved edits, newest first: who, when, why, and each field old → new. Folded under one line. */
+function EditHistory({ edits }: { edits: InteractionLogView["edits"] }) {
+  if (!edits.length) return null;
+  const shown = (v: string) => (v.trim() ? v : "(empty)");
+  return (
+    <details className={`${box} mt-3 text-[13px]`}>
+      <summary className="cursor-pointer text-xs font-semibold text-primary hover:text-accent-strong">
+        Edited {edits.length}× · see changes
+      </summary>
+      <ol className="mt-2 flex flex-col gap-2.5">
+        {[...edits].reverse().map((e, i) => (
+          <li key={`${e.at}-${i}`} className="border-t border-border pt-2 first:border-t-0 first:pt-0">
+            <p className="text-xs font-semibold">
+              {e.by} · {editedWhen(e.at)}
+            </p>
+            {e.reason ? <p className="mt-0.5 text-xs text-muted-foreground">Reason: {e.reason}</p> : null}
+            <ul className="mt-1 flex flex-col gap-1">
+              {e.changes.map((c) => (
+                <li key={c.field} className="flex flex-col gap-0.5 sm:flex-row sm:gap-2">
+                  <span className="w-36 shrink-0 text-xs font-semibold text-muted-foreground">{c.label}</span>
+                  <span className="min-w-0 break-words whitespace-pre-line">
+                    <span className="text-muted-foreground line-through decoration-muted-foreground/60">{shown(c.from).slice(0, 300)}</span>
+                    {" → "}
+                    <span className="font-medium">{shown(c.to).slice(0, 300)}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }

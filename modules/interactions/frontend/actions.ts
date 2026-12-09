@@ -10,7 +10,7 @@ Date : 16 Nov 2026
 
 import { getSessionUser, viewOnly } from "@/common/auth/session";
 import { isAdminRole } from "@/common/auth/roles";
-import { createInteraction, getInteractionLog, updateInteractionLog, type InteractionEdit } from "@nxtone/interactions-ui/data";
+import { createInteraction, getInteractionEdits, getInteractionLog, updateInteractionLog, type InteractionEdit, type InteractionEditRecord } from "@nxtone/interactions-ui/data";
 import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
 import { reachedSteps } from "@nxtone/interactions-ui/curriculum/lib/structure";
 import { samePerson, type Interaction } from "@nxtone/interactions-ui/lib/types";
@@ -83,32 +83,46 @@ export async function logInteraction(payload: unknown, roomId?: string | null, r
 export type InteractionLogView = {
   interaction: Interaction;
   questionsText: string;
-  /** The viewer may edit it: a super admin, admin or senior instructor, who took it, or the student's assigned POC (the service checks again). */
+  /** The viewer may edit it: every instructor (SDI), senior instructor, admin and super admin (the service checks again). */
   canEdit: boolean;
-  /** Steps that can be recorded per topic / subtopic covered (none at Level 0). */
-  stepOptions: { item: string; steps: { code: string; label: string }[] }[];
+  /** An SDI editing one they didn't take and whose student isn't theirs: a reason is asked for (the service checks again). */
+  reasonRequired: boolean;
+  /** The topics of the interaction's level, each with its subtopics (for changing the topic). */
+  topicOptions: { topic: string; subtopics: string[] }[];
+  /** The steps that can be recorded per topic / subtopic covered (none at Level 0). */
+  steps: { code: string; label: string }[];
+  /** Every saved edit, oldest first (who, when, why, what changed). */
+  edits: InteractionEditRecord[];
 };
 
 /** The full log of one interaction, for the row a viewer clicked. */
 export async function openInteractionLog(id: string): Promise<{ ok: true; view: InteractionLogView } | { ok: false; error: string }> {
   const user = await getSessionUser();
-  const detail = await getInteractionLog(id);
+  const [detail, edits, structure] = await Promise.all([getInteractionLog(id), getInteractionEdits(id), getStructure()]);
   if (!detail) return { ok: false, error: "This interaction couldn't be found. It may have been deleted." };
   const it = detail.interaction;
-  const steps = reachedSteps(await getStructure(), it.level);
-  const items = it.subtopics.length ? it.subtopics : it.topics;
+  const level = structure.levels.find((l) => l.level === it.level);
+  const topicOptions = (level?.topics ?? [])
+    .filter((t) => !t.archived || it.topics.includes(t.name))
+    .map((t) => ({ topic: t.name, subtopics: t.subtopics.filter((s) => !s.archived || it.subtopics.includes(s.name)).map((s) => s.name) }));
+  // Its own topic stays choosable even if the roadmap no longer has it (older logs).
+  for (const topic of it.topics) if (!topicOptions.some((o) => o.topic === topic)) topicOptions.push({ topic, subtopics: it.subtopics });
+  const instructor = user.role === "instructor";
   return {
     ok: true,
     view: {
       ...detail,
-      // Super admins, admins and every senior instructor; otherwise who took it or the student's assigned POC.
-      canEdit: !user.viewedBy && (isAdminRole(user.role) || user.role === "senior_instructor" || samePerson(it.takenBy, user.name) || samePerson(it.assignedInstructor, user.name)),
-      stepOptions: steps.length ? items.map((item) => ({ item, steps })) : [],
+      // Every instructor, senior instructor, admin and super admin (not while viewing as someone, not coaches).
+      canEdit: !user.viewedBy && (isAdminRole(user.role) || user.role === "senior_instructor" || instructor),
+      reasonRequired: instructor && !samePerson(it.takenBy, user.name) && !samePerson(it.assignedInstructor, user.name),
+      topicOptions,
+      steps: reachedSteps(structure, it.level),
+      edits,
     },
   };
 }
 
-/** Saves corrections to an interaction (date, outcome, rating, steps, questions, feedback, recording). */
+/** Saves corrections to an interaction (topic, subtopics, date, outcome, rating, steps, questions, feedback, recording), with a reason when one is needed. */
 export async function saveInteractionLog(id: string, edit: InteractionEdit): Promise<{ ok: true } | { ok: false; error: string }> {
   const blocked = await viewOnly();
   if (blocked) return blocked;

@@ -7,6 +7,7 @@ import type { Actor, CreateInstructorResult, InstructorChange, InstructorListEnt
 import { type DirectoryInstructor, matchInstructor, normalizeInstructorName } from '../domain/instructor-directory.ts';
 import { LEVELS, coerceStep, coerceSubtopic, getDefaultTopicForLevel, getKnownStepCodes, getStepOptionsForTopic, getSubtopicOptions, isKnownSubtopic, isKnownTopic } from '../domain/curriculum.ts';
 import { STRICT_RULE_FROM, requiredTopicsByLevelNumber } from '../domain/level-completion.ts';
+import { checkReason, editAccess, editChanges } from '../domain/interaction-edits.ts';
 import { hashPassword } from '../password.ts';
 
 // Data access for the API routes. Output field names match lib/types.ts.
@@ -417,18 +418,18 @@ async function getInteraction(id: string): Promise<InteractionLog | null> {
   return rows[0]?.log ?? null;
 }
 
-// Editing or deleting an interaction: the student's assigned instructor or whoever logged it. Admins: 403.
-function assertCanChangeInteraction(log: InteractionLog, student: Student, actor: Actor, action: 'edit' | 'delete') {
-  // Super admins, admins and senior instructors correct any interaction's details (the hub's Interactions
-  // page); deleting stays with the instructors.
-  const senior = actor.isSenior || actor.webRole === 'senior_instructor';
-  if (action === 'edit' && (actor.role === 'admin' || senior)) return;
+// Deleting an interaction: the student's assigned instructor or whoever logged it. Admins: 403.
+// (Editing: any instructor, senior instructor or admin, see editAccess in domain/interaction-edits.ts.)
+function assertCanChangeInteraction(log: InteractionLog, student: Student, actor: Actor, action: 'delete') {
   const isAssigned = actor.role === 'instructor' && !!actor.instructorId && student.instructorId === actor.instructorId;
   const isAuthor = actor.role === 'instructor' && log.createdBy === actor.id;
   if (!isAssigned && !isAuthor) {
-    throw new ForbiddenError(`Only the assigned POC, the person who logged this interaction${action === 'edit' ? ', a senior instructor or an admin' : ''} can ${action} it.`);
+    throw new ForbiddenError(`Only the assigned POC or the person who logged this interaction can ${action} it.`);
   }
 }
+
+// What an edit may change. Anything else sent (the student, who took it, the level, …) is ignored.
+const EDITABLE = ['date', 'topics', 'subtopics', 'statusPostInteraction', 'rating', 'questionsAsked', 'stepsReached', 'performedWell', 'improvementAreas', 'actionItems', 'remarks', 'meetRecording', 'tweakedQuestions'] as const;
 
 // Delete an interaction (duplicate or wrong details). The row moves to deleted_interactions together with
 // the reason, who deleted it and when; the student's status and counts follow because they are derived.
@@ -464,25 +465,48 @@ export async function deleteInteraction(id: string, reason: string, actor: Actor
   return { student: (await getStudent(current.studentId))! };
 }
 
-// Edit a logged interaction. Allowed for the student's assigned instructor, whoever logged it, senior
-// instructors and admins (assertCanChangeInteraction).
-// Student, level/step snapshot and creation time are fixed; the rest can be corrected.
+// Edit a logged interaction: any instructor, senior instructor or admin (editAccess). An SDI editing one they
+// didn't take and whose student isn't theirs gives a reason. Student, level, who took it and creation time are
+// fixed; the rest can be corrected, topics and subtopics included. Every saved edit is kept in
+// interaction_edits (who, when, why, each field old → new), in the same transaction as the change.
 export async function updateInteraction(
   id: string,
-  patch: Partial<InteractionLog>,
+  body: Partial<InteractionLog> & { editReason?: unknown },
   actor: Actor
 ): Promise<{ student: Student; interaction: InteractionLog }> {
   const current = await getInteraction(id);
   if (!current) throw new ValidationError('Interaction not found.');
   const student = await getStudent(current.studentId);
   if (!student) throw new ValidationError('Student not found.');
-  assertCanChangeInteraction(current, student, actor, 'edit');
+  const access = editAccess(actor, current, student);
+  if (!access) throw new ForbiddenError('Only instructors, senior instructors and admins can edit interactions.');
+  const reason = checkReason(body.editReason, access.reasonRequired);
+  if (!reason.ok) throw new ValidationError(reason.error);
 
+  const patch: Partial<InteractionLog> = {};
+  for (const key of EDITABLE) if (body[key] !== undefined) (patch as Record<string, unknown>)[key] = body[key];
   const next = { ...current, ...patch };
   validateInteractionFields(next);
   validateFeedback(next, current);
   validateOneTopic(next.topics, current.topics);
+  // A changed topic must be one of the interaction's level (and pick a subtopic when the topic has some).
+  if (splitList(next.topics).join(', ') !== splitList(current.topics).join(', ')) {
+    const level = current.level ?? 'Level 0';
+    const topics = splitList(next.topics);
+    if (!topics.length) throw new ValidationError('Choose a topic.');
+    for (const topic of topics) {
+      if (!isKnownTopic(level, topic)) throw new ValidationError(`Topic "${topic}" is not part of ${level}.`);
+      if (getSubtopicOptions(level, topic).length && !splitList(next.subtopics).some((sub) => isKnownSubtopic(level, topic, sub))) {
+        throw new ValidationError(`Choose a subtopic for ${topic}.`);
+      }
+    }
+  }
   validateSubtopics(current.level, next.topics, next.subtopics);
+  const stepsReached = cleanStepsReached(current.level, next.topics, next.subtopics, next.stepsReached);
+  const changes = editChanges(
+    { ...current, subtopics: cleanSubtopics(current.subtopics), stepsReached: current.stepsReached ?? {} },
+    { ...next, subtopics: cleanSubtopics(next.subtopics), stepsReached }
+  );
 
   const client = await getPool().connect();
   try {
@@ -490,6 +514,7 @@ export async function updateInteraction(
     const takenBy = directory.find((i) => i.id === next.takenByInstructorId);
     if (!takenBy) throw new ValidationError('Select who took this interaction.');
 
+    await client.query('BEGIN');
     await client.query(
       `UPDATE interactions SET date = $2, instructor_name = $3, taken_by_instructor_id = $4, topics = $5,
          status_post_interaction = $6, rating = $7, questions_asked = $8, remarks = $9, performed_well = $10,
@@ -501,9 +526,20 @@ export async function updateInteraction(
         next.questionsAsked || '', next.remarks || '', next.performedWell || '', next.improvementAreas || '',
         next.tweakedQuestions || '', next.actionItems || '', next.meetRecording || '', actor.id,
         cleanSubtopics(next.subtopics),
-        JSON.stringify(cleanStepsReached(current.level, next.topics, next.subtopics, next.stepsReached)),
+        JSON.stringify(stepsReached),
       ]
     );
+    // The history row: only when something actually changed.
+    if (changes.length) {
+      await client.query(
+        `INSERT INTO interaction_edits (interaction_id, edited_by, edited_by_name, reason, changes) VALUES ($1, $2, $3, $4, $5)`,
+        [id, actor.id, actor.name, reason.reason, JSON.stringify(changes)]
+      );
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
   } finally {
     client.release();
   }
