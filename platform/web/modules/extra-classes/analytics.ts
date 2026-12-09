@@ -50,15 +50,18 @@ export type XcAnalytics = {
   notMarkedToday: XcBatchNo[];
 };
 
-/** `classes` should already be limited to the period (see rangeStart). */
-export function buildAnalytics(classes: XcDayClass[], members: XcMember[], today: string): XcAnalytics {
+/**
+ * `classes` should already be limited to the period (see rangeStart). `todayClasses`: today's saved classes, for the
+ * Today column and card, when the period doesn't include today (custom dates); by default they come from `classes`.
+ */
+export function buildAnalytics(classes: XcDayClass[], members: XcMember[], today: string, todayClasses: XcDayClass[] = classes): XcAnalytics {
   const inBatch = (n: XcBatchNo) => members.filter((m) => m.batch === n).length;
 
   const batches = XC_BATCHES.map((b) => {
     const mine = classes.filter((c) => c.batch === b.n);
     const p = mine.reduce((s, c) => s + c.present.length, 0);
     const a = mine.reduce((s, c) => s + c.absent.length, 0);
-    const t = mine.find((c) => c.date === today);
+    const t = todayClasses.find((c) => c.batch === b.n && c.date === today);
     return { batch: b.n, students: inBatch(b.n), classes: mine.length, ...tally(p, a), today: t ? tally(t.present.length, t.absent.length) : null };
   });
 

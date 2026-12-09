@@ -14,7 +14,7 @@ import { PageHeader } from "@/common/components/page-header";
 import { SectionCard } from "@/common/components/section-card";
 import { StatCard } from "@/common/components/stat-card";
 import { requireAccess } from "@/common/auth/guard";
-import { formatDate, todayIst } from "@/common/lib/dates";
+import { addDays, formatDate, isRealDate, todayIst } from "@/common/lib/dates";
 import { canAccess } from "@/common/lib/nav";
 import { cn } from "@/common/lib/utils";
 import { Skeleton } from "@/common/ui/skeleton";
@@ -49,7 +49,8 @@ function DayCell({ t }: { t: Tally | null }) {
 
 /**
  * DSA Attendance Analytics › Extra classes: Titan, Platinum and Diamond, from the classes marked in DSA Attendance ›
- * Extra Classes. Same people as the regular analytics (nav.ts). ?range=today|7|30|all (default: last 7 days).
+ * Extra Classes. Same people as the regular analytics (nav.ts). ?range=today|7|30|all (default: last 7 days), or
+ * ?range=custom&from=…&to=… for dates of your choice.
  */
 async function Content({ searchParams }: { searchParams: Promise<Params> }) {
   await connection();
@@ -62,28 +63,60 @@ async function Content({ searchParams }: { searchParams: Promise<Params> }) {
   }
 
   const today = todayIst();
+  // Custom dates: ?range=custom&from=YYYY-MM-DD&to=YYYY-MM-DD (to defaults to today; the two are swapped if reversed).
+  const custom = params.range === "custom";
+  const one = (v: string | string[] | undefined) => (typeof v === "string" && isRealDate(v) && v <= today ? v : null);
+  let from = one(params.from) ?? addDays(today, -6);
+  let to = one(params.to) ?? today;
+  if (from > to) [from, to] = [to, from];
   const range = isXcRange(params.range) ? params.range : "7";
-  const period = XC_RANGES.find((r) => r.key === range)!.label;
-  const [classes, members] = await Promise.all([classesSince(rangeStart(range, today)), allMembers()]);
-  const a = buildAnalytics(classes, members, today);
+  const period = custom ? (from === to ? formatDate(from) : `${formatDate(from)} – ${formatDate(to)}`) : XC_RANGES.find((r) => r.key === range)!.label;
+  const [classes, members, todayClasses] = await Promise.all([
+    custom ? classesSince(from, to) : classesSince(rangeStart(range, today)),
+    allMembers(),
+    custom && to < today ? classesSince(today) : Promise.resolve(null),
+  ]);
+  const a = buildAnalytics(classes, members, today, todayClasses ?? classes);
   const canOpen = canAccess(user.role, "/attendance/extra-classes");
 
+  const tabCls = (on: boolean) =>
+    cn("rounded-md px-3 py-1.5 text-[13px] font-semibold transition-colors", on ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground");
+  const dateField =
+    "h-9 rounded-lg border border-input bg-card px-2.5 text-[13px] text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
   const rangePicker = (
-    <nav aria-label="Period" className="flex flex-wrap gap-1 rounded-lg border border-border bg-card p-1">
-      {XC_RANGES.map((r) => (
-        <Link
-          key={r.key}
-          href={`/admin/attendance-analytics/extra-classes${r.key === "7" ? "" : `?range=${r.key}`}`}
-          aria-current={r.key === range ? "page" : undefined}
-          className={cn(
-            "rounded-md px-3 py-1.5 text-[13px] font-semibold transition-colors",
-            r.key === range ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-          )}
-        >
-          {r.label}
+    <div className="flex flex-wrap items-center gap-2">
+      <nav aria-label="Period" className="flex flex-wrap gap-1 rounded-lg border border-border bg-card p-1">
+        {XC_RANGES.map((r) => (
+          <Link
+            key={r.key}
+            href={`/admin/attendance-analytics/extra-classes${r.key === "7" ? "" : `?range=${r.key}`}`}
+            aria-current={!custom && r.key === range ? "page" : undefined}
+            className={tabCls(!custom && r.key === range)}
+          >
+            {r.label}
+          </Link>
+        ))}
+        <Link href={`/admin/attendance-analytics/extra-classes?range=custom&from=${from}&to=${to}`} aria-current={custom ? "page" : undefined} className={tabCls(custom)}>
+          Custom
         </Link>
-      ))}
-    </nav>
+      </nav>
+      {custom ? (
+        <form method="get" action="/admin/attendance-analytics/extra-classes" aria-label="Custom dates" className="flex flex-wrap items-center gap-2">
+          <input type="hidden" name="range" value="custom" />
+          <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            From
+            <input type="date" name="from" defaultValue={from} max={today} required className={dateField} />
+          </label>
+          <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            To
+            <input type="date" name="to" defaultValue={to} max={today} required className={dateField} />
+          </label>
+          <button type="submit" className="h-9 rounded-lg bg-primary px-3.5 text-[13px] font-semibold text-primary-foreground hover:bg-primary/90">
+            Apply
+          </button>
+        </form>
+      ) : null}
+    </div>
   );
 
   if (!members.length && !classes.length) {

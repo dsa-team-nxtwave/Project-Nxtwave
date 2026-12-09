@@ -133,12 +133,13 @@ export async function batchHistory(batch: XcBatchNo): Promise<{ classes: XcClass
   };
 }
 
-/** Every batch's saved classes from `from` (null = all), for DSA Attendance Analytics › Extra classes. */
-export async function classesSince(from: string | null): Promise<XcDayClass[]> {
+/** Every batch's saved classes from `from` (null = all) up to `to` (null = no end), for DSA Attendance Analytics › Extra classes. */
+export async function classesSince(from: string | null, to: string | null = null): Promise<XcDayClass[]> {
   const { rows } = await getDb().query<{ batch: XcBatchNo; date: string; present: string[]; absent: string[] }>(
     `SELECT batch, class_date::text AS date, present, absent FROM extra_classes.classes
-      WHERE $1::date IS NULL OR class_date >= $1::date ORDER BY class_date DESC, batch`,
-    [from],
+      WHERE ($1::date IS NULL OR class_date >= $1::date) AND ($2::date IS NULL OR class_date <= $2::date)
+      ORDER BY class_date DESC, batch`,
+    [from, to],
   );
   return rows;
 }
