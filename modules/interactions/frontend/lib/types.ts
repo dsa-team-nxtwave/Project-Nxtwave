@@ -54,8 +54,12 @@ export type Interaction = {
 };
 
 /** Taken by someone other than the student's POC at the time (a support POC covering). */
-/** Same person: names compared without case or extra spaces ("Rajveer Sharma" is "Rajveer sharma"). */
-export const samePerson = (a: string, b: string) => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
+/**
+ * Same person: names compared without case, extra spaces or word order ("Rajveer Sharma" is "Rajveer sharma",
+ * "Tamada Anil Kumar" is "Anil Kumar Tamada": the instructor list and NxtOne can hold a name in either order).
+ */
+const personKey = (name: string) => name.trim().toLowerCase().split(/\s+/).sort().join(" ");
+export const samePerson = (a: string, b: string) => personKey(a) === personKey(b);
 /** Taken by someone other than the student's POC (support). */
 export const isSupport = (it: Pick<Interaction, "takenBy" | "pocAtTime">) => !!it.pocAtTime && !samePerson(it.takenBy, it.pocAtTime);
 
