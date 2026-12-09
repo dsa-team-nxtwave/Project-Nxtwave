@@ -37,6 +37,7 @@ const row = (s: RosterStudent | TopKStudent, days: Map<string, string[]>): TopKR
   instructor: s.instructor,
   level: s.level,
   topic: s.topic,
+  subtopic: s.subtopic,
   attendance30d: s.attendance30d,
   lastInteractionDays: s.lastInteractionDays,
   contestsAttended: s.contestsAttended,

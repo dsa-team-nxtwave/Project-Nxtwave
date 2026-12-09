@@ -31,6 +31,8 @@ export type TopKRow = {
   instructor: string;
   level: number;
   topic: string;
+  /** The current subtopic, or null when the topic has none. */
+  subtopic: string | null;
   attendance30d: number | null;
   lastInteractionDays: number | null;
   contestsAttended: number;
@@ -271,6 +273,7 @@ function StudentTable({
                 {showPoc ? <td className="border-b border-muted px-3 py-2.5">{s.instructor}</td> : null}
                 <td className="border-b border-muted px-3 py-2.5 text-sidebar-foreground">
                   Level {s.level} · {s.topic}
+                  {s.subtopic ? <div className="text-xs text-muted-foreground">{s.subtopic}</div> : null}
                 </td>
                 <td className={cn("border-b border-muted px-3 py-2.5 tabular", s.attendance30d !== null && s.attendance30d < 75 && "font-semibold text-warning")}>
                   {s.attendance30d === null ? "—" : `${s.attendance30d}%`}
@@ -350,6 +353,8 @@ export function TopKBoard({
   const [quietFrom, setQuietFrom] = useState("");
   const [quietTo, setQuietTo] = useState("");
   const [topic, setTopic] = useState("");
+  // Subtopic filter, within the chosen topic: "" = every subtopic.
+  const [subtopic, setSubtopic] = useState("");
   // DSA attendance, last 30 days: "" any, "below" under 75%, "above" 75% and over, "none" no record.
   const [att, setAtt] = useState("");
   const [sort, setSort] = useState<Sort>({ key: "poc", dir: "asc" });
@@ -366,9 +371,23 @@ export function TopKBoard({
   const keyLevel = (k: string) => Number(k.slice(0, k.indexOf("|")));
   const keyTopic = (k: string) => k.slice(k.indexOf("|") + 1);
   const roadmap = (k: string) => topicOrder.indexOf(k) + 1 || Infinity;
-  const topics = [...new Set(rows.filter((s) => s.topic).map(topicKey))].sort(
+  // With a level picked, only that level's topics (and counts); with "All levels", every level's.
+  const atLevel = rows.filter((s) => level === "" || s.level === Number(level));
+  const topics = [...new Set(atLevel.filter((s) => s.topic).map(topicKey))].sort(
     (a, b) => keyLevel(a) - keyLevel(b) || roadmap(a) - roadmap(b) || keyTopic(a).localeCompare(keyTopic(b)),
   );
+  // Subtopic filter: the chosen topic's subtopics ("" = all); none when no topic is picked or the topic has none.
+  const inTopic = topic ? atLevel.filter((s) => topicKey(s) === topic) : [];
+  const subtopics = [...new Set(inTopic.flatMap((s) => (s.subtopic ? [s.subtopic] : [])))].sort();
+  const pickLevel = (v: string) => {
+    setLevel(v);
+    setTopic("");
+    setSubtopic("");
+  };
+  const pickTopic = (v: string) => {
+    setTopic(v);
+    setSubtopic("");
+  };
   const attOk = (s: TopKRow) =>
     att === "" || (att === "none" ? s.attendance30d === null : s.attendance30d !== null && (att === "below" ? s.attendance30d < 75 : s.attendance30d >= 75));
   const match = searchMatcher(q);
@@ -377,9 +396,10 @@ export function TopKBoard({
       (!instructor || s.instructor === instructor) &&
       (level === "" || s.level === Number(level)) &&
       (!topic || topicKey(s) === topic) &&
+      (!subtopic || s.subtopic === subtopic) &&
       attOk(s) &&
       quiet(s) &&
-      match(s.name, s.niatId, s.instructor, s.section, s.college, s.topic),
+      match(s.name, s.niatId, s.instructor, s.section, s.college, s.topic, s.subtopic ?? ""),
   );
   const sorted = sortRows(shown, sort);
   const canEdit = (s: TopKRow) => canAdd && (editsAll || s.instructor === me);
@@ -402,6 +422,7 @@ export function TopKBoard({
     setLevel("");
     setInstructor("");
     setTopic("");
+    setSubtopic("");
     try {
       const url = new URL(window.location.href);
       url.searchParams.set("batch", BATCHES.find((b) => b.n === n)!.key);
@@ -453,7 +474,7 @@ export function TopKBoard({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, NIAT ID, topic" aria-label={`Search the ${name} batch`} className={cn(field, "w-full sm:w-60")} />
-              <select value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Level" className={cn(field, "w-full sm:w-40")}>
+              <select value={level} onChange={(e) => pickLevel(e.target.value)} aria-label="Level" className={cn(field, "w-full sm:w-40")}>
                 <option value="">All levels</option>
                 {levels.map((l) => (
                   <option key={l} value={String(l)}>
@@ -461,13 +482,33 @@ export function TopKBoard({
                   </option>
                 ))}
               </select>
-              <select value={topic} onChange={(e) => setTopic(e.target.value)} aria-label="Current topic" className={cn(field, "w-full sm:w-52")}>
+              <select value={topic} onChange={(e) => pickTopic(e.target.value)} aria-label="Current topic" className={cn(field, "w-full sm:w-52")}>
                 <option value="">All topics</option>
                 {topics.map((t) => (
                   <option key={t} value={t}>
                     L{keyLevel(t)} - {keyTopic(t)} ({rows.filter((s) => topicKey(s) === t).length})
                   </option>
                 ))}
+              </select>
+              <select
+                value={subtopic}
+                onChange={(e) => setSubtopic(e.target.value)}
+                disabled={!!topic && !subtopics.length}
+                aria-label="Current subtopic"
+                className={cn(field, "w-full disabled:opacity-60 sm:w-52")}
+              >
+                {topic && !subtopics.length ? (
+                  <option value="">No subtopics</option>
+                ) : (
+                  <>
+                    <option value="">All subtopics</option>
+                    {subtopics.map((t) => (
+                      <option key={t} value={t}>
+                        {t} ({inTopic.filter((s) => s.subtopic === t).length})
+                      </option>
+                    ))}
+                  </>
+                )}
               </select>
               <select value={att} onChange={(e) => setAtt(e.target.value)} aria-label="DSA attendance, last 30 days" className={cn(field, "w-full sm:w-48")}>
                 <option value="">Any attendance</option>
@@ -570,7 +611,7 @@ export function TopKBoard({
           />
         ) : (
           <StudentTable
-            key={`${batch}|${instructor}|${level}|${topic}|${att}|${q}|${quietFrom}|${quietTo}|${sort.key}|${sort.dir}`}
+            key={`${batch}|${instructor}|${level}|${topic}|${subtopic}|${att}|${q}|${quietFrom}|${quietTo}|${sort.key}|${sort.dir}`}
             rows={sorted}
             batch={batch}
             showPoc

@@ -14,8 +14,8 @@ import { BATCHES, batchName } from "@/modules/top-k/batches";
  * batch. The Excel library loads only when someone downloads.
  */
 
-const HEAD = ["NIAT ID", "Name", "College", "Section", "POC (Instructor)", "Batch", "Current Level", "Current Topic", "DSA Attendance · 30 Days (%)", "Last Interaction", "Contests Taken Part", "Added"];
-const WIDTH = [15, 30, 10, 10, 26, 12, 13, 30, 16, 16, 12, 30];
+const HEAD = ["NIAT ID", "Name", "College", "Section", "POC (Instructor)", "Batch", "Current Level", "Current Topic", "Current Subtopic", "DSA Attendance · 30 Days (%)", "Last Interaction", "Contests Taken Part", "Added"];
+const WIDTH = [15, 30, 10, 10, 26, 12, 13, 30, 30, 16, 16, 12, 30];
 
 const ymd = (d: string) => new Date(`${d}T00:00:00Z`);
 const added = (s: TopKRow) =>
@@ -38,6 +38,7 @@ function sheet(rows: TopKRow[], name: string) {
       { value: batchName(s.batch ?? 1) },
       { value: s.level, type: Number, align: "center" as const },
       { value: s.topic },
+      { value: s.subtopic ?? "—" },
       s.attendance30d === null ? { value: "—", align: "center" as const } : { value: s.attendance30d, type: Number, align: "center" as const },
       last ? { value: ymd(last), type: Date, format: "dd mmm yyyy" } : { value: "Never" },
       { value: s.contestsAttended, type: Number, align: "center" as const },
