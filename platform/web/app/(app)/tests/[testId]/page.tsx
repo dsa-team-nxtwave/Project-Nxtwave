@@ -14,6 +14,7 @@ import { FileBarChart } from "lucide-react";
 import { StatusPill } from "@/common/components/chips";
 import { PageHeader } from "@/common/components/page-header";
 import { UnlockButton } from "@/modules/tests/components/admin-tools";
+import { AddResults } from "@/modules/tests/components/upload-test";
 import { ResultsEntry } from "@/modules/tests/components/results-entry";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
@@ -50,7 +51,7 @@ async function Content({ params }: { params: Promise<{ testId: string }> }) {
       actions={
         <>
           {isCodingTest(test) ? (
-            <StatusPill>Uploaded test · every level</StatusPill>
+            <StatusPill>Weekly coding test · every level</StatusPill>
           ) : (
             <StatusPill>Due {new Date(test.dueAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}</StatusPill>
           )}
@@ -67,13 +68,27 @@ async function Content({ params }: { params: Promise<{ testId: string }> }) {
   );
 
   if (isCodingTest(test)) {
-    // An uploaded test: one table of every student, with filters and sorting; admins, super admins and Senior SDIs correct it.
+    // A coding test: results uploaded from Excel (Add test results), then one table of every student with filters and
+    // sorting; admins, super admins and Senior SDIs upload and correct it.
     const students = await studentsFor(test);
     const [results, batches] = await Promise.all([getResults(test.id, students.map((s) => s.niatId)), listBatches(user)]);
     const batchOf = new Map(batches.map((b) => [b.niatId, `${batchName(b.mark.batch)} · Batch ${b.mark.batch}`]));
     return (
       <>
         {header}
+        {canUploadTests(user.role) ? (
+          <AddResults
+            testId={test.id}
+            testName={test.name}
+            scoreLabel={format.fields.find((f) => f.type === "marks")?.label ?? "Score"}
+            max={format.fields.find((f) => f.type === "marks")?.max}
+            students={students.map((s, i) => {
+              const r = results[i];
+              const v = r?.present ? r.values[format.fields.find((f) => f.type === "marks")?.id ?? ""] : null;
+              return { niatId: s.niatId, name: s.name, college: s.college, score: typeof v === "number" ? v : null };
+            })}
+          />
+        ) : null}
         <CodingResults
           testId={test.id}
           testName={test.name}

@@ -11,7 +11,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { StatusPill } from "@/common/components/chips";
 import { PageHeader } from "@/common/components/page-header";
-import { UploadTestForm } from "@/modules/tests/components/upload-test";
+import { NewCodingTestForm } from "@/modules/tests/components/upload-test";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
 import { isAdminRole } from "@/common/auth/roles";
@@ -47,7 +47,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
 
   const rows = await Promise.all(
     visible.map(async (t) => {
-      // An uploaded test counts every student; a weekly test, the instructor's own.
+      // A coding test counts every student; a weekly test, the instructor's own.
       const students = await studentsFor(t, admin || isCodingTest(t) ? undefined : user.name);
       const results = await getResults(t.id, students.map((s) => s.niatId));
       const subs = await listSubmissions(t.id);
@@ -74,7 +74,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
           </>
         }
       />
-      {canUpload ? <UploadTestForm suggestedName={`Weekly Assessment ${String(nextNumber).padStart(2, "0")}`} today={todayIst()} /> : null}
+      {canUpload ? <NewCodingTestForm suggestedName={`Weekly Assessment ${String(nextNumber).padStart(2, "0")}`} today={todayIst()} /> : null}
       <form method="get" className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
           Band
@@ -141,7 +141,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
                     </td>
                     <td className="border-b border-muted px-3 py-3">
                       {coding ? (
-                        <StatusPill tone="neutral">Uploaded</StatusPill>
+                        <StatusPill tone="neutral">Weekly coding test</StatusPill>
                       ) : admin ? (
                         <span className="tabular">
                           {submitted} / {of}

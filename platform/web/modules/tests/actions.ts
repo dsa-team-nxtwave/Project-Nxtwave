@@ -11,7 +11,7 @@ Date : 17 Nov 2026
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionUser, viewOnly } from "@/common/auth/session";
-import { publishFormat, saveResults, submitResults, unlockResults, uploadTest, type UploadCheck } from "@/modules/tests/data";
+import { publishFormat, saveResults, submitResults, unlockResults, createCodingTest, uploadResults, type UploadCheck } from "@/modules/tests/data";
 import { FIELD_TYPES } from "@/modules/tests/types";
 import { isRealDate } from "@/common/lib/dates";
 
@@ -58,34 +58,41 @@ export async function unlockTestResults(testId: string, instructor: string): Pro
   return result;
 }
 
-const uploadSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-  heldOn: z.string().refine(isRealDate),
-  commit: z.boolean(),
-  rows: z
-    .array(
-      z.object({
-        niatId: z.string().trim().max(20),
-        name: z.string().trim().max(200),
-        score: z.number().finite().nullable(),
-        present: z.boolean(),
-      }),
-    )
-    .min(1)
-    .max(5000),
-});
+const uploadRows = z
+  .array(
+    z.object({
+      niatId: z.string().trim().max(20),
+      name: z.string().trim().max(200),
+      score: z.number().finite().nullable(),
+      present: z.boolean(),
+    }),
+  )
+  .min(1)
+  .max(5000);
 
-/** Check (commit: false) or save (commit: true) an uploaded test sheet; see uploadTest in modules/tests/data.ts. */
-export async function uploadTestSheet(input: unknown): Promise<{ ok: true; check: UploadCheck; testId?: string } | { ok: false; error: string }> {
+/** A new weekly coding test (every level); its results are uploaded on the test's page. */
+export async function createWeeklyCodingTest(input: unknown): Promise<{ ok: true; testId: string } | { ok: false; error: string }> {
   const blocked = await viewOnly(); // read-only while viewing as someone
   if (blocked) return blocked;
   const user = await getSessionUser();
-  const parsed = uploadSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Fill in the name and date, and pick a sheet with at least one row." };
-  const result = await uploadTest(user, parsed.data);
+  const parsed = z.object({ name: z.string().trim().min(1).max(80), heldOn: z.string().refine(isRealDate) }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Give the test a name and the day it was held." };
+  const result = await createCodingTest(user, parsed.data);
   if (!result.ok) return result;
-  if (result.test) revalidatePath("/tests");
-  return { ok: true, check: result.check, testId: result.test?.id };
+  revalidatePath("/tests");
+  return { ok: true, testId: result.test.id };
+}
+
+/** Check (commit: false) or save (commit: true) a coding test's results from an uploaded sheet; see uploadResults. */
+export async function uploadCodingResults(testId: string, input: unknown): Promise<{ ok: true; check: UploadCheck } | { ok: false; error: string }> {
+  const blocked = await viewOnly(); // read-only while viewing as someone
+  if (blocked) return blocked;
+  const user = await getSessionUser();
+  const parsed = z.object({ rows: uploadRows, commit: z.boolean() }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "The sheet has no rows that could be read." };
+  const result = await uploadResults(user, testId, parsed.data.rows, parsed.data.commit);
+  if (result.ok && parsed.data.commit) revalidatePath(`/tests/${testId}`);
+  return result;
 }
 
 const fieldSchema = z.object({

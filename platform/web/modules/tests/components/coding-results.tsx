@@ -194,7 +194,7 @@ export function CodingResults({ testId, testName, format, rows, canEdit }: { tes
   };
 
   const select = (label: string, value: string, set: (v: string) => void, options: { value: string; label: string }[], all: string) => (
-    <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+    <label key={label} className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
       {label}
       <select value={value} onChange={(e) => set(e.target.value)} className={cn(field, value && "border-primary/60 text-primary")}>
         <option value="">{all}</option>
