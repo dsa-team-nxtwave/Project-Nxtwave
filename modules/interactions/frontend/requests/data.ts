@@ -589,7 +589,8 @@ async function reassignTargets(db: Db, user: SessionUser, r: { sdi_id: string })
 
 /**
  * Who the request's own SDI can hand it to: the support instructors of the student's hall right now
- * (core.hall_staff, kind "support", matched on the student's college and hall), not the SDI themselves.
+ * (core.hall_staff, kind "support", matched on the student's college and hall: the Support POCs Instructor
+ * Status shows, active and not deleted, and not left), not the SDI themselves.
  */
 async function hallSupportTargets(db: Db, r: { niat_id: string; sdi_id: string }): Promise<{ id: string; name: string }[]> {
   const { rows: ready } = await db.query<{ ok: boolean }>("SELECT to_regclass('core.hall_staff') IS NOT NULL AS ok");
@@ -598,7 +599,7 @@ async function hallSupportTargets(db: Db, r: { niat_id: string; sdi_id: string }
     `SELECT st.id::text, st.name, s.hall
      FROM core.students s
      JOIN core.hall_staff h ON h.college = s.college AND h.hall = s.hall AND h.kind = 'support'
-     JOIN core.staff st ON st.id = h.staff_id AND st.active AND st.left_on IS NULL
+     JOIN core.staff st ON st.id = h.staff_id AND st.active AND st.left_on IS NULL AND st.deleted_at IS NULL
      WHERE upper(s.niat_id) = upper($1) AND st.id <> $2::bigint
      ORDER BY st.name`,
     [r.niat_id, r.sdi_id],
