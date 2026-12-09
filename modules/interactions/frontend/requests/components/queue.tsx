@@ -570,7 +570,9 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
         {panel === "decide" ? (
           <DecideForm item={item} targets={allowed.reassignTo} pending={pending} onSubmit={(d, reason, to) => run(() => decideAction(item.id, d, reason, to))} onCancel={() => setPanel("")} />
         ) : null}
-        {panel === "reassign" ? <ReassignForm targets={allowed.reassignTo} pending={pending} onSubmit={(to) => run(() => reassignAction(item.id, to))} onCancel={() => setPanel("")} /> : null}
+        {panel === "reassign" ? (
+          <ReassignForm targets={allowed.reassignTo} needsReason={allowed.reassignReason} pending={pending} onSubmit={(to, why) => run(() => reassignAction(item.id, to, why))} onCancel={() => setPanel("")} />
+        ) : null}
         {panel === "feedback" ? <FeedbackForm pending={pending} onSubmit={(tag, msg, note) => run(() => feedbackAction(item.id, tag, msg, note))} onCancel={() => setPanel("")} /> : null}
         {panel === "note" ? <NoteForm pending={pending} onSubmit={(msg) => run(() => noteAction(item.id, msg))} onCancel={() => setPanel("")} /> : null}
 
@@ -765,10 +767,28 @@ function DecideForm({
   );
 }
 
-function ReassignForm({ targets, pending, onSubmit, onCancel }: { targets: { id: string; name: string }[]; pending: boolean; onSubmit: (to: string) => void; onCancel: () => void }) {
+/**
+ * Hand a waiting request to someone else. The Senior SDI or an admin: any POC, reason optional. The request's
+ * own SDI (`needsReason`): only a support instructor of the student's hall, with a reason (5+ characters).
+ */
+function ReassignForm({
+  targets,
+  needsReason,
+  pending,
+  onSubmit,
+  onCancel,
+}: {
+  targets: { id: string; name: string }[];
+  needsReason: boolean;
+  pending: boolean;
+  onSubmit: (to: string, reason: string) => void;
+  onCancel: () => void;
+}) {
   const [to, setTo] = useState("");
+  const [reason, setReason] = useState("");
+  const short = needsReason && reason.trim().length < 5;
   return (
-    <FormBox title="Hand to someone else">
+    <FormBox title={needsReason ? "Hand to the hall's support instructor" : "Hand to someone else"}>
       <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
         Who takes it
         <select value={to} onChange={(e) => setTo(e.target.value)} className={cn(field, "h-10 py-0")}>
@@ -780,9 +800,25 @@ function ReassignForm({ targets, pending, onSubmit, onCancel }: { targets: { id:
           ))}
         </select>
       </label>
-      <p className="text-xs text-muted-foreground">It joins their open queue (its slot seat is given back). The student&apos;s POC doesn&apos;t change.</p>
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+        <span>
+          Reason{needsReason ? <span aria-hidden="true" className="ml-0.5 text-[#E5484D]">*</span> : <span className="font-normal"> (optional)</span>}
+        </span>
+        <textarea
+          rows={2}
+          maxLength={500}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="e.g. I'm in another hall today; Keshav is covering Hall 2"
+          className={cn(field, "py-2")}
+        />
+      </label>
+      <p className="text-xs text-muted-foreground">
+        It joins their open queue (its slot seat is given back). The student&apos;s POC doesn&apos;t change.
+        {needsReason ? " The reason is kept in the request's history and sent to them and your Senior SDI." : ""}
+      </p>
       <div className="flex gap-2">
-        <Button disabled={pending || !to} onClick={() => onSubmit(to)}>
+        <Button disabled={pending || !to || short} onClick={() => onSubmit(to, reason)}>
           Hand over
         </Button>
         <Button variant="outline" onClick={onCancel}>

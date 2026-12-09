@@ -587,6 +587,29 @@ async function reassignTargets(db: Db, user: SessionUser, r: { sdi_id: string })
   ];
 }
 
+/**
+ * Who the request's own SDI can hand it to: the support instructors of the student's hall right now
+ * (core.hall_staff, kind "support", matched on the student's college and hall), not the SDI themselves.
+ */
+async function hallSupportTargets(db: Db, r: { niat_id: string; sdi_id: string }): Promise<{ id: string; name: string }[]> {
+  const { rows: ready } = await db.query<{ ok: boolean }>("SELECT to_regclass('core.hall_staff') IS NOT NULL AS ok");
+  if (!ready[0]?.ok) return [];
+  const { rows } = await db.query<{ id: string; name: string; hall: string }>(
+    `SELECT st.id::text, st.name, s.hall
+     FROM core.students s
+     JOIN core.hall_staff h ON h.college = s.college AND h.hall = s.hall AND h.kind = 'support'
+     JOIN core.staff st ON st.id = h.staff_id AND st.active AND st.left_on IS NULL
+     WHERE upper(s.niat_id) = upper($1) AND st.id <> $2::bigint
+     ORDER BY st.name`,
+    [r.niat_id, r.sdi_id],
+  );
+  return rows.map(({ id, name, hall }) => ({ id, name: `${name} (support, ${hall})` }));
+}
+
+/** The request's own SDI (not as its approver), who may hand it to their hall's support instructor with a reason. */
+const ownSdi = (user: SessionUser, r: { sdi_id: string; senior_id: string | null }) =>
+  user.role === "instructor" && r.sdi_id === user.id && !isApprover(user, r);
+
 /** One request with its history and feedback (staff only; internal entries included). */
 export async function getRequest(user: SessionUser, id: string): Promise<RequestDetail | null> {
   if (!requestsAvailable() || !/^\d+$/.test(id)) return null;
@@ -639,7 +662,13 @@ export async function getRequest(user: SessionUser, id: string): Promise<Request
     postpone: work && can("postpone", item.status),
     remind: approver && (OPEN_STATUSES as RequestStatus[]).includes(item.status) && item.sdiId !== user.id,
     delete: isAdminRole(user.role) && !user.viewedBy,
-    reassignTo: approver && (item.status === "pending_approval" || can("reassign", item.status)) ? await reassignTargets(db, user, r) : [],
+    reassignTo:
+      approver && (item.status === "pending_approval" || can("reassign", item.status))
+        ? await reassignTargets(db, user, r)
+        : !user.viewedBy && ownSdi(user, r) && can("reassign", item.status)
+          ? await hallSupportTargets(db, { niat_id: item.niatId, sdi_id: item.sdiId })
+          : [],
+    reassignReason: !approver && ownSdi(user, r),
   };
   return {
     item,
@@ -956,10 +985,11 @@ export async function decide(user: SessionUser, id: string, decision: "approve" 
   });
 }
 
-async function notifyHandover(db: Db, to: string, actor: Person, niatId: string, requestId: string) {
+async function notifyHandover(db: Db, to: string, actor: Person, niatId: string, requestId: string, reason = "") {
   if (actor.kind !== "staff") return;
   const who = await studentLabel(db, niatId);
-  await notify(db, [to], actor, `Request handed to you: ${who}`, `${actor.user.name} handed the interaction request of ${who} to you. It's in your queue as Ready.\n\n${OPEN_PAGE} → Upcoming to pick it up.`, requestLink(requestId));
+  const why = reason.trim() ? `\n\nReason: ${reason.trim()}` : "";
+  await notify(db, [to], actor, `Request handed to you: ${who}`, `${actor.user.name} handed the interaction request of ${who} to you. It's in your queue as Ready.${why}\n\n${OPEN_PAGE} → Upcoming to pick it up.`, requestLink(requestId));
 }
 
 /**
@@ -1003,23 +1033,46 @@ export async function remindSdi(user: SessionUser, id: string): Promise<Done> {
   });
 }
 
-/** Hands a waiting request to someone else in the team (Senior SDI or admin), before anyone starts it. */
-export async function reassign(user: SessionUser, id: string, to: string): Promise<Done> {
+/**
+ * Hands a waiting request to someone else, before anyone starts it:
+ *   * the Senior SDI or an admin: to any active POC (a reason is optional);
+ *   * the request's own SDI: to a support instructor of the student's hall, with a reason (5+ characters).
+ *     Their Senior SDI gets a message saying who, to whom and why.
+ * The reason is kept in the request's assignment history and its timeline, and sent to the new SDI.
+ */
+export async function reassign(user: SessionUser, id: string, to: string, reason = ""): Promise<Done> {
   const blocked = staffGuard(user);
   if (blocked) return blocked;
   return tx({ kind: "staff", user }, async (db) => {
     const r = await lock(db, user, id);
-    if (!isApprover(user, r)) stop("FORBIDDEN", "Only the Senior SDI or an admin can hand a request over.");
+    const approver = isApprover(user, r);
+    const sdi = !approver && ownSdi(user, r);
+    if (!approver && !sdi) stop("FORBIDDEN", "Only the request's SDI (to their hall's support instructor), the Senior SDI or an admin can hand a request over.");
     if (!can("reassign", r.status)) stop("BAD_STATE", "Only waiting requests can be handed over.");
-    await because(db, `Handed over by ${user.name}`);
-    const targets = await reassignTargets(db, user, r);
-    const target = targets.find((t) => t.id === to) ?? stop("INVALID", "Pick someone from your team.");
+    const why = reason.trim();
+    if (why.length > 500) stop("INVALID", "The reason is too long (max 500 characters).");
+    if (sdi && why.length < 5) stop("INVALID", "Give a reason for handing this request over (at least 5 characters).");
+    await because(db, why ? `Handed over by ${user.name}: ${why}` : `Handed over by ${user.name}`);
+    const targets = sdi ? await hallSupportTargets(db, r) : await reassignTargets(db, user, r);
+    const target = targets.find((t) => t.id === to) ?? stop("INVALID", sdi ? "Pick a support instructor of the student's hall." : "Pick someone from your team.");
     const t = (await activeStaff(db)).find((s) => s.id === target.id)!;
     const senior = t.role === "senior_instructor" ? t.id : (t.seniorId ?? null);
     await db.query("UPDATE core.interaction_requests SET sdi_id = $2::bigint, senior_id = $3::bigint, slot_id = NULL WHERE id = $1::bigint", [id, t.id, senior]);
     await releaseSeat(db, r.slot_id);
-    await event(db, id, { kind: "staff", user }, "reassignment", `Handed to ${t.name}`, false);
-    await notifyHandover(db, t.id, { kind: "staff", user }, r.niat_id, id);
+    await event(db, id, { kind: "staff", user }, "reassignment", `Handed to ${t.name}${why ? ` · Reason: ${why}` : ""}`, false);
+    await notifyHandover(db, t.id, { kind: "staff", user }, r.niat_id, id, why);
+    // The SDI handed it over themselves: their Senior SDI hears about it (no approval needed).
+    if (sdi && r.senior_id && r.senior_id !== t.id) {
+      const who = await studentLabel(db, r.niat_id);
+      await notify(
+        db,
+        [r.senior_id],
+        { kind: "staff", user },
+        `Request handed over: ${who}`,
+        `${user.name} handed the interaction request of ${who} to ${t.name} (support instructor of the student's hall).\n\nReason: ${why}`,
+        requestLink(id),
+      );
+    }
     return { ok: true as const, message: `Handed to ${t.name}.` };
   });
 }

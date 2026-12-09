@@ -148,7 +148,10 @@ export type Allowed = {
   remind: boolean;
   /** Admins and super admins: delete the request (and its history). */
   delete: boolean;
+  /** Who it can be handed to: for the Senior SDI or an admin, any active POC; for the request's own SDI, the support instructors of the student's hall. */
   reassignTo: { id: string; name: string }[];
+  /** Handing over needs a reason (the request's own SDI handing it to their hall's support instructor). */
+  reassignReason: boolean;
 };
 
 /** One row of a Senior SDI's team overview. */

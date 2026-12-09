@@ -81,11 +81,11 @@ export async function decideAction(requestId: string, decision: string, reason: 
   return after(data.decide(s.user, parsed.data.id, parsed.data.decision, parsed.data.reason, parsed.data.to));
 }
 
-export async function reassignAction(requestId: string, to: string): Promise<Done> {
+export async function reassignAction(requestId: string, to: string, reason = ""): Promise<Done> {
   const s = await staff();
   if (s.blocked) return s.blocked;
   if (!id.safeParse(requestId).success || !id.safeParse(to).success) return bad("Pick who takes it.");
-  return after(data.reassign(s.user, requestId, to));
+  return after(data.reassign(s.user, requestId, to, typeof reason === "string" ? reason.slice(0, 500) : ""));
 }
 
 export async function remindAction(requestId: string): Promise<Done> {
