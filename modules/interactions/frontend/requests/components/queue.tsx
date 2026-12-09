@@ -544,7 +544,7 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
               <BellRing /> Remind {item.sdiName}
             </Button>
           ) : null}
-          {allowed.reassignTo.length && (item.status === "requested" || item.status === "ready" || item.status === "postponed") ? (
+          {(allowed.reassignTo.length || allowed.reassignHint) && (item.status === "requested" || item.status === "ready" || item.status === "postponed") ? (
             <Button variant="outline" aria-expanded={panel === "reassign"} onClick={() => setPanel(panel === "reassign" ? "" : "reassign")}>
               <UserRoundCog /> Hand to someone else
             </Button>
@@ -571,7 +571,7 @@ function Detail({ detail, onClose }: { detail: RequestDetail; onClose: () => voi
           <DecideForm item={item} targets={allowed.reassignTo} pending={pending} onSubmit={(d, reason, to) => run(() => decideAction(item.id, d, reason, to))} onCancel={() => setPanel("")} />
         ) : null}
         {panel === "reassign" ? (
-          <ReassignForm targets={allowed.reassignTo} needsReason={allowed.reassignReason} pending={pending} onSubmit={(to, why) => run(() => reassignAction(item.id, to, why))} onCancel={() => setPanel("")} />
+          <ReassignForm targets={allowed.reassignTo} needsReason={allowed.reassignReason} hint={allowed.reassignHint} pending={pending} onSubmit={(to, why) => run(() => reassignAction(item.id, to, why))} onCancel={() => setPanel("")} />
         ) : null}
         {panel === "feedback" ? <FeedbackForm pending={pending} onSubmit={(tag, msg, note) => run(() => feedbackAction(item.id, tag, msg, note))} onCancel={() => setPanel("")} /> : null}
         {panel === "note" ? <NoteForm pending={pending} onSubmit={(msg) => run(() => noteAction(item.id, msg))} onCancel={() => setPanel("")} /> : null}
@@ -774,12 +774,15 @@ function DecideForm({
 function ReassignForm({
   targets,
   needsReason,
+  hint,
   pending,
   onSubmit,
   onCancel,
 }: {
   targets: { id: string; name: string }[];
   needsReason: boolean;
+  /** Nobody to hand it to, and why (no Support POC for the student's hall). */
+  hint: string | null;
   pending: boolean;
   onSubmit: (to: string, reason: string) => void;
   onCancel: () => void;
@@ -787,6 +790,20 @@ function ReassignForm({
   const [to, setTo] = useState("");
   const [reason, setReason] = useState("");
   const short = needsReason && reason.trim().length < 5;
+  if (!targets.length && hint) {
+    return (
+      <FormBox title="Hand to the hall's support instructor">
+        <p role="status" className="rounded-lg border border-warning-border bg-warning-soft px-3 py-2 text-[13px] text-warning">
+          {hint}
+        </p>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={onCancel}>
+            Close
+          </Button>
+        </div>
+      </FormBox>
+    );
+  }
   return (
     <FormBox title={needsReason ? "Hand to the hall's support instructor" : "Hand to someone else"}>
       <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">

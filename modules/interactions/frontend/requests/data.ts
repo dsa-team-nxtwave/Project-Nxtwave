@@ -607,6 +607,13 @@ async function hallSupportTargets(db: Db, r: { niat_id: string; sdi_id: string }
   return rows.map(({ id, name, hall }) => ({ id, name: `${name} (support, ${hall})` }));
 }
 
+/** The student's college and hall ("BITS · Hall 2"), to say which hall has no Support POC. */
+async function studentHall(db: Db, niatId: string): Promise<string> {
+  const { rows } = await db.query<{ college: string | null; hall: string | null }>("SELECT college, hall FROM core.students WHERE upper(niat_id) = upper($1)", [niatId]);
+  const r = rows[0];
+  return r?.hall?.trim() ? `${r.college ?? ""} · ${r.hall}`.replace(/^ · /, "") : "";
+}
+
 /** The request's own SDI (not as its approver), who may hand it to their hall's support instructor with a reason. */
 const ownSdi = (user: SessionUser, r: { sdi_id: string; senior_id: string | null }) =>
   user.role === "instructor" && r.sdi_id === user.id && !isApprover(user, r);
@@ -670,7 +677,15 @@ export async function getRequest(user: SessionUser, id: string): Promise<Request
           ? await hallSupportTargets(db, { niat_id: item.niatId, sdi_id: item.sdiId })
           : [],
     reassignReason: !approver && ownSdi(user, r),
+    reassignHint: null,
   };
+  // The SDI's own waiting request with nobody to hand it to: say why, instead of hiding the button.
+  if (allowed.reassignReason && !user.viewedBy && can("reassign", item.status) && !allowed.reassignTo.length) {
+    const hall = await studentHall(db, item.niatId);
+    allowed.reassignHint = hall
+      ? `No Support POC is listed for ${hall} (see Instructor Status). An admin adds one in Staff; until then, ask your Senior SDI to hand it over.`
+      : "This student has no hall on record, so there is no Support POC to hand it to. Ask your Senior SDI to hand it over.";
+  }
   return {
     item,
     events: ev.map((e) => ({ id: e.id, at: iso(e.created_at)!, author: e.author_name, role: e.author_role, kind: e.kind, message: e.message, internal: e.internal })),

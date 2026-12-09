@@ -152,6 +152,8 @@ export type Allowed = {
   reassignTo: { id: string; name: string }[];
   /** Handing over needs a reason (the request's own SDI handing it to their hall's support instructor). */
   reassignReason: boolean;
+  /** The request's own SDI, waiting request, but nobody to hand it to (no Support POC for the hall): why, shown in place of the list. */
+  reassignHint: string | null;
 };
 
 /** One row of a Senior SDI's team overview. */
