@@ -99,7 +99,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
     );
   }
 
-  const [students, candidates, days] = await Promise.all([listBatches(user), topKCandidates(user), interactionDays()]);
+  const [students, candidates, days, structure] = await Promise.all([listBatches(user), topKCandidates(user), interactionDays(), getStructure()]);
   const first = batchByKey(typeof params.batch === "string" ? params.batch : undefined)?.n ?? 1;
   return (
     <>
@@ -111,6 +111,7 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
         canAdd={user.role !== "success_coach"}
         me={user.name}
         initialBatch={first}
+        topicOrder={structure.levels.flatMap((l) => l.topics.map((t) => `${l.level}|${t.name}`))}
       />
     </>
   );

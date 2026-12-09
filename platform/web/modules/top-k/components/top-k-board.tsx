@@ -328,6 +328,7 @@ export function TopKBoard({
   canAdd,
   me,
   initialBatch = 1,
+  topicOrder = [],
 }: {
   rows: TopKRow[];
   candidates: TopKRow[];
@@ -335,6 +336,8 @@ export function TopKBoard({
   canAdd: boolean;
   me: string;
   initialBatch?: BatchNo;
+  /** "level|topic" keys in roadmap order: the topic filter lists L0's topics first, each level in roadmap order. */
+  topicOrder?: string[];
 }) {
   // Everyone sees every batch; what they may change is scoped (editsAll: senior instructors and admins).
   const [batch, setBatchTab] = useState<BatchNo>(initialBatch);
@@ -358,7 +361,14 @@ export function TopKBoard({
   const instructors = [...new Set(rows.map((s) => s.instructor))].sort();
   const quietOn = !!(quietFrom || quietTo);
   const quiet = (s: TopKRow) => !quietOn || !s.interactionDays.some((d) => (!quietFrom || d >= quietFrom) && (!quietTo || d <= quietTo));
-  const topics = [...new Set(rows.map((s) => s.topic))].sort();
+  // Topic filter: one choice per level and topic ("level|topic"), by level, then roadmap order (topics not on the roadmap last, A–Z).
+  const topicKey = (s: TopKRow) => `${s.level}|${s.topic}`;
+  const keyLevel = (k: string) => Number(k.slice(0, k.indexOf("|")));
+  const keyTopic = (k: string) => k.slice(k.indexOf("|") + 1);
+  const roadmap = (k: string) => topicOrder.indexOf(k) + 1 || Infinity;
+  const topics = [...new Set(rows.filter((s) => s.topic).map(topicKey))].sort(
+    (a, b) => keyLevel(a) - keyLevel(b) || roadmap(a) - roadmap(b) || keyTopic(a).localeCompare(keyTopic(b)),
+  );
   const attOk = (s: TopKRow) =>
     att === "" || (att === "none" ? s.attendance30d === null : s.attendance30d !== null && (att === "below" ? s.attendance30d < 75 : s.attendance30d >= 75));
   const match = searchMatcher(q);
@@ -366,7 +376,7 @@ export function TopKBoard({
     (s) =>
       (!instructor || s.instructor === instructor) &&
       (level === "" || s.level === Number(level)) &&
-      (!topic || s.topic === topic) &&
+      (!topic || topicKey(s) === topic) &&
       attOk(s) &&
       quiet(s) &&
       match(s.name, s.niatId, s.instructor, s.section, s.college, s.topic),
@@ -455,7 +465,7 @@ export function TopKBoard({
                 <option value="">All topics</option>
                 {topics.map((t) => (
                   <option key={t} value={t}>
-                    {t} ({rows.filter((s) => s.topic === t).length})
+                    L{keyLevel(t)} - {keyTopic(t)} ({rows.filter((s) => topicKey(s) === t).length})
                   </option>
                 ))}
               </select>
