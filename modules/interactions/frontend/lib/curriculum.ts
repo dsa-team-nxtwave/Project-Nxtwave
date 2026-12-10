@@ -10,7 +10,8 @@ Date : 16 Nov 2026
 
 export const LEVELS = Array.from({ length: 8 }, (_, index) => `Level ${index}`);
 
-// Level 0: topic and step dropdowns offer the same subtopics. Every student starts at Level 0 / Introduction / Introduction.
+// Level 0: one topic, Programming Basics; its subtopics are also its steps. Every student starts at Level 0 /
+// Programming Basics / Introduction.
 const LEVEL_0_ITEMS = ['Introduction', 'Data Types', 'If else', 'Loops', 'Traversal', 'Time & Space Complexity analysis', 'Pattern Questions'];
 
 const STEPS_UP_TO_MEDIUM = [
@@ -26,7 +27,7 @@ const STEPS_UP_TO_MEDIUM = [
 export const BASE_STEP_SEQUENCE = [...STEPS_UP_TO_MEDIUM, '4.1 hard standard question', '4.2 hard tweaked question'];
 
 export const LEVEL_TOPIC_MAP: Record<string, string[]> = {
-  'Level 0': LEVEL_0_ITEMS,
+  'Level 0': ['Programming Basics'],
   'Level 1': ['Maths', 'STL', 'Arrays', 'String'], // "Array - Basics" merged into Arrays (2026-10-14)
   'Level 2': ['Recursion - Basics', 'Sorting', 'Binary Search'],
   'Level 3': ['Two pointers / Sliding window', 'Greedy Algorithms'],
@@ -41,6 +42,7 @@ export const ALL_TOPICS = Array.from(new Set(Object.values(LEVEL_TOPIC_MAP).flat
 // Subtopics, in teaching order, keyed by "Level N|Topic". Each subtopic has its own run of steps, so changing the
 // subtopic restarts the step. Topics not listed have no subtopics yet (the dropdown shows "—").
 const SUBTOPIC_MAP: Record<string, string[]> = {
+  'Level 0|Programming Basics': LEVEL_0_ITEMS,
   'Level 1|Maths': ['Digit Manipulation', 'LCM & GCD', 'Prime Numbers', 'Fast Exponentiation'],
   'Level 1|STL': ['Set / Unordered Set', 'Map / Unordered Map', 'Stack', 'Queue'],
   'Level 1|Arrays': ['Array Traversal', 'Prefix & Suffix sum', "Kadane's Algo", 'Array Adhoc', 'Array + Map / Set'],

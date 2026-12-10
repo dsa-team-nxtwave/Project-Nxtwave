@@ -68,8 +68,8 @@ CREATE TABLE IF NOT EXISTS students (
   CONSTRAINT students_match_consistent CHECK ((instructor_match = 'matched') = (instructor_id IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS students_instructor_idx ON students (instructor_id);
--- New students start at Level 0 / Introduction / Introduction.
-ALTER TABLE students ALTER COLUMN current_topic SET DEFAULT 'Introduction';
+-- New students start at Level 0 / Programming Basics (step Introduction; the subtopic is set at their first interaction).
+ALTER TABLE students ALTER COLUMN current_topic SET DEFAULT 'Programming Basics';
 ALTER TABLE students ALTER COLUMN status SET DEFAULT 'Pending Evaluation';
 -- Subtopic within the current topic (lib/multiLevelCurriculum.ts); NULL for topics without subtopics.
 ALTER TABLE students ADD COLUMN IF NOT EXISTS current_subtopic TEXT;

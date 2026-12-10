@@ -60,7 +60,11 @@ export function topicSteps(s: Structure, level: number, topic: string | undefine
 
 /** A student's step sequence on a topic (Student page progress), from the fixed long step names. */
 export function studentSteps(s: Structure, level: number, topic: string | undefined | null): string[] {
-  if (level === 0) return topicNames(s, 0);
+  // Level 0 has no numbered steps: the steps are the topic's subtopics (Programming Basics › Introduction …).
+  if (level === 0) {
+    const subs = subtopicNames(s, 0, topic);
+    return subs.length ? subs : topicNames(s, 0);
+  }
   const max = findTopic(s, level, topic)?.maxStep;
   return BASE_STEP_SEQUENCE.filter((name) => !max || stepRank(name.split(" ")[0]) <= stepRank(max));
 }
@@ -79,7 +83,7 @@ export function structureFromCode(): Structure {
         id: `${level}|${topic}`,
         name: topic,
         maxStep: level === 1 ? "3.2" : null,
-        required: !(level === 0 && (topic === "Introduction" || topic === "Data Types")),
+        required: true,
         archived: false,
         subtopics: getSubtopicOptions(name, topic).map((sub) => ({ id: `${level}|${topic}|${sub}`, name: sub, archived: false })),
       })),

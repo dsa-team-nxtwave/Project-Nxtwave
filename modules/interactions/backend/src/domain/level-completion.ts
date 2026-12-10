@@ -1,6 +1,6 @@
 // Ported from Instructor_Evaluation lib/levelCompletion.ts.
 
-import { LEVELS, getRequiredTopics, getSubtopicOptions } from './curriculum.ts';
+import { LEVELS, getRequiredSubtopics, getRequiredTopics } from './curriculum.ts';
 
 // What a level conversion means (decided 2026-10-13). Applied in SQL in getLevelConversions (db/queries.ts).
 //  - From STRICT_RULE_FROM: a student has converted from Level N once every required topic of Level N has its own
@@ -25,6 +25,7 @@ export function requiredTopics(level: string): string[] {
 export function requiredTopicsByLevelNumber(): Record<string, Array<{ topic: string; subtopics: string[] }>> {
   return Object.fromEntries(LEVELS.map((level) => [
     level.replace(/^Level\s+/, ''),
-    requiredTopics(level).map((topic) => ({ topic, subtopics: getSubtopicOptions(level, topic) })),
+    // Only the subtopics that count (Level 0's Introduction and Data Types don't).
+    requiredTopics(level).map((topic) => ({ topic, subtopics: getRequiredSubtopics(level, topic) })),
   ]));
 }

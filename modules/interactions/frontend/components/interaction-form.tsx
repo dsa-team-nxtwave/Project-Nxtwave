@@ -52,19 +52,16 @@ export type FormStudent = {
 };
 
 /**
- * What is recorded for each subtopic covered (or the topic, when it has no subtopics). Several subtopics taken in
- * one sitting share the transcript, but each has its own outcome, rating and feedback and is saved as its own
- * interaction (user, 9 Dec 2026).
+ * What is recorded for each subtopic covered (or the topic, when it has no subtopics): its questions, outcome and
+ * rating. Several subtopics taken in one sitting share the transcript, the remarks, performed well, improvement
+ * areas and action items; each subtopic is still saved as its own interaction, so one sitting of 4 subtopics counts
+ * as 4 interactions (user, 10 Dec 2026).
  */
 type ItemFields = {
   status: InteractionStatus;
   rating: number;
   offRoadmap: string[];
   tweakedQuestions: string;
-  remarks: string;
-  performedWell: string;
-  improvementAreas: string;
-  actionItems: string;
 };
 
 const blankItem = (): ItemFields => ({
@@ -72,14 +69,14 @@ const blankItem = (): ItemFields => ({
   rating: 3,
   offRoadmap: [],
   tweakedQuestions: "",
-  remarks: "",
-  performedWell: "",
-  improvementAreas: "",
-  actionItems: "",
 });
 
+/** The feedback written once for the whole sitting (every subtopic's interaction gets the same). */
+const FEEDBACK = ["remarks", "performedWell", "improvementAreas", "actionItems"] as const;
+type Feedback = Record<(typeof FEEDBACK)[number], string>;
+
 /** Fields checked per subtopic: their errors are keyed "<subtopic>:<field>". */
-const ITEM_ERRORS = new Set(["subtopics", "stepsReached", "status", "rating", "questions", "tweakedQuestions", "remarks", "performedWell", "improvementAreas", "actionItems"]);
+const ITEM_ERRORS = new Set(["subtopics", "stepsReached", "status", "rating", "questions", "tweakedQuestions"]);
 
 type Fields = {
   date: string;
@@ -95,19 +92,30 @@ type Fields = {
   transcriptText: string;
   /** Code room used during this interaction (attached when saved), "" for none. */
   roomId: string;
-};
+} & Feedback;
 
 const levelName = (n: number) => `Level ${n}`;
 
-/** Drafts saved before the details were per subtopic hold one set of them: it goes to the first item picked. */
-function fromDraft(d: Partial<Fields> & Partial<ItemFields>): Partial<Fields> {
-  const { status, rating, offRoadmap, tweakedQuestions, remarks, performedWell, improvementAreas, actionItems, ...rest } = d;
-  if (rest.items) return rest;
-  const legacy = Object.fromEntries(
-    Object.entries({ status, rating, offRoadmap, tweakedQuestions, remarks, performedWell, improvementAreas, actionItems }).filter(([, v]) => v !== undefined),
-  );
+/** A draft as stored in this browser by any version of the form. */
+type StoredDraft = Partial<Omit<Fields, "items">> & Partial<ItemFields> & { items?: Record<string, Partial<ItemFields> & Partial<Feedback>> };
+
+/**
+ * Drafts from older versions of the form: one set of outcome/rating goes to the first item picked, and feedback
+ * written per subtopic (9–10 Dec 2026) becomes the shared feedback (the first one filled in).
+ */
+function fromDraft(d: StoredDraft): Partial<Fields> {
+  const { status, rating, offRoadmap, tweakedQuestions, items: storedItems, ...rest } = d;
+  const stored = Object.values(storedItems ?? {});
+  const feedback = Object.fromEntries(FEEDBACK.map((k) => [k, rest[k] || stored.map((it) => it[k]).find((v) => v?.trim()) || ""])) as Feedback;
+  if (storedItems) {
+    const items = Object.fromEntries(
+      Object.entries(storedItems).map(([name, it]) => [name, { ...blankItem(), status: it.status ?? "In Progress", rating: it.rating ?? 3, offRoadmap: it.offRoadmap ?? [], tweakedQuestions: it.tweakedQuestions ?? "" }]),
+    );
+    return { ...rest, ...feedback, items };
+  }
+  const legacy = Object.fromEntries(Object.entries({ status, rating, offRoadmap, tweakedQuestions }).filter(([, v]) => v !== undefined));
   const first = rest.subtopics?.[0] ?? rest.topics?.[0];
-  return { ...rest, items: first && Object.keys(legacy).length ? { [first]: { ...blankItem(), ...legacy } } : {} };
+  return { ...rest, ...feedback, items: first && Object.keys(legacy).length ? { [first]: { ...blankItem(), ...legacy } } : {} };
 }
 
 function blankFields(student: FormStudent | undefined, today: string, takenBy: string): Fields {
@@ -119,6 +127,10 @@ function blankFields(student: FormStudent | undefined, today: string, takenBy: s
     subtopics: student?.subtopic ? [student.subtopic] : [],
     picked: [],
     items: {},
+    remarks: "",
+    performedWell: "",
+    improvementAreas: "",
+    actionItems: "",
     meetRecording: "",
     transcriptUrl: "",
     transcriptText: "",
@@ -506,7 +518,7 @@ export function InteractionForm({
   useEffect(() => {
     if (!draftKey || loadedKey.current === draftKey) return;
     loadedKey.current = draftKey;
-    const draft = loadInteractionDraft<Fields & Partial<ItemFields>>(draftKey);
+    const draft = loadInteractionDraft<StoredDraft>(draftKey);
     setF(draft ? { ...freshFields(), ...fromDraft(draft.fields), date: today, ...(fixedTakenBy ? { takenBy: fixedTakenBy } : {}) } : freshFields());
     setDraftNotice(draft ? new Date(draft.savedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : null);
     setErrors({});
@@ -600,7 +612,8 @@ export function InteractionForm({
     const result = parseSheetRow(pasteText, topicOptions, today);
     const v = result.values;
     setF((prev) => {
-      // The row's details go to every subtopic picked (or to the row's topic, when it names a new one).
+      // The row's outcome, rating and questions go to every subtopic picked (or to the row's topic, when it names a
+      // new one); its feedback is the sitting's.
       const targets: CoveredItem[] = v.topics?.length ? [{ topic: v.topics[0], subtopic: null }] : covered.length ? covered : prev.topics.map((t) => ({ topic: t, subtopic: null }));
       const items = { ...prev.items };
       for (const c of targets) {
@@ -610,10 +623,6 @@ export function InteractionForm({
           status: v.status ?? it.status,
           rating: v.rating ?? it.rating,
           tweakedQuestions: [it.tweakedQuestions, v.questionsAsked, v.tweakedQuestions].filter(Boolean).join("\n"),
-          remarks: v.remarks ?? it.remarks,
-          performedWell: v.performedWell ?? it.performedWell,
-          improvementAreas: v.improvementAreas ?? it.improvementAreas,
-          actionItems: v.actionItems ?? it.actionItems,
         };
       }
       return {
@@ -624,6 +633,10 @@ export function InteractionForm({
         topics: v.topics?.length ? [v.topics[0]] : prev.topics,
         subtopics: v.topics?.length ? [] : prev.subtopics,
         items,
+        remarks: v.remarks ?? prev.remarks,
+        performedWell: v.performedWell ?? prev.performedWell,
+        improvementAreas: v.improvementAreas ?? prev.improvementAreas,
+        actionItems: v.actionItems ?? prev.actionItems,
         meetRecording: v.meetRecording ?? prev.meetRecording,
       };
     });
@@ -646,13 +659,17 @@ export function InteractionForm({
       toast.error("Press Start Interaction first.");
       return;
     }
-    // Shared by every subtopic covered: the student, day, who took it and the transcript.
+    // Shared by every subtopic covered: the student, day, who took it, the feedback and the transcript.
     const common = {
       niatId,
       date: past ? pastDate : today,
       takenBy: f.takenBy,
       level: f.level,
       topics: f.topics,
+      remarks: f.remarks,
+      performedWell: f.performedWell,
+      improvementAreas: f.improvementAreas,
+      actionItems: f.actionItems,
       // One transcript link (the old recording and transcript links were the same thing); older drafts may hold it as transcriptUrl.
       meetRecording: f.meetRecording.trim() || f.transcriptUrl.trim(),
       transcriptUrl: "",
@@ -675,10 +692,6 @@ export function InteractionForm({
           ...it.offRoadmap.map((title) => ({ title, offRoadmap: true })),
         ],
         tweakedQuestions: it.tweakedQuestions,
-        remarks: it.remarks,
-        performedWell: it.performedWell,
-        improvementAreas: it.improvementAreas,
-        actionItems: it.actionItems,
       };
     });
     const errorKey = (c: CoveredItem, field: string) => (ITEM_ERRORS.has(field) ? `${itemName(c)}:${field}` : field);
@@ -728,7 +741,7 @@ export function InteractionForm({
     });
   }
 
-  /** One subtopic's (or topic's) questions, outcome, rating and feedback: saved as its own interaction. */
+  /** One subtopic's (or topic's) questions, outcome and rating: saved as its own interaction (with the shared feedback). */
   function renderItem(c: CoveredItem, i: number, multi: boolean) {
     const it = itemOf(c);
     const name = itemName(c);
@@ -831,29 +844,6 @@ export function InteractionForm({
               ))}
             </div>
           </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className={cn(label, "sm:col-span-2")}>
-            <span>Remarks<Req /></span>
-            <textarea rows={3} maxLength={4000} value={it.remarks} onChange={(e) => setItem(c, "remarks", e.target.value)} aria-invalid={!!err("remarks")} aria-describedby={id("remarks")} className={area} />
-            <FieldError id={id("remarks")} message={err("remarks")} />
-          </label>
-          <label className={label}>
-            <span>Performed well<Req /></span>
-            <textarea rows={2} maxLength={4000} value={it.performedWell} onChange={(e) => setItem(c, "performedWell", e.target.value)} aria-invalid={!!err("performedWell")} aria-describedby={id("well")} className={area} />
-            <FieldError id={id("well")} message={err("performedWell")} />
-          </label>
-          <label className={label}>
-            <span>Improvement areas<Req /></span>
-            <textarea rows={2} maxLength={4000} value={it.improvementAreas} onChange={(e) => setItem(c, "improvementAreas", e.target.value)} aria-invalid={!!err("improvementAreas")} aria-describedby={id("improve")} className={area} />
-            <FieldError id={id("improve")} message={err("improvementAreas")} />
-          </label>
-          <label className={cn(label, "sm:col-span-2")}>
-            <span>Action items<Req /></span>
-            <textarea rows={2} maxLength={4000} value={it.actionItems} onChange={(e) => setItem(c, "actionItems", e.target.value)} aria-invalid={!!err("actionItems")} aria-describedby={id("actions")} className={area} />
-            <FieldError id={id("actions")} message={err("actionItems")} />
-          </label>
         </div>
       </>
     );
@@ -1100,7 +1090,8 @@ export function InteractionForm({
 
           {covered.length > 1 ? (
             <p role="note" className="rounded-lg border border-primary/40 bg-primary/5 px-3 py-2 text-[13px]">
-              <b>{covered.length} subtopics:</b> fill each one&apos;s questions, outcome, rating and feedback below. Each is saved as its own interaction, with the same transcript.
+              <b>{covered.length} subtopics:</b> fill each one&apos;s questions, outcome and rating below. The remarks, feedback and transcript are written once for the
+              sitting. Each subtopic is saved as its own interaction ({covered.length} interactions).
             </p>
           ) : null}
           {covered.length ? (
@@ -1111,6 +1102,33 @@ export function InteractionForm({
               {missingSubs.length ? <p className="text-[13px] text-muted-foreground">Pick a subtopic of {missingSubs.join(" and ")} above to see its questions.</p> : null}
             </fieldset>
           )}
+
+          {/* Written once for the sitting: every subtopic's interaction gets the same. */}
+          <fieldset className="grid gap-3 rounded-lg border border-border p-4 sm:grid-cols-2">
+            <legend className="px-1.5 text-[13px] font-semibold">
+              Feedback{covered.length > 1 ? <span className="font-normal text-muted-foreground"> · for all {covered.length} subtopics</span> : null}
+            </legend>
+            <label className={cn(label, "sm:col-span-2")}>
+              <span>Remarks<Req /></span>
+              <textarea rows={3} maxLength={4000} value={f.remarks} onChange={(e) => set("remarks", e.target.value)} aria-invalid={!!errors.remarks} aria-describedby="err-remarks" className={area} />
+              <FieldError id="err-remarks" message={errors.remarks} />
+            </label>
+            <label className={label}>
+              <span>Performed well<Req /></span>
+              <textarea rows={2} maxLength={4000} value={f.performedWell} onChange={(e) => set("performedWell", e.target.value)} aria-invalid={!!errors.performedWell} aria-describedby="err-well" className={area} />
+              <FieldError id="err-well" message={errors.performedWell} />
+            </label>
+            <label className={label}>
+              <span>Improvement areas<Req /></span>
+              <textarea rows={2} maxLength={4000} value={f.improvementAreas} onChange={(e) => set("improvementAreas", e.target.value)} aria-invalid={!!errors.improvementAreas} aria-describedby="err-improve" className={area} />
+              <FieldError id="err-improve" message={errors.improvementAreas} />
+            </label>
+            <label className={cn(label, "sm:col-span-2")}>
+              <span>Action items<Req /></span>
+              <textarea rows={2} maxLength={4000} value={f.actionItems} onChange={(e) => set("actionItems", e.target.value)} aria-invalid={!!errors.actionItems} aria-describedby="err-actions" className={area} />
+              <FieldError id="err-actions" message={errors.actionItems} />
+            </label>
+          </fieldset>
 
           <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-4">
             <legend className="px-1.5 text-[13px] font-semibold">Transcript</legend>

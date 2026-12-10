@@ -83,9 +83,10 @@ export type LogManyResult =
   | { ok: false; error: string; fieldErrors?: Record<string, string>; saved?: number };
 
 /**
- * Several subtopics covered in one sitting (the same transcript): each is saved as its own interaction, with its
- * own questions, outcome, rating and feedback. Every one is checked before any is saved. The first carries the
- * interaction timing, the code room and the interaction request; the rest are saved on the same day.
+ * Several subtopics covered in one sitting: each is saved as its own interaction, with its own questions, outcome
+ * and rating, and the sitting's shared remarks, feedback and transcript (so N subtopics count as N interactions).
+ * Every one is checked before any is saved. The first carries the interaction timing, the code room and the
+ * interaction request; the rest are saved on the same day.
  */
 export async function logInteractions(payloads: unknown[], roomId?: string | null, requestId?: string | null, sessionId?: string | null, past = false): Promise<LogManyResult> {
   if (!Array.isArray(payloads) || payloads.length === 0) return { ok: false, error: "Nothing to save." };

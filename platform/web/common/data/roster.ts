@@ -201,7 +201,7 @@ async function loadRoster(today: string): Promise<RosterStudent[]> {
       coach: r.coach ?? "",
       poc: r.poc ?? "Not assigned",
       level: r.level ?? 0,
-      topic: r.topic || "Introduction",
+      topic: r.topic || "Programming Basics",
       subtopic: r.subtopic || null,
       step: r.step || "",
       attendance30d,

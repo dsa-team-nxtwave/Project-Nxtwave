@@ -65,8 +65,13 @@ export function standingSummary(roster: RosterStudent[]): StandingSummary {
   return { total: roster.length, counts, byLevel };
 }
 
-/** Moved past the very start: above Level 0, or past Introduction (topic or step) within Level 0. */
-const pastStart = (s: RosterStudent) => s.level > 0 || s.topic !== "Introduction" || (s.step !== "" && s.step !== "Introduction");
+/**
+ * Moved past the very start: above Level 0, or past Introduction within Level 0 (Programming Basics › Introduction;
+ * "Introduction" was a topic of its own before 20261216000001).
+ */
+const START = new Set(["", "Introduction"]);
+const pastStart = (s: RosterStudent) =>
+  s.level > 0 || !["Introduction", "Programming Basics"].includes(s.topic) || !START.has(s.subtopic ?? "") || !START.has(s.step);
 
 const signed = (n: number, unit = "") => `${n > 0 ? "+" : n < 0 ? "−" : "±"}${Math.abs(n)}${unit}`;
 const pctOf = (part: number, whole: number) => (whole ? Math.round((part * 1000) / whole) / 10 : null);

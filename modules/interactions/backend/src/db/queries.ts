@@ -166,7 +166,9 @@ export async function updateStudentProgress(
   }
   const subtopicChanged = subtopic !== (current.currentSubtopic ?? null);
 
-  const step = patch.currentStep ?? (levelChanged || topicChanged || subtopicChanged ? coerceStep(level, topic, undefined) : coerceStep(level, topic, current.currentStep));
+  // Level 0 has no numbered steps: the step is the subtopic, so it follows the subtopic picked.
+  const level0Step = levelNumber(level) === 0 && subtopic ? subtopic : undefined;
+  const step = patch.currentStep ?? level0Step ?? (levelChanged || topicChanged || subtopicChanged ? coerceStep(level, topic, undefined) : coerceStep(level, topic, current.currentStep));
   if (!getStepOptionsForTopic(level, topic).includes(step)) throw new ValidationError(`Step "${step}" is not valid for ${topic}.`);
 
   // A level change is recorded in level_changes by a DB trigger; app.user_id tells it who made the change.
