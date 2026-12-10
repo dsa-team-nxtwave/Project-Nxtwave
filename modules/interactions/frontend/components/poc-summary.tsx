@@ -1,10 +1,12 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useResetWhenShown } from "@/common/lib/use-reset-when-shown";
+import { cn } from "@/common/lib/utils";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
+import { InstructorLink } from "@nxtone/interactions-ui/components/instructor-link";
 import { samePerson } from "@nxtone/interactions-ui/lib/types";
 
 /** One interaction, reduced to what the By person table counts. poc = the student's instructor when it was logged. */
@@ -12,15 +14,55 @@ export type PersonRow = { date: string; takenBy: string; poc: string };
 
 type Row = { name: string; took: number; ownTook: number; supportTook: number; studentsGot: number; byOthers: number };
 
+type SortKey = keyof Row;
+type Sort = { key: SortKey; dir: "asc" | "desc" };
+/** A first click sorts names A–Z and numbers highest first; the next click flips it. */
+const firstDir = (key: SortKey) => (key === "name" ? "asc" : "desc");
+
 const n = (v: number) => v.toLocaleString("en-IN");
 const field =
   "h-9 rounded-lg border border-input bg-card px-2.5 text-[13px] text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
+
+/** A column heading that sorts the table; aria-sort says how it is sorted now. */
+function SortTh({
+  k,
+  sort,
+  onSort,
+  className,
+  rowSpan,
+  children,
+}: {
+  k: SortKey;
+  sort: Sort | null;
+  onSort: (k: SortKey) => void;
+  className: string;
+  rowSpan?: number;
+  children: React.ReactNode;
+}) {
+  const dir = sort?.key === k ? sort.dir : null;
+  const Icon = !dir ? ArrowUpDown : dir === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <th scope="col" rowSpan={rowSpan} aria-sort={dir ? (dir === "asc" ? "ascending" : "descending") : "none"} className={cn("border-b border-border font-semibold", className)}>
+      <button
+        type="button"
+        onClick={() => onSort(k)}
+        className={cn(
+          "-mx-1 inline-flex min-h-8 items-center gap-1 rounded-md px-1 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+          dir && "text-foreground",
+        )}
+      >
+        {children}
+        <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", !dir && "opacity-50")} />
+      </button>
+    </th>
+  );
+}
 
 /**
  * Per person: interactions they took (for their own students / as support for another POC's), and
  * interactions their students got (from them / from a support POC). Its own From–To (starting from,
  * and following, the page's dates) and a name search filter it right here, without reloading.
- * Clicking a number filters the whole page to that person.
+ * Every column heading sorts. Clicking a number filters the whole page to that person.
  */
 export function PocSummary({
   rows,
@@ -44,6 +86,9 @@ export function PocSummary({
   const [from, setFrom] = useState(pageFrom);
   const [to, setTo] = useState(pageTo);
   const [name, setName] = useState("");
+  // Not sorted yet: the busiest first (taken + their students got).
+  const [sort, setSort] = useState<Sort | null>(null);
+  const onSort = (key: SortKey) => setSort({ key, dir: sort?.key === key ? (sort.dir === "asc" ? "desc" : "asc") : firstDir(key) });
   useResetWhenShown(() => {
     setFrom(pageFrom);
     setTo(pageTo);
@@ -71,7 +116,11 @@ export function PocSummary({
   const words = name.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const list = [...people.values()]
     .filter((r) => (!only || r.name === only) && words.every((w) => r.name.toLowerCase().includes(w)))
-    .sort((a, b) => b.took + b.studentsGot - (a.took + a.studentsGot) || a.name.localeCompare(b.name));
+    .sort((a, b) => {
+      if (!sort) return b.took + b.studentsGot - (a.took + a.studentsGot) || a.name.localeCompare(b.name);
+      const by = sort.key === "name" ? a.name.localeCompare(b.name) : a[sort.key] - b[sort.key];
+      return (sort.dir === "asc" ? by : -by) || a.name.localeCompare(b.name);
+    });
 
   const link = (changes: Record<string, string | null>) => withParams("/interactions", params, changes);
   const cell = "border-b border-muted px-3 py-2 text-right tabular";
@@ -115,23 +164,35 @@ export function PocSummary({
             {/* Each header cell gets the background: with border-collapse, the sticky <thead>'s own background doesn't cover scrolled rows. */}
             <thead className="sticky top-0 z-10 text-xs text-muted-foreground [&_th]:bg-surface-subtle">
               <tr>
-                <th scope="col" rowSpan={2} className="border-b border-border py-2 pr-3 pl-5 text-left align-bottom font-semibold">Instructor</th>
+                <SortTh k="name" sort={sort} onSort={onSort} rowSpan={2} className="py-2 pr-3 pl-5 text-left align-bottom">
+                  Instructor
+                </SortTh>
                 <th scope="colgroup" colSpan={3} className="border-b border-l border-border px-3 pt-2 pb-1 text-center font-semibold">Interactions taken</th>
                 <th scope="colgroup" colSpan={2} className="border-b border-l border-border px-3 pt-2 pb-1 pr-5 text-center font-semibold">Interactions their students got (as POC)</th>
               </tr>
               <tr>
-                <th scope="col" className="border-b border-l border-border px-3 py-1.5 text-right font-semibold">Total</th>
-                <th scope="col" className="border-b border-border px-3 py-1.5 text-right font-semibold">For own students</th>
-                <th scope="col" className="border-b border-border px-3 py-1.5 text-right font-semibold">As support (other POC&apos;s students)</th>
-                <th scope="col" className="border-b border-l border-border px-3 py-1.5 text-right font-semibold">Total</th>
-                <th scope="col" className="border-b border-border py-1.5 pr-5 pl-3 text-right font-semibold">Taken by another instructor</th>
+                <SortTh k="took" sort={sort} onSort={onSort} className="border-l px-3 py-1.5 text-right">
+                  Total
+                </SortTh>
+                <SortTh k="ownTook" sort={sort} onSort={onSort} className="px-3 py-1.5 text-right">
+                  For own students
+                </SortTh>
+                <SortTh k="supportTook" sort={sort} onSort={onSort} className="px-3 py-1.5 text-right">
+                  As support (other POC&apos;s students)
+                </SortTh>
+                <SortTh k="studentsGot" sort={sort} onSort={onSort} className="border-l px-3 py-1.5 text-right">
+                  Total
+                </SortTh>
+                <SortTh k="byOthers" sort={sort} onSort={onSort} className="py-1.5 pr-5 pl-3 text-right">
+                  Taken by another instructor
+                </SortTh>
               </tr>
             </thead>
             <tbody>
               {list.map((r) => (
                 <tr key={r.name} className={current.includes(r.name) ? "bg-accent/60" : undefined}>
                   <th scope="row" className="border-b border-muted py-2 pr-3 pl-5 text-left font-semibold">
-                    {r.name}
+                    <InstructorLink name={r.name} />
                     {current.includes(r.name) ? <span className="ml-2 text-xs font-medium text-accent-strong">· filtered</span> : null}
                   </th>
                   <td className={`${cell} border-l border-l-border`}>

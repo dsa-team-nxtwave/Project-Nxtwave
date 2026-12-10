@@ -10,6 +10,7 @@ import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/common/lib/utils";
 import { dayLabel } from "@/common/lib/range";
+import { InstructorLink } from "@nxtone/interactions-ui/components/instructor-link";
 import { isSupport, STATUS_LABEL, type Interaction } from "@nxtone/interactions-ui/lib/types";
 
 const n = (v: number) => v.toLocaleString("en-IN");
@@ -35,7 +36,7 @@ export function InteractionsByDay({
   days,
   rows,
   dayHref,
-  linkStudents = false,
+  canOpenStudent = () => false,
   heading = true,
 }: {
   /** Every day in the chosen dates, latest first. */
@@ -44,7 +45,8 @@ export function InteractionsByDay({
   rows: Interaction[];
   /** The full list for one day, with the page's filters. */
   dayHref: (day: string) => string;
-  linkStudents?: boolean;
+  /** Whether the viewer may open this student's profile (their name then links to it). */
+  canOpenStudent?: (niatId: string) => boolean;
   /** Its own "Day by day" heading (off when a collapsible bar above already says it). */
   heading?: boolean;
 }) {
@@ -119,7 +121,7 @@ export function InteractionsByDay({
                       {list.map((it) => (
                         <tr key={it.id} className="border-t border-muted">
                           <td className="py-1.5 pr-3">
-                            {linkStudents ? (
+                            {canOpenStudent(it.niatId) ? (
                               <Link href={`/students/${it.niatId}`} className="font-medium text-foreground hover:text-primary">
                                 {it.studentName}
                               </Link>
@@ -133,10 +135,10 @@ export function InteractionsByDay({
                             {it.subtopics.length ? <span className="text-muted-foreground"> › {it.subtopics.join(", ")}</span> : null}
                           </td>
                           <td className="px-3 py-1.5">
-                            {it.takenBy}
+                            <InstructorLink name={it.takenBy} />
                             {isSupport(it) ? <span className="ml-1.5 text-warning">· support</span> : null}
                           </td>
-                          <td className="px-3 py-1.5">{it.pocAtTime || "—"}</td>
+                          <td className="px-3 py-1.5"><InstructorLink name={it.pocAtTime} /></td>
                           <td className={cn("px-3 py-1.5 font-medium", STATUS_TONE[it.status])}>{STATUS_LABEL[it.status]}</td>
                           <td className="py-1.5 pl-3 text-right tabular">{it.rating}/5</td>
                         </tr>

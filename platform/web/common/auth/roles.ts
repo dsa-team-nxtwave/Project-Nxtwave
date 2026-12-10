@@ -71,8 +71,10 @@ export function isAdminRole(role: Role) {
 /**
  * "View as": admins and super admins may look at NxtOne exactly as someone ranked below them sees
  * it (admins: senior instructors, instructors, success coaches; super admins: also admins), read-only.
+ * Senior instructors may look as instructors only.
  */
 export function canViewAs(viewer: Role, target: Role) {
+  if (viewer === "senior_instructor") return target === "instructor";
   return isAdminRole(viewer) && ROLE_RANK[target] < ROLE_RANK[viewer];
 }
 

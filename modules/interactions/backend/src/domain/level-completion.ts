@@ -14,8 +14,7 @@ import { LEVELS, getRequiredSubtopics, getRequiredTopics } from './curriculum.ts
 // doesn't switch it to the new rule.
 export const STRICT_RULE_FROM = '2026-10-13T16:00:00+05:30';
 
-// Topics that count towards completing a level: live topics marked "counts" on the hub's Curriculum page
-// (Level 0's Introduction and Data Types never did).
+// Topics that count towards completing a level: live topics marked "counts" on the hub's Curriculum page.
 export function requiredTopics(level: string): string[] {
   return getRequiredTopics(level);
 }
@@ -25,7 +24,7 @@ export function requiredTopics(level: string): string[] {
 export function requiredTopicsByLevelNumber(): Record<string, Array<{ topic: string; subtopics: string[] }>> {
   return Object.fromEntries(LEVELS.map((level) => [
     level.replace(/^Level\s+/, ''),
-    // Only the subtopics that count (Level 0's Introduction and Data Types don't).
+    // Only the subtopics that count.
     requiredTopics(level).map((topic) => ({ topic, subtopics: getRequiredSubtopics(level, topic) })),
   ]));
 }

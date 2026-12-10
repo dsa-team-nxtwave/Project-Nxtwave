@@ -14,6 +14,7 @@ import { IntentLink } from "@/common/components/intent-link";
 import { Pager, usePages } from "@/common/components/pager";
 import { searchMatcher } from "@/common/lib/search";
 import { useState } from "react";
+import { InstructorLink } from "@nxtone/interactions-ui/components/instructor-link";
 
 /** One row of the Recent interactions table, only what it shows (RecentLogs builds these). */
 export type RecentRow = {
@@ -23,6 +24,8 @@ export type RecentRow = {
   ymd: string;
   niatId: string;
   studentName: string;
+  /** The viewer may open the student's profile: the name links to it. */
+  linkStudent: boolean;
   round: number;
   takenBy: string;
   /** The POC whose student this was, when someone else took it as support. */
@@ -43,18 +46,15 @@ const PAGE = 10;
 /** The table, ten rows a page with ‹ › (newest first), with its own search and date filter. */
 /**
  * `actions`: per row id, what to show at the end of the row (the page passes its Inspect button).
- * `linkStudents`: the student's name opens their profile (super admins, admins, senior instructors).
  * `own = false`: no search, date filter or ‹ › of its own; every row given is shown (the page filters and pages).
  */
 export function RecentLogsTable({
   rows,
   actions = {},
-  linkStudents = false,
   own = true,
 }: {
   rows: RecentRow[];
   actions?: Record<string, React.ReactNode>;
-  linkStudents?: boolean;
   own?: boolean;
 }) {
   const [q, setQ] = useState("");
@@ -156,7 +156,7 @@ export function RecentLogsTable({
               <tr key={it.id}>
                 <td className="border-b border-muted py-2.5 pr-2.5 pl-5 whitespace-nowrap text-sidebar-foreground">{it.date}</td>
                 <td className="border-b border-muted px-2.5 py-2.5">
-                  {linkStudents ? (
+                  {it.linkStudent ? (
                     <IntentLink href={`/students/${it.niatId}`} className="font-semibold hover:text-primary hover:underline">
                       {it.studentName}
                     </IntentLink>
@@ -164,14 +164,14 @@ export function RecentLogsTable({
                     <div className="font-semibold">{it.studentName}</div>
                   )}
                   <div className="text-xs text-muted-foreground">
-                    round {it.round} · {it.takenBy}
+                    round {it.round} · <InstructorLink name={it.takenBy} />
                   </div>
                   {it.supportFor ? (
                     <span
                       className="mt-1 inline-block max-w-full truncate rounded-md bg-warning-soft px-1.5 py-px align-top text-[11px] font-semibold text-warning"
                       title={`${it.takenBy} took it for ${it.supportFor}'s student`}
                     >
-                      Support for {it.supportFor}
+                      Support for <InstructorLink name={it.supportFor} className="hover:text-warning" />
                     </span>
                   ) : null}
                 </td>

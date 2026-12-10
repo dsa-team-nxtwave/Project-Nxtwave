@@ -6,16 +6,14 @@
 // set up (this service's own CI database), the roadmap below is used. Archived items are left out of every
 // list but still pass validation, so past interactions and students already on them stay valid.
 
-// A subtopic's `required`: whether it counts towards completing the level (Level 0's Introduction and Data Types don't).
+// A subtopic's `required`: whether it counts towards completing the level.
 type Topic = { name: string; maxStep: string | null; required: boolean; archived: boolean; subtopics: { name: string; archived: boolean; required: boolean }[] };
 type Roadmap = { levels: Map<number, Topic[]>; steps: { code: string; label: string; archived: boolean }[] };
 
 // Level 0: one topic, Programming Basics, whose subtopics are also the steps (Level 0 has no numbered steps). Every
-// student starts at Level 0 / Programming Basics / Introduction. Introduction and Data Types don't count towards
-// completing the level.
+// student starts at Level 0 / Programming Basics / Introduction.
 const LEVEL_0_TOPIC = 'Programming Basics';
 const LEVEL_0_ITEMS = ['Introduction', 'Data Types', 'If else', 'Loops', 'Traversal', 'Time & Space Complexity analysis', 'Pattern Questions'];
-const LEVEL_0_OPTIONAL = new Set(['Introduction', 'Data Types']);
 
 // A student's current step on a topic ("2.1 easy - standard question"). A topic's last step (max_step) cuts it short.
 export const BASE_STEP_SEQUENCE = [
@@ -64,7 +62,7 @@ function launchRoadmap(): Roadmap {
       maxStep: level === '1' ? '3.2' : null,
       required: true,
       archived: false,
-      subtopics: (LAUNCH_SUBTOPICS[`${level}|${name}`] ?? []).map((sub) => ({ name: sub, archived: false, required: !(level === '0' && LEVEL_0_OPTIONAL.has(sub)) })),
+      subtopics: (LAUNCH_SUBTOPICS[`${level}|${name}`] ?? []).map((sub) => ({ name: sub, archived: false, required: true })),
     })));
   }
   return { levels, steps: LAUNCH_STEPS.map((s) => ({ ...s, archived: false })) };

@@ -26,18 +26,22 @@ import { getDb } from "@/common/db/pool";
  *    (each one's first Cleared date, any order). Until then it is listed as not counted.
  *  - Conversions from before STRICT_RULE_FROM count as they always did, dated by the latest interaction
  *    at the old level before the promotion (or the day of the change).
+ *  - Level 0's Introduction and Data Types are compulsory from LEVEL0_ALL_FROM: a student who first moved past
+ *    Level 0 before it doesn't need them.
  *  - Only students still above Level N count (an undone promotion counts nothing). A jump N→M counts
  *    every boundary in between.
  * Topic names are compared loosely (case, spaces, punctuation and a trailing "s" ignored), because
  * older interactions were typed by hand.
  */
 export const STRICT_RULE_FROM = "2026-10-13T16:00:00+05:30";
+const LEVEL0_ALL_FROM = "2026-12-11T00:00:00+05:30";
 
 const key = (expr: string) => `regexp_replace(regexp_replace(lower(${expr}), '[^a-z0-9&]', '', 'g'), 's$', '')`;
 
 const CONVERSIONS_SQL = `
 WITH required AS (
-  SELECT t.level AS lvl, ${key("t.name")} AS topic, ${key("st.name")} AS sub
+  SELECT t.level AS lvl, ${key("t.name")} AS topic, ${key("st.name")} AS sub,
+         COALESCE(t.level = 0 AND st.name IN ('Introduction', 'Data Types'), false) AS newly_required
   FROM core.curriculum_topics t
   LEFT JOIN core.curriculum_subtopics st ON st.topic_id = t.id AND NOT st.archived
   WHERE t.required AND NOT t.archived
@@ -71,7 +75,7 @@ WITH required AS (
          CASE WHEN bool_and(COALESCE(fc.cleared_on, fs.cleared_on) IS NOT NULL)
               THEN max(COALESCE(fc.cleared_on, fs.cleared_on)) END AS completed_on
   FROM latest l
-  JOIN required r ON r.lvl = l.boundary
+  JOIN required r ON r.lvl = l.boundary AND (NOT r.newly_required OR l.first_crossed_at >= $2::timestamptz)
   LEFT JOIN first_cleared fc ON r.sub IS NULL AND fc.student_id = l.student_id AND fc.lvl = r.lvl AND fc.topic = r.topic
   LEFT JOIN first_cleared_sub fs ON r.sub IS NOT NULL AND fs.student_id = l.student_id AND fs.lvl = r.lvl
     AND fs.topic = r.topic AND fs.sub = r.sub
@@ -99,6 +103,7 @@ export async function getConversions(): Promise<Conversion[]> {
   cacheTag(TAGS.interactions, TAGS.roster, TAGS.curriculum);
   const { rows } = await getDb().query<{ niat_id: string; from_level: number; date: string; incomplete: boolean; estimated: boolean }>(CONVERSIONS_SQL, [
     STRICT_RULE_FROM,
+    LEVEL0_ALL_FROM,
   ]);
   return rows.map((r) => ({ niatId: r.niat_id, from: r.from_level, date: r.date, counted: !r.incomplete, estimated: r.estimated }));
 }

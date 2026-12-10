@@ -9,7 +9,7 @@ Date : 16 Nov 2026
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import Link from "next/link";
 import { IntentLink } from "@/common/components/intent-link";
-import type { SortKey, StudentQuery } from "@/modules/students/data";
+import { firstSortDir, type SortKey, type StudentQuery } from "@/modules/students/data";
 import type { RosterStudent } from "@/common/sample-data/roster";
 import { FLAG_LABEL, flagsWithDetail, type FlagWithDetail } from "@/common/domain/risk";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
@@ -32,8 +32,8 @@ function SortHeader({
   params: SearchParamsRecord;
 }) {
   const active = (query.sort ?? "name") === sortKey;
-  const dir = query.dir ?? (sortKey === "name" || sortKey === "attendance" ? "asc" : "desc");
-  const nextDir = active ? (dir === "asc" ? "desc" : "asc") : sortKey === "name" || sortKey === "attendance" ? "asc" : "desc";
+  const dir = query.dir ?? firstSortDir(sortKey);
+  const nextDir = active ? (dir === "asc" ? "desc" : "asc") : firstSortDir(sortKey);
   const Icon = !active ? ArrowUpDown : dir === "asc" ? ArrowUp : ArrowDown;
   return (
     <th
@@ -107,6 +107,7 @@ export function StudentsTable({
   viewer,
   basePath = "/students",
   hideInstructor = false,
+  batches = null,
 }: {
   rows: RosterStudent[];
   query: StudentQuery;
@@ -117,6 +118,8 @@ export function StudentsTable({
   basePath?: string;
   /** Leave out the Instructor column (a senior instructor's own students). */
   hideInstructor?: boolean;
+  /** Each student's DSA batch (Titan, Platinum, Diamond) by NIAT ID, for the Batch column; null leaves the column out. */
+  batches?: Map<string, string> | null;
 }) {
   const showInstructor = viewer.role !== "instructor" && !hideInstructor;
   // "My students" (instructors', coaches' and a Senior SDI's own list) leaves out LeetCode.
@@ -132,6 +135,7 @@ export function StudentsTable({
             <SortHeader label="Student" sortKey="name" query={query} params={params} basePath={basePath} />
             <Th>College · Section</Th>
             <Th>Hall</Th>
+            {batches ? <SortHeader label="Batch" sortKey="batch" query={query} params={params} basePath={basePath} /> : null}
             {showInstructor ? <Th>Instructor</Th> : null}
             <SortHeader label={"DSA attendance · 30 days"} sortKey="attendance" query={query} params={params} basePath={basePath} />
             <SortHeader label="Level · Topic" sortKey="level" query={query} params={params} basePath={basePath} />
@@ -158,6 +162,7 @@ export function StudentsTable({
                   {s.college} · {s.section}
                 </td>
                 <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap text-sidebar-foreground">{s.hall}</td>
+                {batches ? <td className="border-b border-muted px-3 py-2.5 whitespace-nowrap text-sidebar-foreground">{batches.get(s.niatId) ?? "—"}</td> : null}
                 {/* Narrow: a long name wraps to two lines, so the row's History and Log buttons fit without sliding. */}
                 {showInstructor ? <td className="w-28 max-w-28 border-b border-muted px-3 py-2.5 break-words text-sidebar-foreground">{s.instructor}</td> : null}
                 <td className="border-b border-muted px-3 py-2.5">

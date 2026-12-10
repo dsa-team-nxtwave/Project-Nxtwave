@@ -34,6 +34,7 @@ async function cachedDetail(niatId: string, today: string) {
 import type { FlagKey } from "@/common/domain/risk";
 import { isStanding, type Standing } from "@/common/domain/standing";
 import { matchesSearch } from "@/common/lib/search";
+import { BATCHES } from "@/modules/top-k/batches";
 
 /**
  * Students data access. Reads the combined roster (common/data/roster.ts): the
@@ -41,8 +42,10 @@ import { matchesSearch } from "@/common/lib/search";
  */
 
 export const PAGE_SIZE = 25;
-export const SORT_KEYS = ["name", "attendance", "level", "rating", "interaction"] as const;
+export const SORT_KEYS = ["name", "attendance", "level", "rating", "interaction", "batch"] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
+/** The direction a column sorts in first. */
+export const firstSortDir = (key: SortKey): "asc" | "desc" => (key === "name" || key === "attendance" || key === "batch" ? "asc" : "desc");
 export const FLAG_FILTERS = ["any", "attendance", "interaction", "contests", "tests", "level"] as const;
 export type FlagFilter = (typeof FLAG_FILTERS)[number];
 
@@ -112,7 +115,7 @@ function matches(s: RosterStudent, q: StudentQuery, ignoreFlag = false) {
   return true;
 }
 
-const SORTERS: Record<SortKey, (a: RosterStudent, b: RosterStudent) => number> = {
+const SORTERS: Record<Exclude<SortKey, "batch">, (a: RosterStudent, b: RosterStudent) => number> = {
   name: (a, b) => a.name.localeCompare(b.name),
   attendance: (a, b) => (a.attendance30d ?? -1) - (b.attendance30d ?? -1),
   level: (a, b) => a.level - b.level,
@@ -132,7 +135,8 @@ export type StudentListResult = {
 
 const hallNumber = (hall: string) => Number(hall.match(/\d+/)?.[0] ?? Number.MAX_SAFE_INTEGER);
 
-export async function listStudents(query: StudentQuery): Promise<StudentListResult> {
+/** `batches`: each student's DSA batch name by NIAT ID, for sorting by batch (without it, that sort is by name). */
+export async function listStudents(query: StudentQuery, batches: Map<string, string> | null = null): Promise<StudentListResult> {
   const roster = await getRoster();
   const base = roster.filter((s) => matches(s, query, true));
   const picked = (query.flag ?? []).filter((f) => f !== "any");
@@ -143,8 +147,15 @@ export async function listStudents(query: StudentQuery): Promise<StudentListResu
   };
   const filtered = base.filter((s) => matches(s, query));
   const sort = query.sort ?? "name";
-  const dir = query.dir ?? (sort === "name" ? "asc" : sort === "attendance" ? "asc" : "desc");
-  filtered.sort((a, b) => (dir === "asc" ? 1 : -1) * SORTERS[sort](a, b) || a.name.localeCompare(b.name));
+  const dir = query.dir ?? firstSortDir(sort);
+  const sign = dir === "asc" ? 1 : -1;
+  // Titan, Platinum, Diamond; students in no batch stay last either way.
+  const batchRank = (s: RosterStudent) => BATCHES.findIndex((b) => b.name === batches?.get(s.niatId));
+  const byBatch = (a: RosterStudent, b: RosterStudent) => {
+    const [x, y] = [batchRank(a), batchRank(b)];
+    return x < 0 || y < 0 ? Number(x < 0) - Number(y < 0) : sign * (x - y);
+  };
+  filtered.sort((a, b) => (sort === "batch" ? byBatch(a, b) : sign * SORTERS[sort](a, b)) || a.name.localeCompare(b.name));
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const page = Math.min(query.page ?? 1, pageCount);
   const uniq = (values: string[]) => [...new Set(values)].sort();

@@ -14,12 +14,13 @@ import { coveredLabel, isSupport, STATUS_LABEL, type Interaction } from "@nxtone
 import { RecentLogsTable, type RecentRow } from "@nxtone/interactions-ui/components/recent-logs-table";
 
 /** The fields the table shows (interactions can carry long transcripts, which never go to the browser). */
-const toRow = (it: Interaction, codeRoom: string | null): RecentRow => ({
+const toRow = (it: Interaction, codeRoom: string | null, linkStudent: boolean): RecentRow => ({
   id: it.id,
   date: formatDate(it.date),
   ymd: it.date,
   niatId: it.niatId,
   studentName: it.studentName,
+  linkStudent,
   round: it.round,
   takenBy: it.takenBy,
   supportFor: isSupport(it) ? it.pocAtTime : null,
@@ -49,7 +50,7 @@ export function RecentLogs({
   exportHref,
   codeRooms = {},
   actions = {},
-  linkStudents = false,
+  canOpenStudent = () => false,
   filtered = false,
 }: {
   id?: string;
@@ -60,7 +61,8 @@ export function RecentLogs({
   exportHref: string;
   codeRooms?: Record<string, string>;
   actions?: Record<string, React.ReactNode>;
-  linkStudents?: boolean;
+  /** Whether the viewer may open this student's profile (their name then links to it). */
+  canOpenStudent?: (niatId: string) => boolean;
   filtered?: boolean;
 }) {
   const n = (v: number) => v.toLocaleString("en-IN");
@@ -81,7 +83,7 @@ export function RecentLogs({
         </a>
       </div>
       {rows.length ? (
-        <RecentLogsTable rows={rows.map((it) => toRow(it, codeRooms[it.id] ?? null))} actions={actions} linkStudents={linkStudents} own={false} />
+        <RecentLogsTable rows={rows.map((it) => toRow(it, codeRooms[it.id] ?? null, canOpenStudent(it.niatId)))} actions={actions} own={false} />
       ) : (
         <div className="p-5">
           {filtered ? (

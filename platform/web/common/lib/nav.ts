@@ -73,6 +73,8 @@ export const NAV: NavSection[] = [
       { href: "/my-students", label: "My Students", icon: "students", roles: ["senior_instructor"] },
       { href: "/students", label: "Students DSA Evaluation", icon: "students", roles: EVERYONE },
       { href: "/attendance", label: "DSA Attendance Marking", icon: "attendance", roles: EVERYONE },
+      // An SDI's (and a Senior SDI's own) students' attendance, with charts.
+      { href: "/my-attendance", label: "My Students' Attendance", icon: "analytics", roles: ["senior_instructor", "instructor"] },
       { href: "/interactions", label: "Interaction Analysis", icon: "interactions", roles: EVERYONE },
       // Requests students raise for an interaction; each role sees its own queue (modules/interactions/frontend/requests).
       { href: "/interaction-requests", label: "Interaction Requests", icon: "requests", roles: EVERYONE },

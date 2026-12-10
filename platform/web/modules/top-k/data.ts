@@ -96,6 +96,11 @@ export async function studentBatch(niatId: string): Promise<string | null> {
   return mark ? `${batchName(mark.batch)} · Batch ${mark.batch}` : null;
 }
 
+/** Each student's DSA batch name ("Titan"), by NIAT ID; students in no batch are left out. */
+export async function batchNames(): Promise<Map<string, string>> {
+  return new Map([...(await marks())].map(([id, m]) => [id, batchName(m.batch)]));
+}
+
 /** Every Titan batch (batch 1) student, with their roster details (contests read this). */
 export async function listTopK(user: SessionUser): Promise<TopKStudent[]> {
   return (await listBatches(user)).filter((s) => s.mark.batch === 1);

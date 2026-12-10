@@ -36,7 +36,7 @@ const COUNTED_MARKS = `
         END`;
 
 /** Counted marks between $1 and $2 of the students in $3 (null: everyone), with each student's college. */
-const SCOPED_MARKS = `
+export const SCOPED_MARKS = `
   SELECT m.*, COALESCE(cs.college, 'Other') AS college
   FROM (${COUNTED_MARKS}) m
   LEFT JOIN core.students cs ON cs.niat_id = m.niat_id

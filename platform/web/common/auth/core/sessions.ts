@@ -70,6 +70,14 @@ export async function findActiveStaffById(db: Db, staffId: string): Promise<Sess
   return rows[0] ? toUser(rows[0]) : null;
 }
 
+/** Every active staff member's id and name, e.g. to find someone by the name on their interactions. */
+export async function activeStaffNames(db: Db): Promise<{ id: string; name: string }[]> {
+  const { rows } = await db.query<{ id: string; name: string }>(
+    "SELECT id::text, name FROM core.staff WHERE active AND left_on IS NULL AND deleted_at IS NULL",
+  );
+  return rows;
+}
+
 export async function findActiveStaffByEmail(db: Db, email: string) {
   const { rows } = await db.query<StaffRow & { password_hash: string | null }>(
     `${STAFF_WITH_ROLES.replace("SELECT s.id,", "SELECT s.id, s.password_hash,")}

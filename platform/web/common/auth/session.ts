@@ -13,7 +13,7 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/common/db/pool";
 import { authMode, DEV_ROLE_COOKIE, devSessionAllowed, SESSION_COOKIE, VIEW_AS_COOKIE } from "@/common/auth/config";
 import { findActiveStaffById, getSessionUserByToken } from "@/common/auth/core/sessions";
-import { canViewAs, isAdminRole, isRole, type SessionUser } from "@/common/auth/roles";
+import { canViewAs, hasPanel, isRole, type SessionUser } from "@/common/auth/roles";
 
 /** Fictional users for local UI work without a database ("dev" auth mode). */
 const DEV_USERS: Record<SessionUser["role"], SessionUser> = {
@@ -45,7 +45,7 @@ export const getRealSessionUser = cache(async function getRealSessionUser(): Pro
  * The signed-in user, or null. Use in route handlers that answer with 401 themselves.
  * Looked up once per request, however many components ask (each lookup is a database round trip).
  *
- * "View as": while an admin or super admin is viewing as someone ranked below them
+ * "View as": while an admin, super admin or senior instructor is viewing as someone they may (canViewAs)
  * (VIEW_AS_COOKIE), this is that person, with `viewedBy` set to who is really signed in, so every
  * page, menu, access check and service call is exactly theirs. The cookie only names whom to show:
  * the rank rule is checked here on every request, so editing it can't widen anyone's access.
@@ -53,7 +53,7 @@ export const getRealSessionUser = cache(async function getRealSessionUser(): Pro
  */
 export const getOptionalSessionUser = cache(async function getOptionalSessionUser(): Promise<SessionUser | null> {
   const real = await getRealSessionUser();
-  if (!real || real.mustSetPassword || authMode() !== "database" || !isAdminRole(real.role)) return real;
+  if (!real || real.mustSetPassword || authMode() !== "database" || !hasPanel(real.role)) return real;
   const targetId = (await cookies()).get(VIEW_AS_COOKIE)?.value;
   if (!targetId || targetId === real.id) return real;
   const target = await findActiveStaffById(getDb(), targetId);

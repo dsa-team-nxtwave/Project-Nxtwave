@@ -27,7 +27,7 @@ const cookie = {
 /**
  * "View as" (common/auth/session.ts, common/auth/student/session.ts), read-only, for up to
  * VIEW_AS_MINUTES. POST { staffId }: an admin or super admin looks at NxtOne as a staff member
- * ranked below them. POST { niatId }: as a student, in the student portal. DELETE: back to
+ * ranked below them, a senior instructor as an instructor. POST { niatId }: as a student, in the student portal. DELETE: back to
  * themselves. Always decided by who is really signed in, never by whom they're viewing as; one view
  * at a time. Each start and stop is logged (who, as whom) for the audit trail in the server logs.
  */
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
   const target = staffId ? await findActiveStaffById(getDb(), staffId) : null;
   if (!target) return json({ error: "That person isn't an active staff member." }, 404);
   if (target.id === real.id || !canViewAs(real.role, target.role)) {
-    return json({ error: `As ${ROLE_LABEL[real.role]} you can view as people ranked below you only.` }, 403);
+    return json({ error: `As ${ROLE_LABEL[real.role]} you can view as ${real.role === "senior_instructor" ? "instructors" : "people ranked below you"} only.` }, 403);
   }
   store.delete(VIEW_AS_STUDENT_COOKIE);
   store.set(VIEW_AS_COOKIE, target.id, cookie);

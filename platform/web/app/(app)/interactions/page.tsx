@@ -23,7 +23,7 @@ import { usingSampleData } from "@/common/data/roster";
 import { roomsByInteraction } from "@nxtone/interactions-ui/room/data";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
-import { inScope } from "@/common/auth/student-access";
+import { canViewStudent, inScope } from "@/common/auth/student-access";
 import { teamScope } from "@/common/auth/team";
 import { addDays, todayIst } from "@/common/lib/dates";
 import { listInteractions } from "@nxtone/interactions-ui/data";
@@ -117,6 +117,11 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
     ? new Set((user.role === "success_coach" ? myStudents : roster.filter((s) => s.instructor === viewedPerson)).map((s) => s.niatId.toUpperCase()))
     : null;
   const byId = new Map(roster.map((s) => [s.niatId.toUpperCase(), s]));
+  // A student's name opens their profile when the viewer may see that student (and they are still on the roster).
+  const canOpenStudent = (niatId: string) => {
+    const s = byId.get(niatId.toUpperCase());
+    return !!s && canViewStudent(user, s);
+  };
   const matchConversion = searchMatcher(q);
   const toItem = (c: (typeof conversions)[number]): ConversionItem | null => {
     const s = byId.get(c.niatId.toUpperCase());
@@ -346,7 +351,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
           days={[...eachDay(range)].reverse()}
           rows={inRange}
           dayHref={(day) => `${withParams("/interactions", {}, { from: day, to: day, q: q.trim() || null, by: takenBy, poc })}#interactions-list`}
-          linkStudents={user.role === "owner" || user.role === "admin" || user.role === "senior_instructor"}
+          canOpenStudent={canOpenStudent}
         />
       </CollapsibleCard>
 
@@ -382,7 +387,7 @@ async function InteractionsContent({ searchParams }: { searchParams: Promise<Sea
         pages={{ page, count: pageCount, size: PAGE, href: pageHref }}
         exportHref={exportHref}
         codeRooms={codeRooms}
-        linkStudents={user.role === "owner" || user.role === "admin" || user.role === "senior_instructor"}
+        canOpenStudent={canOpenStudent}
         filtered={filtered}
         actions={Object.fromEntries(recent.map((it) => [it.id, <InteractionInspect key={it.id} niatId={it.niatId} interactionId={it.id} studentName={it.studentName} />]))}
       />

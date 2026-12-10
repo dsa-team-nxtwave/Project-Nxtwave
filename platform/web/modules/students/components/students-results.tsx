@@ -11,11 +11,15 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { EmptyState } from "@/common/components/empty-state";
 import { StudentsFilters, StudentsFiltersFallback } from "@/modules/students/components/students-filters";
+import { LevelChart } from "@/modules/students/components/level-chart";
 import { StudentsTable } from "@/modules/students/components/students-table";
 import { Skeleton } from "@/common/ui/skeleton";
 import { requireAccess } from "@/common/auth/guard";
 import { studentScope, type StudentScope } from "@/common/auth/student-access";
 import { listStudents, PAGE_SIZE, parseStudentQuery, type FlagFilter } from "@/modules/students/data";
+import { batchNames } from "@/modules/top-k/data";
+import { getRoster } from "@/common/data/roster";
+import { getStructure } from "@nxtone/interactions-ui/curriculum/structure";
 import { withParams, type SearchParamsRecord } from "@/common/lib/url";
 import { cn } from "@/common/lib/utils";
 
@@ -55,7 +59,16 @@ export async function StudentsResults({ searchParams, mine = false }: { searchPa
   const params = await searchParams;
   const scope: StudentScope | undefined = mine ? { instructor: user.name } : studentScope(user);
   const query = { ...parseStudentQuery(params), ...(scope ?? {}) };
-  const result = await listStudents(query);
+  // My Students (an SDI's, or a Senior SDI's own) opens with their students by level (all of them, whatever the filters)
+  // and shows each student's DSA batch.
+  const ownList = mine || user.role === "instructor";
+  const batches = ownList ? await batchNames() : null;
+  const [result, roster, structure] = await Promise.all([
+    listStudents(query, batches),
+    ownList ? getRoster() : null,
+    ownList ? getStructure() : null,
+  ]);
+  const own = roster?.filter((s) => s.instructor === user.name) ?? [];
   if (scope?.instructor) result.options.instructors = [scope.instructor];
   const picked = query.flag ?? [];
   // Clicking a chip adds or removes it; several can be on at once (a student must match all of them).
@@ -82,6 +95,7 @@ export async function StudentsResults({ searchParams, mine = false }: { searchPa
 
   return (
     <>
+      {own.length ? <LevelChart students={own} topLevel={Math.max(0, (structure?.levels.length ?? 1) - 1)} /> : null}
       <Suspense fallback={<StudentsFiltersFallback />}>
         <StudentsFilters options={result.options} hide={scope?.instructor ? ["college", "section", "hall", "instructor"] : []} />
       </Suspense>
@@ -111,7 +125,7 @@ export async function StudentsResults({ searchParams, mine = false }: { searchPa
 
       <section aria-label="Student list" className="overflow-hidden rounded-xl border border-border bg-card">
         {result.rows.length ? (
-          <StudentsTable rows={result.rows} query={query} params={params} viewer={user} basePath={basePath} hideInstructor={mine} />
+          <StudentsTable rows={result.rows} query={query} params={params} viewer={user} basePath={basePath} hideInstructor={mine} batches={batches} />
         ) : (
           <div className="p-5">
             <EmptyState

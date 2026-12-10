@@ -11,6 +11,7 @@ import Link from "next/link";
 import { formatDate } from "@/common/lib/dates";
 import { dayLabel } from "@/common/lib/range";
 import { cn } from "@/common/lib/utils";
+import { InstructorLink } from "@nxtone/interactions-ui/components/instructor-link";
 import type { OutcomeCounts } from "@/modules/analytics/evaluation";
 
 const cellNum = (value: number, tone?: "good" | "warn" | "info", strong = false) => (
@@ -208,7 +209,7 @@ function PeopleTable({ items, dateLabel, showChange }: { items: ConversionItem[]
                 </Link>
               </td>
               <td className="px-3 py-1.5">{c.college}</td>
-              <td className="px-3 py-1.5">{c.instructor}</td>
+              <td className="px-3 py-1.5"><InstructorLink name={c.instructor} /></td>
               {showChange ? (
                 <td className="px-3 py-1.5 whitespace-nowrap">
                   Level {c.from} → Level {c.from + 1}

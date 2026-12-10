@@ -23,11 +23,13 @@ Date : 10 Dec 2026
 --   * Level 0's BONUS topic (12 placeholder questions) is archived with its questions: gone from every picker,
 --     still there for the 2 interaction requests that named it.
 -- The student-position rule (20261211000001) now reads the optional flag per subtopic and, at Level 0, sets the
--- step to the subtopic. Saving the moved interactions runs that rule for every Level 0 student, exactly as their
--- next interaction would.
+-- step to the subtopic. The rule's trigger is paused while the old interactions are renamed (run once per row, it
+-- takes minutes on live and passes the 2-minute statement limit): students keep their mapped position, and the
+-- rule moves each of them at their next interaction, as always.
 -- Safe on a database without the old Level 0 topics (CI, a fresh copy): the move is skipped.
 
-SELECT set_config('app.source', 'migration', true),
+SELECT set_config('statement_timeout', '5min', true),  -- this transaction only
+       set_config('app.source', 'migration', true),
        set_config('app.source_detail', 'Level 0 → Programming Basics', true),
        set_config('app.actor_name', 'soumya ranjan sahoo', true),
        set_config('app.actor_role', 'admin', true);
@@ -103,19 +105,29 @@ BEGIN
   UPDATE core.doubt_tickets d SET topic = pb, subtopic = i.name
   FROM l0_items i WHERE d.level = 0 AND d.topic = i.name;
 
-  -- Students at Level 0: topic and subtopic in the same update (a topic change alone clears the subtopic).
+  -- Students at Level 0: topic and subtopic in the same update (a topic change alone clears the subtopic). Also
+  -- students added after the new default (Programming Basics) reached the database but before this ran: they have
+  -- no subtopic yet and start on Introduction.
+  -- The subtopic is the old topic when it is one of the 7 (as typed or close to it), else Introduction.
   UPDATE logs.students s
   SET current_topic = pb,
-      current_subtopic = COALESCE(NULLIF(split_part(pg_temp.l0_subtopics(s.current_topic), ', ', 1), ''), 'Introduction'),
-      current_step = COALESCE(NULLIF(split_part(pg_temp.l0_subtopics(s.current_topic), ', ', 1), ''), 'Introduction'),
+      current_subtopic = n.name,
+      current_step = n.name,
       updated_at = now()
-  WHERE s.level = 0 AND s.current_topic IS DISTINCT FROM pb;
+  FROM logs.students s2
+  CROSS JOIN LATERAL (
+    SELECT COALESCE((SELECT i.name FROM l0_items i WHERE lower(s2.current_topic) ~ i.rx ORDER BY i.pos LIMIT 1), 'Introduction') AS name
+  ) n
+  WHERE s2.id = s.id AND s.level = 0 AND (s.current_topic IS DISTINCT FROM pb OR s.current_subtopic IS NULL);
 
-  -- Level 0 interactions (logged before subtopics existed there, so `subtopics` is empty on all of them).
+  -- Level 0 interactions (logged before subtopics existed there, so `subtopics` is empty on all of them). A rename
+  -- only: the position trigger is paused for it (see the top), and back on before this transaction ends.
+  ALTER TABLE logs.interactions DISABLE TRIGGER interactions_sync_position;
   UPDATE logs.interactions it
   SET topics = pb, subtopics = pg_temp.l0_subtopics(it.topics)
   WHERE COALESCE(it.level, 0) = 0 AND it.topics IS DISTINCT FROM pb AND COALESCE(it.subtopics, '') = ''
     AND btrim(replace(COALESCE(it.topics, ''), ',', '')) <> '';  -- a log with no topic stays as it is
+  ALTER TABLE logs.interactions ENABLE TRIGGER interactions_sync_position;
 
   -- The old topics are now empty: removed (their rows would only show as archived duplicates).
   DELETE FROM core.curriculum_topics WHERE id = ANY (old_ids);
