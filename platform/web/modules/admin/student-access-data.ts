@@ -10,7 +10,7 @@ import "server-only";
 import { randomInt } from "node:crypto";
 import { authMode } from "@/common/auth/config";
 import { hashPassword } from "@/common/auth/core/password";
-import { isAdminRole, type SessionUser } from "@/common/auth/roles";
+import { isAdminRole, type Role, type SessionUser } from "@/common/auth/roles";
 import { getRoster } from "@/common/data/roster";
 import { withChange } from "@/common/db/change";
 import { getDb } from "@/common/db/pool";
@@ -18,9 +18,9 @@ import { isRealDate } from "@/common/lib/dates";
 import { readTable } from "@/modules/admin/assignments-data";
 
 /**
- * Student sign-in management (admins and super admins). Issuing a password stores only its hash,
+ * Student sign-in management (super admins, admins, Senior SDIs and SDIs). Issuing a password stores only its hash,
  * signs the student out everywhere and makes them choose their own at next sign-in. Every
- * issue, reset and on/off switch goes to the change log with the admin's name.
+ * issue, reset and on/off switch goes to the change log with the name of whoever did it.
  */
 
 export type AccountStatus = "none" | "waiting" | "active" | "disabled";
@@ -42,6 +42,10 @@ export type Issued = { niatId: string; name: string; password: string };
 type Fail = { ok: false; error: string };
 
 export const MAX_ISSUE = 200;
+
+/** Who uses Student Access (the page and its actions); clearance stays with admins. Same roles as its sidebar entry. */
+const SIGN_IN_MANAGERS: readonly Role[] = ["owner", "admin", "senior_instructor", "instructor"];
+export const canManageSignIn = (role: Role) => SIGN_IN_MANAGERS.includes(role);
 const ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O, 1/l/I
 
 /** A temporary password like "Kp7m-x9Qa-Rt4v": easy to read out, 71 bits of randomness. */
@@ -51,7 +55,7 @@ export function temporaryPassword() {
 }
 
 export async function listAccess(viewer: SessionUser): Promise<AccessRow[] | null> {
-  if (authMode() !== "database" || !isAdminRole(viewer.role)) return null;
+  if (authMode() !== "database" || !canManageSignIn(viewer.role)) return null;
   const [roster, { rows }, clearance] = await Promise.all([
     getRoster(),
     getDb().query<{ niat_id: string; active: boolean; must_change_password: boolean; last_sign_in_at: string | null }>(
@@ -97,7 +101,7 @@ export async function collegeCodes(): Promise<string[]> {
  */
 export async function addStudent(viewer: SessionUser, input: NewStudent): Promise<{ ok: true; niatId: string; name: string; password: string | null } | Fail> {
   if (authMode() !== "database") return { ok: false, error: "Adding students needs the database." };
-  if (!isAdminRole(viewer.role)) return { ok: false, error: "Only admins add students." };
+  if (!canManageSignIn(viewer.role)) return { ok: false, error: "Only admins and instructors add students." };
   const niatId = input.niatId.trim().toUpperCase();
   const name = input.name.trim().replace(/\s+/g, " ");
   const section = input.section.trim();
@@ -139,7 +143,7 @@ export async function addStudent(viewer: SessionUser, input: NewStudent): Promis
 /** New temporary passwords for these students (creating their sign-in if needed). Shown once, never stored. */
 export async function issuePasswords(viewer: SessionUser, niatIds: string[]): Promise<{ ok: true; issued: Issued[] } | Fail> {
   if (authMode() !== "database") return { ok: false, error: "Student sign-in needs the database." };
-  if (!isAdminRole(viewer.role)) return { ok: false, error: "Only admins manage student sign-in." };
+  if (!canManageSignIn(viewer.role)) return { ok: false, error: "Only admins and instructors manage student sign-in." };
   const ids = [...new Set(niatIds.map((id) => id.trim().toUpperCase()))];
   if (!ids.length) return { ok: false, error: "Pick at least one student." };
   if (ids.length > MAX_ISSUE) return { ok: false, error: `Up to ${MAX_ISSUE} students at a time.` };
@@ -165,7 +169,7 @@ export async function issuePasswords(viewer: SessionUser, niatIds: string[]): Pr
 
 export async function setStudentAccess(viewer: SessionUser, niatIds: string[], active: boolean): Promise<{ ok: true; message: string } | Fail> {
   if (authMode() !== "database") return { ok: false, error: "Student sign-in needs the database." };
-  if (!isAdminRole(viewer.role)) return { ok: false, error: "Only admins manage student sign-in." };
+  if (!canManageSignIn(viewer.role)) return { ok: false, error: "Only admins and instructors manage student sign-in." };
   const ids = [...new Set(niatIds.map((id) => id.trim().toUpperCase()))];
   if (!ids.length) return { ok: false, error: "Pick at least one student." };
   const changed = await withChange(viewer, "ui", ids.length > 1 ? `switched ${active ? "on" : "off"} sign-in for ${ids.length} students` : null, async (db) => {

@@ -57,6 +57,8 @@ const LOGGERS: readonly Role[] = ["owner", "admin", "senior_instructor", "instru
 const PANEL: readonly Role[] = ["owner", "admin", "senior_instructor"];
 const ADMINS: readonly Role[] = ["owner", "admin"];
 const SUPER_ADMIN: readonly Role[] = ["owner"];
+/** Student Access (student sign-in): admins, Senior SDIs and SDIs; not success coaches. */
+const STUDENT_ACCESS: readonly Role[] = ["owner", "admin", "senior_instructor", "instructor"];
 /** Attendance analytics: Owners and success coaches. */
 const ATTENDANCE_ANALYTICS: readonly Role[] = ["owner", "admin", "success_coach"];
 /** Extra Classes (modules/extra-classes): admins, Senior SDIs and SDIs mark any batch. Opened from DSA Attendance › Mark Hall. */
@@ -89,7 +91,7 @@ export const NAV: NavSection[] = [
       { href: "/admin/assignments", label: "Assign POC", icon: "assignments", roles: PANEL },
       { href: "/admin/staff", label: "Staff & Roles", icon: "staff", roles: PANEL },
       { href: "/admin/change-log", label: "Change Log", icon: "changelog", roles: ADMINS },
-      { href: "/admin/student-access", label: "Student Access", icon: "studentkey", roles: ADMINS },
+      { href: "/admin/student-access", label: "Student Access", icon: "studentkey", roles: STUDENT_ACCESS },
       { href: "/admin/curriculum", label: "Question Bank", icon: "curriculum", roles: PANEL },
       // Who is Available or Busy in each hall: Super Admins, Senior SDIs, and staff given it (core.page_access).
       { href: "/instructor-status", label: "Instructor Status", icon: "status", roles: ["owner", "senior_instructor"], grant: "instructor_status" },
@@ -177,7 +179,7 @@ export function navForRole(role: Role, grants: readonly string[] = []): NavSecti
   if (role === "owner" || role === "admin") return adminNav(role, grants);
   return NAV.map((section) => ({
     ...section,
-    label: section.label === "Admin Panel" && role === "senior_instructor" ? "Senior SDI Panel" : section.label,
+    label: section.label === "Admin Panel" ? ({ senior_instructor: "Senior SDI Panel", instructor: "Tools" } as Partial<Record<Role, string>>)[role] ?? section.label : section.label,
     items: section.items.filter((item) => shows(item, role, grants)).map((item) => ({ ...item, label: labelFor(item, role) })),
   })).filter((section) => section.items.length > 0);
 }
