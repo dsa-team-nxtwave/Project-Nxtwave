@@ -28,6 +28,8 @@ export type TopKRow = {
   name: string;
   college: string;
   section: string;
+  /** The student's hall ("" when none is on record), for the Hall filter. */
+  hall: string;
   instructor: string;
   level: number;
   topic: string;
@@ -357,6 +359,8 @@ export function TopKBoard({
   const [subtopic, setSubtopic] = useState("");
   // DSA attendance, last 30 days: "" any, "below" under 75%, "above" 75% and over, "none" no record.
   const [att, setAtt] = useState("");
+  // Hall filter: "" = every hall; otherwise "college|hall" (halls are named per college).
+  const [hall, setHall] = useState("");
   const [sort, setSort] = useState<Sort>({ key: "poc", dir: "asc" });
   const today = todayIst();
 
@@ -364,6 +368,12 @@ export function TopKBoard({
   const name = batchName(batch);
   const levels = [...new Set(rows.map((s) => s.level))].sort((a, b) => a - b);
   const instructors = [...new Set(rows.map((s) => s.instructor))].sort();
+  const hallKey = (s: TopKRow) => `${s.college}|${s.hall}`;
+  const halls = [...new Set(rows.map(hallKey))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+  const hallLabel = (k: string) => {
+    const [college, h] = [k.slice(0, k.indexOf("|")), k.slice(k.indexOf("|") + 1)];
+    return h ? `${college} · ${h}` : `${college} · no hall`;
+  };
   const quietOn = !!(quietFrom || quietTo);
   const quiet = (s: TopKRow) => !quietOn || !s.interactionDays.some((d) => (!quietFrom || d >= quietFrom) && (!quietTo || d <= quietTo));
   // Topic filter: one choice per level and topic ("level|topic"), by level, then roadmap order (topics not on the roadmap last, A–Z).
@@ -394,6 +404,7 @@ export function TopKBoard({
   const shown = rows.filter(
     (s) =>
       (!instructor || s.instructor === instructor) &&
+      (!hall || hallKey(s) === hall) &&
       (level === "" || s.level === Number(level)) &&
       (!topic || topicKey(s) === topic) &&
       (!subtopic || s.subtopic === subtopic) &&
@@ -421,6 +432,7 @@ export function TopKBoard({
     setBatchTab(n);
     setLevel("");
     setInstructor("");
+    setHall("");
     setTopic("");
     setSubtopic("");
     try {
@@ -515,6 +527,14 @@ export function TopKBoard({
                 <option value="below">Below 75%</option>
                 <option value="above">75% and above</option>
                 <option value="none">No attendance record</option>
+              </select>
+              <select value={hall} onChange={(e) => setHall(e.target.value)} aria-label="Hall" className={cn(field, "w-full sm:w-44")}>
+                <option value="">All halls</option>
+                {halls.map((h) => (
+                  <option key={h} value={h}>
+                    {hallLabel(h)} ({rows.filter((s) => hallKey(s) === h).length})
+                  </option>
+                ))}
               </select>
               <select value={instructor} onChange={(e) => setInstructor(e.target.value)} aria-label="Instructor (POC)" className={cn(field, "w-full sm:w-56")}>
                 <option value="">All instructors</option>
