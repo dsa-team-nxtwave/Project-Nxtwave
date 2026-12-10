@@ -51,17 +51,22 @@ function NamedButton({ name, icon, render }: { name: string; icon: React.ReactNo
 /** History (the interaction timeline, in a pop-up) and Log interaction, at the end of a Students or Today's interactions row. */
 export function StudentRowActions({ niatId, name, logHref }: { niatId: string; name: string; logHref: string | null }) {
   const [open, setOpen] = useState(false);
-  const [data, setData] = useState<{ student: HistoryStudent; entries: HistoryEntry[] } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Each load remembers whose it is: the same component stays mounted when the page moves to another
+  // student (Log Interaction › ?niat=), so a history loaded for one student must never show under another.
+  const [loaded, setLoaded] = useState<{ niatId: string; student: HistoryStudent; entries: HistoryEntry[] } | null>(null);
+  const [failed, setFailed] = useState<{ niatId: string; error: string } | null>(null);
   const [loading, startLoading] = useTransition();
+  const data = loaded?.niatId === niatId ? loaded : null;
+  const error = failed?.niatId === niatId ? failed.error : null;
 
   function show() {
     setOpen(true);
     if (data) return;
+    const id = niatId;
     startLoading(async () => {
-      const result = await studentHistoryAction(niatId);
-      if (result.ok) setData({ student: result.student, entries: result.entries });
-      else setError(result.error);
+      const result = await studentHistoryAction(id);
+      if (result.ok) setLoaded({ niatId: id, student: result.student, entries: result.entries });
+      else setFailed({ niatId: id, error: result.error });
     });
   }
 
