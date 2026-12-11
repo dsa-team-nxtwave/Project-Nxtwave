@@ -8,7 +8,7 @@ Date : 11 Dec 2026
 
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { DailyBars, PresentAbsentBars, TrendLine } from "@/common/components/charts";
+import { DailyBars } from "@/common/components/charts";
 import { PeriodSelect } from "@/common/components/date-range";
 import { EmptyState } from "@/common/components/empty-state";
 import { IntentLink } from "@/common/components/intent-link";
@@ -35,12 +35,6 @@ const TARGET = 75;
 const MAX_DAYS = 180;
 /** Class days across the day-by-day grid (the latest ones). */
 const GRID_DAYS = 30;
-const BANDS = [
-  { label: "Below 60%", from: 0, to: 59 },
-  { label: "60–74%", from: 60, to: 74 },
-  { label: "75–89%", from: 75, to: 89 },
-  { label: "90–100%", from: 90, to: 100 },
-];
 
 const pctOf = (present: number, total: number) => (total ? Math.round((present / total) * 100) : null);
 
@@ -81,7 +75,11 @@ async function MyAttendance({ searchParams }: { searchParams: Promise<SearchPara
   const [fetched, todayMarks] = await Promise.all([studentMarks(prevFrom, range.to, ids), studentMarks(today, today, ids)]);
   const marks = fetched.filter((m) => m.date >= range.from);
   const before = fetched.filter((m) => m.date < range.from);
-  const share = (list: typeof marks) => pctOf(list.filter((m) => m.present).length, list.length);
+  /** Students present on an average class day (a day with at least one of them marked), as a whole number. */
+  const perDay = (list: typeof marks) => {
+    const classDays = new Set(list.map((m) => m.date)).size;
+    return classDays ? Math.round(list.filter((m) => m.present).length / classDays) : null;
+  };
 
   const byDay = new Map<string, { present: number; absent: number }>();
   const byStudent = new Map<string, typeof marks>();
@@ -105,8 +103,8 @@ async function MyAttendance({ searchParams }: { searchParams: Promise<SearchPara
   const marked = rows.filter((r) => r.pct !== null);
   const low = marked.filter((r) => r.pct! < TARGET).length;
 
-  const overall = share(marks);
-  const previous = share(before);
+  const overall = perDay(marks);
+  const previous = perDay(before);
   const change = overall !== null && previous !== null ? overall - previous : null;
   const todayPresent = todayMarks.filter((m) => m.present).length;
   const todayAbsent = todayMarks.length - todayPresent;
@@ -118,10 +116,16 @@ async function MyAttendance({ searchParams }: { searchParams: Promise<SearchPara
       {header}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(210px,1fr))] gap-3">
         <StatCard
-          label="Attendance"
-          value={overall === null ? "—" : `${overall}%`}
-          sub={rangeLabel(range)}
-          delta={change === null ? undefined : change === 0 ? `Same as the ${range.days} days before` : `${change > 0 ? "▲" : "▼"} ${Math.abs(change)} points vs the ${range.days} days before`}
+          label="Present per class day"
+          value={overall === null ? "—" : `${overall}`}
+          sub={`of ${students.length} on average · ${rangeLabel(range)}`}
+          delta={
+            change === null
+              ? undefined
+              : change === 0
+                ? `Same as the ${range.days} days before`
+                : `${change > 0 ? "▲" : "▼"} ${Math.abs(change)} ${Math.abs(change) === 1 ? "student" : "students"} ${change > 0 ? "more" : "fewer"} than the ${range.days} days before`
+          }
           trend={!change ? "neutral" : change > 0 ? "good" : "bad"}
         />
         <StatCard
@@ -143,28 +147,15 @@ async function MyAttendance({ searchParams }: { searchParams: Promise<SearchPara
 
       {days.length ? (
         <>
-          <SectionCard title="Attendance % by day" description={`Class days on which your students were marked. The dashed line is ${TARGET}%.`}>
-            {days.length > 1 ? (
-              <TrendLine data={days.map((d) => ({ day: d.day, label: d.label, value: d.pct }))} valueLabel="Attendance" target={TARGET} />
-            ) : (
-              <p className="text-[13px] text-muted-foreground">
-                {days[0].pct}% on {days[0].label}, the only class day marked in these dates. Choose a longer period to see the trend.
-              </p>
-            )}
+          <SectionCard title="Students present by day" description={`How many of your ${students.length} students were present on each class day.`}>
+            <DailyBars
+              data={days.map((d) => ({ day: d.day, label: d.label, value: d.present, detail: `${d.present} of ${d.present + d.absent} marked · ${d.pct}%` }))}
+              valueLabel="Present"
+              height={260}
+              max={students.length}
+              showValues
+            />
           </SectionCard>
-
-          <div className="grid gap-5 lg:grid-cols-2">
-            <SectionCard title="Present and absent by day" description="Number of your students">
-              <PresentAbsentBars data={days} />
-            </SectionCard>
-            <SectionCard title="Students by attendance" description="How many of your students are in each range">
-              <DailyBars
-                data={BANDS.map((b) => ({ day: b.label, label: b.label, value: marked.filter((r) => r.pct! >= b.from && r.pct! <= b.to).length }))}
-                valueLabel="Students"
-                height={240}
-              />
-            </SectionCard>
-          </div>
 
           <SectionCard title="Attendance by student" description={`Lowest first. Click a heading to sort. The line on each bar is ${TARGET}%.`} bodyClassName="px-0 pb-2">
             <AttendanceByStudent rows={rows} target={TARGET} />

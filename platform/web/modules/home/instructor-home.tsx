@@ -12,7 +12,7 @@ import type { SessionUser } from "@/common/auth/roles";
 import { getRoster } from "@/common/data/roster";
 import { RISK_THRESHOLDS } from "@/common/domain/risk";
 import type { RosterStudent } from "@/common/sample-data/roster";
-import { addDays, formatDate, greetingIst } from "@/common/lib/dates";
+import { formatDate, greetingIst } from "@/common/lib/dates";
 import { cn } from "@/common/lib/utils";
 import { getAttendanceOverview } from "@/modules/analytics/data";
 import { listSubmissions, listTests, studentsFor } from "@/modules/tests/data";
@@ -31,14 +31,14 @@ const fmt = (n: number) => n.toLocaleString("en-IN");
 const where = (s: RosterStudent) => [`Level ${s.level}`, [s.topic, s.subtopic].filter(Boolean).join(" › ")].filter(Boolean).join(" · ");
 const gap = (days: number | null) => (days === null ? "Never" : days === 0 ? "Today" : days === 1 ? "1 day" : `${days} days`);
 
-function Tile({ href, label, value, sub, warn }: { href: string; label: string; value: React.ReactNode; sub: React.ReactNode; warn?: boolean }) {
+function Tile({ href, label, value, sub, warn, accent }: { href: string; label: string; value: React.ReactNode; sub: React.ReactNode; warn?: boolean; accent?: boolean }) {
   return (
     <Link
       href={href}
       className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card p-4 hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
     >
       <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <span className={cn("font-heading text-[28px] leading-tight font-semibold tracking-tight tabular", warn && "text-warning")}>{value}</span>
+      <span className={cn("font-heading text-[28px] leading-tight font-semibold tracking-tight tabular", warn && "text-warning", accent && "text-primary")}>{value}</span>
       <span className="truncate text-xs text-muted-foreground">{sub}</span>
     </Link>
   );
@@ -104,11 +104,11 @@ export async function InstructorHome({ user, today }: { user: SessionUser; today
   const mine = (await getRoster()).filter((s) => s.instructor === user.name).sort((a, b) => a.name.localeCompare(b.name));
   const ids = mine.map((s) => s.niatId).sort();
   const myBands = new Set<string>(mine.map((s) => bandOf(s.level)));
-  const weekAgo = addDays(today, -7);
 
   const [att, logs, tests] = await Promise.all([
     ids.length ? getAttendanceOverview(today, today, today, ids) : null,
-    listInteractions({ instructor: user.name }),
+    // Every interaction this person took, for any student, since the start.
+    listInteractions({ takenBy: user.name }),
     listTests(),
   ]);
   // Weekly tests held so far for the bands this instructor teaches, that they haven't submitted yet (coding tests are
@@ -127,7 +127,6 @@ export async function InstructorHome({ user, today }: { user: SessionUser; today
   const total = att?.coverage.find((c) => c.college === null);
   const classDay = !!total && total.expected > 0;
   const unmarked = total ? total.expected - total.marked : 0;
-  const thisWeek = logs.filter((it) => it.date > weekAgo).length;
 
   const due = mine
     .filter((s) => s.lastInteractionDays === null || s.lastInteractionDays >= RISK_THRESHOLDS.interactionGapDays)
@@ -181,7 +180,7 @@ export async function InstructorHome({ user, today }: { user: SessionUser; today
               sub={classDay ? (unmarked ? `${fmt(unmarked)} not marked yet` : "All marked") : "No class today"}
               warn={classDay && unmarked > 0}
             />
-            <Tile href="/interactions" label="Interactions · last 7 days" value={fmt(thisWeek)} sub={`${fmt(logs.length)} in total`} />
+            <Tile href="/interactions" label="Interactions taken · till date" value={fmt(logs.length)} sub="By you, for any student" accent />
             <Tile
               href={toSubmit.length === 1 ? `/tests/${toSubmit[0].id}` : "/tests"}
               label="Weekly Tests to submit"
