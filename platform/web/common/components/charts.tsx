@@ -8,7 +8,7 @@ Date : 18 Nov 2026
 
 "use client";
 
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, LabelList, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/common/ui/chart";
 
 /**
@@ -16,19 +16,43 @@ import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartToo
  * legend), thin marks with rounded data ends, recessive grid, one axis, a hover tooltip on every
  * point. Colours come from the chart tokens (--chart-1), checked for light and dark surfaces.
  */
-export type Point = { day: string; label: string; value: number | null; /** Lines shown under the date on hover (e.g. "Holiday · Diwali"). */ notes?: string[] };
+export type Point = {
+  day: string;
+  label: string;
+  value: number | null;
+  /** Lines shown under the date on hover (e.g. "Holiday · Diwali"). */
+  notes?: string[];
+  /** A plain line shown under the date on hover (e.g. "15 of 20 marked · 75%"). */
+  detail?: string;
+};
 
-/** Counts per day (e.g. interactions logged). */
-export function DailyBars({ data, valueLabel, height = 220 }: { data: Point[]; valueLabel: string; height?: number }) {
+/**
+ * Counts per day (e.g. interactions logged). `max` fixes the top of the axis (e.g. the number of
+ * students); `showValues` prints each count above its bar (left out past 45 bars, where they'd overlap).
+ */
+export function DailyBars({
+  data,
+  valueLabel,
+  height = 220,
+  max,
+  showValues = false,
+}: {
+  data: Point[];
+  valueLabel: string;
+  height?: number;
+  max?: number;
+  showValues?: boolean;
+}) {
   const config = { value: { label: valueLabel, color: "var(--chart-1)" } } satisfies ChartConfig;
   const many = data.length > 45;
+  const labels = showValues && !many;
   return (
     <ChartContainer config={config} className="aspect-auto w-full" style={{ height }}>
-      {/* left 0, not -18: three-digit counts ("100") were cut to "00". */}
-      <BarChart data={data} margin={{ top: 8, right: 4, left: 0, bottom: 0 }} barCategoryGap={many ? 1 : 3}>
+      {/* left 0, not -18: three-digit counts ("100") were cut to "00". Room above the bars for their counts. */}
+      <BarChart data={data} margin={{ top: labels ? 22 : 8, right: 4, left: 0, bottom: 0 }} barCategoryGap={many ? 1 : 3}>
         <CartesianGrid vertical={false} strokeOpacity={0.5} />
         <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={6} minTickGap={18} interval="preserveStartEnd" />
-        <YAxis tickLine={false} axisLine={false} allowDecimals={false} width={40} />
+        <YAxis tickLine={false} axisLine={false} allowDecimals={false} width={40} domain={max ? [0, max] : undefined} />
         <ChartTooltip
           cursor={{ fill: "var(--muted)", opacity: 0.6 }}
           content={
@@ -36,10 +60,12 @@ export function DailyBars({ data, valueLabel, height = 220 }: { data: Point[]; v
               indicator="dot"
               // The day, then what the calendar says about it (holiday, exam, …), if anything.
               labelFormatter={(label, payload) => {
-                const notes = (payload?.[0]?.payload as Point | undefined)?.notes ?? [];
+                const point = payload?.[0]?.payload as Point | undefined;
+                const notes = point?.notes ?? [];
                 return (
                   <div className="flex flex-col gap-0.5">
                     <span>{label}</span>
+                    {point?.detail ? <span className="text-xs font-normal text-muted-foreground">{point.detail}</span> : null}
                     {notes.map((note) => (
                       <span key={note} className="max-w-56 text-xs font-medium text-warning">
                         {note}
@@ -51,7 +77,9 @@ export function DailyBars({ data, valueLabel, height = 220 }: { data: Point[]; v
             />
           }
         />
-        <Bar dataKey="value" fill="var(--color-value)" radius={[4, 4, 0, 0]} maxBarSize={28} />
+        <Bar dataKey="value" fill="var(--color-value)" radius={[4, 4, 0, 0]} maxBarSize={28}>
+          {labels ? <LabelList dataKey="value" position="top" offset={6} className="fill-foreground" fontSize={12} fontWeight={600} /> : null}
+        </Bar>
       </BarChart>
     </ChartContainer>
   );
