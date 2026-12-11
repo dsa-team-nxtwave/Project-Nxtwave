@@ -474,6 +474,26 @@ export async function slotPassedCount(user: SessionUser): Promise<number> {
 }
 
 /**
+ * Raised for the student by a staff member ("Request a student"), not by the student. Read through to_jsonb so it
+ * also works on a database without raised_by_staff_id yet (migration 20261213000001): there nothing matches.
+ */
+const RAISED_BY_STAFF_SQL = "(to_jsonb(q) ->> 'raised_by_staff_id') IS NOT NULL";
+
+/** Admins: requests SDIs raised for their students (in the admin's scope): how many in all, and how many still open. */
+export async function staffRaisedCount(user: SessionUser): Promise<{ total: number; open: number }> {
+  if (!requestsAvailable() || !isAdminRole(user.role)) return { total: 0, open: 0 };
+  const params: unknown[] = [];
+  const scope = scopeSql(user, "q", params);
+  params.push([...OPEN_STATUSES]);
+  const { rows } = await getDb().query<{ total: number; open: number }>(
+    `SELECT count(*)::int AS total, count(*) FILTER (WHERE q.status::text = ANY($${params.length}::text[]))::int AS open
+     FROM core.interaction_requests q WHERE ${scope} AND ${RAISED_BY_STAFF_SQL}`,
+    params,
+  );
+  return { total: rows[0]?.total ?? 0, open: rows[0]?.open ?? 0 };
+}
+
+/**
  * Admin / super admin table: server-side filters and paging. POC, Senior SDI, status, outcome,
  * approval and level each take one value or several, comma-separated ("requested,postponed"): any of
  * them matches. Different filters narrow each other.
@@ -490,6 +510,8 @@ export type AdminFilter = {
   hasFeedback?: "yes" | "no";
   level?: string;
   topic?: string;
+  /** "staff": an SDI raised it for the student; "student": the student raised it. */
+  raised?: string;
   q?: string;
   page?: number;
 };
@@ -533,6 +555,8 @@ export async function adminList(user: SessionUser, f: AdminFilter): Promise<{ ro
   anyOf(f.level, (v) => /^\d{1,2}$/.test(v), (p) => `q.level = ANY(${p}::smallint[])`);
   if (f.topic?.trim())
     add((p) => `EXISTS (SELECT 1 FROM core.interaction_request_topics t WHERE t.request_id = q.id AND (t.topic ILIKE ${p} OR t.subtopic ILIKE ${p}))`, `%${f.topic.trim()}%`);
+  if (f.raised === "staff") where.push(RAISED_BY_STAFF_SQL);
+  else if (f.raised === "student") where.push(`NOT ${RAISED_BY_STAFF_SQL}`);
   if (f.q?.trim()) add((p) => `(q.niat_id ILIKE ${p} OR s.full_name ILIKE ${p})`, `%${f.q.trim()}%`);
 
   const base = `FROM core.interaction_requests q JOIN core.students s ON s.niat_id = q.niat_id WHERE ${where.join(" AND ")}`;

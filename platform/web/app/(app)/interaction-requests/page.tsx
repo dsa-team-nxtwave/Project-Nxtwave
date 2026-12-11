@@ -45,6 +45,7 @@ import {
   staffChoices,
   type AdminFilter,
   staffRaiseOptions,
+  staffRaisedCount,
 } from "@nxtone/interactions-ui/requests/data";
 import { OpenRequestButton, OpenRequestOnLoad, QueueTab, RequestStatusPill } from "@nxtone/interactions-ui/requests/components/queue";
 import { SlotsPanel } from "@nxtone/interactions-ui/requests/components/slots";
@@ -159,10 +160,12 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   let approvals = 0;
   let passed = 0;
   let inactive = 0;
+  let bySdi = { total: 0, open: 0 };
   try {
     approvals = await pendingApprovalCount(viewer);
     passed = await slotPassedCount(viewer);
     inactive = await inactiveCount(viewer);
+    bySdi = await staffRaisedCount(viewer);
   } catch (error) {
     return (
       <>
@@ -182,8 +185,19 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
       <PageHeader
         title="Interaction Requests"
         actions={
-          approvals || passed || inactive ? (
+          approvals || passed || inactive || bySdi.total ? (
             <span className="flex flex-wrap items-center gap-2">
+              {bySdi.total ? (
+                <Link
+                  href={link({ tab: "all", raised: "staff" })}
+                  title="Requests SDIs raised for their students (Request a student)"
+                  className="rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <StatusPill tone="accent">
+                    {bySdi.total} requested by SDIs{bySdi.open ? ` · ${bySdi.open} open` : ""}
+                  </StatusPill>
+                </Link>
+              ) : null}
               {inactive ? (
                 <Link
                   href={link({ tab: "inactive" })}
@@ -487,6 +501,7 @@ async function AdminTable({ user, params, keepAll }: { user: SessionUser; params
     hasFeedback: one(params.feedback) === "yes" || one(params.feedback) === "no" ? (one(params.feedback) as "yes" | "no") : undefined,
     level: one(params.level),
     topic: one(params.topic),
+    raised: one(params.raised) === "staff" || one(params.raised) === "student" ? one(params.raised) : undefined,
     q: one(params.q),
     page: Number(one(params.page)) || 1,
   };
@@ -509,6 +524,7 @@ async function AdminTable({ user, params, keepAll }: { user: SessionUser; params
     feedback: f.hasFeedback ?? "",
     level: f.level ?? "",
     topic: f.topic?.trim() ?? "",
+    raised: f.raised ?? "",
     from: f.from ?? "",
     to: f.to ?? "",
   };
@@ -522,6 +538,7 @@ async function AdminTable({ user, params, keepAll }: { user: SessionUser; params
     response: [{ value: "yes", label: "Has a response" }, { value: "no", label: "No response yet" }],
     feedback: [{ value: "yes", label: "Has feedback" }, { value: "no", label: "No feedback" }],
     level: Array.from({ length: 8 }, (_, n) => ({ value: String(n), label: `Level ${n}` })),
+    raised: [{ value: "staff", label: "An SDI (for the student)" }, { value: "student", label: "The student" }],
   };
   const NAMES: Record<string, string> = {
     q: "Search",
@@ -534,6 +551,7 @@ async function AdminTable({ user, params, keepAll }: { user: SessionUser; params
     feedback: "Feedback",
     level: "Level",
     topic: "Topic",
+    raised: "Raised by",
     from: "From",
     to: "To",
   };
@@ -604,6 +622,7 @@ async function AdminTable({ user, params, keepAll }: { user: SessionUser; params
                 <>
                   {select("sdi", "POC (SDI)")}
                   {select("senior", "Senior SDI")}
+                  {select("raised", "Raised by")}
                 </>
               ))}
               {group("Status", (
@@ -677,7 +696,12 @@ async function AdminTable({ user, params, keepAll }: { user: SessionUser; params
             <tbody>
               {result.rows.map((r) => (
                 <tr key={r.id} className="hover:bg-surface-subtle">
-                  <td className="border-b border-muted py-2.5 pr-3 pl-5 whitespace-nowrap">{at(r.requestedAt)}</td>
+                  <td className="border-b border-muted py-2.5 pr-3 pl-5 whitespace-nowrap">
+                    {at(r.requestedAt)}
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      {r.raisedBy ? <StatusPill tone="accent">By SDI {r.raisedBy}</StatusPill> : "By the student"}
+                    </div>
+                  </td>
                   <td className="border-b border-muted px-3 py-2.5">
                     <span className="font-semibold">{r.studentName}</span>
                     <div className="text-xs text-muted-foreground tabular">{r.niatId}</div>
