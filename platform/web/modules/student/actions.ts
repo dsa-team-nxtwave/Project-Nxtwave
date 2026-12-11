@@ -84,5 +84,7 @@ export async function changeOwnPassword(_prev: PasswordState, formData: FormData
   const requestHeaders = await headers();
   const token = await createStudentSession(pool as never, student.niatId, { ip: clientIp(requestHeaders), userAgent: requestHeaders.get("user-agent") });
   (await cookies()).set(STUDENT_COOKIE, token, { ...studentCookieOptions, maxAge: STUDENT_SESSION_HOURS * 3600 });
-  redirect("/me");
+  // The form opens the student's page with a full page load (see PasswordForm), not redirect("/me"): the
+  // browser still remembered /me as "go to /me/password" from before, and showed this form a second time.
+  return { error: null, done: true };
 }

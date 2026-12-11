@@ -8,7 +8,7 @@ Date : 18 Nov 2026
 
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 import { Button } from "@/common/ui/button";
 import { changeOwnPassword, type PasswordState } from "@/modules/student/actions";
 
@@ -19,6 +19,21 @@ const input =
 /** firstTime: just signed in with the default or an issued password, so the current one isn't asked. */
 export function PasswordForm({ firstTime = false }: { firstTime?: boolean }) {
   const [state, action, pending] = useActionState<PasswordState, FormData>(changeOwnPassword, { error: null, done: false });
+  // Saved: open the student's page with a full load. An in-app redirect reused the browser's remembered
+  // "/me → choose your password" from before and asked for the password a second time.
+  useEffect(() => {
+    if (state.done) window.location.replace("/me");
+  }, [state.done]);
+  if (state.done) {
+    return (
+      <p role="status" className="rounded-lg bg-accent px-3 py-2.5 text-sm font-medium text-accent-strong">
+        Password saved. Opening your page…{" "}
+        <a href="/me" className="underline">
+          Continue
+        </a>
+      </p>
+    );
+  }
   return (
     <form action={action} className="flex flex-col gap-4">
       {firstTime ? null : (
