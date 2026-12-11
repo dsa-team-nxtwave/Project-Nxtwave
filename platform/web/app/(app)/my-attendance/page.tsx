@@ -35,12 +35,6 @@ const TARGET = 75;
 const MAX_DAYS = 180;
 /** Class days across the day-by-day grid (the latest ones). */
 const GRID_DAYS = 30;
-const BANDS = [
-  { label: "Below 60%", from: 0, to: 59 },
-  { label: "60–74%", from: 60, to: 74 },
-  { label: "75–89%", from: 75, to: 89 },
-  { label: "90–100%", from: 90, to: 100 },
-];
 
 const pctOf = (present: number, total: number) => (total ? Math.round((present / total) * 100) : null);
 
@@ -160,14 +154,6 @@ async function MyAttendance({ searchParams }: { searchParams: Promise<SearchPara
               height={260}
               max={students.length}
               showValues
-            />
-          </SectionCard>
-
-          <SectionCard title="Students by attendance" description="How many of your students are in each range">
-            <DailyBars
-              data={BANDS.map((b) => ({ day: b.label, label: b.label, value: marked.filter((r) => r.pct! >= b.from && r.pct! <= b.to).length }))}
-              valueLabel="Students"
-              height={240}
             />
           </SectionCard>
 

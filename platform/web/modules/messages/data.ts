@@ -291,6 +291,31 @@ export async function markRead(user: SessionUser, id: string, acknowledge: boole
   return { ok: true };
 }
 
+/** Every unread message of this person marked read at once (an acknowledgement still needs its own click). */
+export async function markAllRead(user: SessionUser): Promise<{ ok: true; count: number } | Fail> {
+  if (fromDb()) {
+    if (!/^\d+$/.test(user.id)) return { ok: true, count: 0 };
+    const { rows } = await getDb().query(
+      `UPDATE core.message_recipients SET delivered_at = COALESCE(delivered_at, now()), read_at = now()
+       WHERE staff_id = $1 AND read_at IS NULL RETURNING message_id`,
+      [user.id],
+    );
+    return { ok: true, count: rows.length };
+  }
+  const me = await meIn(user);
+  if (!me) return { ok: true, count: 0 };
+  const now = new Date().toISOString();
+  let count = 0;
+  for (const m of store()) {
+    const r = m.recipients.find((x) => x.id === me.id);
+    if (!r || r.readAt) continue;
+    r.deliveredAt ??= now;
+    r.readAt = now;
+    count++;
+  }
+  return { ok: true, count };
+}
+
 export type SentItem = Omit<Message, "recipients"> & {
   total: number;
   delivered: number;
