@@ -21,7 +21,7 @@ import { StatusBoard } from "@/modules/instructor-status/components/status-board
 export const metadata = { title: "Instructor Status" };
 
 /**
- * Instructor Status (Super Admins, Senior Instructors and staff given it in core.page_access: the nav entry, this
+ * Instructor Status (Super Admins, admins, Senior Instructors and staff given it in core.page_access: the nav entry, this
  * guard and the refresh action all check):
  * who is Available or Busy in each hall of a college, laid out as in the building.
  */

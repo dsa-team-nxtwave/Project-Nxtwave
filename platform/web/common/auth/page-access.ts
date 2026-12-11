@@ -9,7 +9,7 @@ Date : 08 Dec 2026
 import "server-only";
 import { cache } from "react";
 import { authMode } from "@/common/auth/config";
-import type { SessionUser } from "@/common/auth/roles";
+import { hasPanel, type SessionUser } from "@/common/auth/roles";
 import { getDb } from "@/common/db/pool";
 
 /*
@@ -30,8 +30,8 @@ export const pageGrants = cache(async (staffId: string): Promise<PageGrant[]> =>
   }
 });
 
-/** Instructor Status: Super Admins, Senior Instructors, and anyone given it (core.page_access). */
+/** Instructor Status: Super Admins, admins, Senior Instructors, and anyone given it (core.page_access). */
 export async function canSeeInstructorStatus(user: Pick<SessionUser, "id" | "role">): Promise<boolean> {
-  if (user.role === "owner" || user.role === "senior_instructor") return true;
+  if (hasPanel(user.role)) return true;
   return (await pageGrants(user.id)).includes("instructor_status");
 }

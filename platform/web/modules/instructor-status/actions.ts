@@ -14,7 +14,7 @@ import { loadStatus } from "./data";
 import type { StatusData } from "./types";
 
 /**
- * The Instructor Status page's refresh (every few seconds). Super Admins, Senior Instructors and staff given it
+ * The Instructor Status page's refresh (every few seconds). Super Admins, admins, Senior Instructors and staff given it
  * (core.page_access) only: anyone else gets nothing, even calling it directly.
  */
 export async function refreshStatus(college: string, date?: string): Promise<{ ok: true; data: StatusData } | { ok: false; error: string }> {
