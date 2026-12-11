@@ -60,6 +60,17 @@ export function CodingResults({ testId, testName, format, rows, canEdit }: { tes
     const s = scoreOf(r);
     return s !== null && s >= format.passMark ? "passed" : "below";
   };
+  // A pass mark of one question (10 marks, 10 per question solved): the outcome says how many were solved.
+  const perQuestion = format.passMark === 10;
+  const questions = Math.floor(max / 10);
+  const solvedOf = (r: CodingRow) => {
+    const s = scoreOf(r);
+    return s === null ? null : Math.floor(s / 10);
+  };
+  const outcomeText = (r: CodingRow) => {
+    const o = outcomeOf(r);
+    return perQuestion && (o === "passed" || o === "below") ? `Solved ${solvedOf(r)} of ${questions}` : OUTCOME_LABEL[o];
+  };
 
   // filters
   const [q, setQ] = useState("");
@@ -107,7 +118,8 @@ export function CodingResults({ testId, testName, format, rows, canEdit }: { tes
         case "level": return r.level;
         case "poc": return r.poc.toLowerCase();
         case "score": return scoreOf(r) ?? -1;
-        case "outcome": return ["passed", "below", "absent", "none"].indexOf(outcomeOf(r));
+        // Questions solved (absent, then no result, below 0 solved), or pass / below / absent / none.
+        case "outcome": return perQuestion ? (solvedOf(r) ?? (outcomeOf(r) === "absent" ? -1 : -2)) : ["passed", "below", "absent", "none"].indexOf(outcomeOf(r));
         default: {
           const v = r.result?.present ? r.result.values[sort.key.slice(2)] : null;
           return typeof v === "number" ? v : v === null || v === undefined ? "~" : String(v);
@@ -166,7 +178,7 @@ export function CodingResults({ testId, testName, format, rows, canEdit }: { tes
     const lines = filtered.map((r) => [
       r.niatId, r.name, r.college, r.batch ?? "", `Level ${r.level}`, r.poc,
       ...shown.map((f) => (r.result?.present ? valueText(f, r.result.values[f.id]) : "")),
-      scoreOf(r) ?? "", OUTCOME_LABEL[outcomeOf(r)],
+      scoreOf(r) ?? "", outcomeText(r),
     ]);
     const esc = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
     const blob = new Blob([[head, ...lines].map((l) => l.map(esc).join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
@@ -286,7 +298,7 @@ export function CodingResults({ testId, testName, format, rows, canEdit }: { tes
                   </Th>
                 ))}
                 {marks.length > 1 ? <Th k="score" right>Total /{max}</Th> : null}
-                <Th k="outcome">Outcome</Th>
+                <Th k="outcome">{perQuestion ? "Solved" : "Outcome"}</Th>
                 {canEdit ? <th scope="col" className="border-b border-border px-3 py-2"><span className="sr-only">Edit</span></th> : null}
               </tr>
             </thead>
@@ -342,7 +354,7 @@ export function CodingResults({ testId, testName, format, rows, canEdit }: { tes
                           </td>
                         ))}
                         {marks.length > 1 ? <td className="border-b border-muted px-3 py-2 text-right font-semibold tabular">{scoreOf(r) ?? "—"}</td> : null}
-                        <td className={cn("border-b border-muted px-3 py-2 font-semibold", OUTCOME_TONE[o])}>{OUTCOME_LABEL[o]}</td>
+                        <td className={cn("border-b border-muted px-3 py-2 font-semibold", OUTCOME_TONE[o])}>{outcomeText(r)}</td>
                         {canEdit ? (
                           <td className="border-b border-muted px-3 py-1.5 text-right">
                             <Button type="button" variant="ghost" className="h-8" disabled={pending || (editing !== null && !isEditing)} onClick={() => startEdit(r)} aria-label={`Edit ${r.name}'s result`}>
