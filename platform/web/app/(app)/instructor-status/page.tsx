@@ -18,7 +18,7 @@ import type { SearchParamsRecord } from "@/common/lib/url";
 import { loadStatus } from "@/modules/instructor-status/data";
 import { StatusBoard } from "@/modules/instructor-status/components/status-board";
 
-export const metadata = { title: "Instructor Status" };
+export const metadata = { title: "Instructor Availability Status" };
 
 /**
  * Instructor Status (Super Admins, admins, Senior Instructors and staff given it in core.page_access: the nav entry, this
@@ -34,7 +34,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
   const college = typeof params.college === "string" ? params.college : "BITS";
   const date = typeof params.date === "string" ? params.date : undefined;
   const data = await loadStatus(college, date);
-  if (!data) return <EmptyState title="Instructor Status needs the database" description="Sign-in and data come from the database; it isn't connected here." />;
+  if (!data) return <EmptyState title="Instructor Availability Status needs the database" description="Sign-in and data come from the database; it isn't connected here." />;
   if (!data.colleges.length) return <EmptyState title="No halls yet" description="Halls and their POCs come from the hall sheet (core.hall_staff), which is empty here." />;
   return <StatusBoard initial={data} />;
 }
@@ -42,7 +42,7 @@ async function Content({ searchParams }: { searchParams: Promise<SearchParamsRec
 export default function InstructorStatusPage({ searchParams }: PageProps<"/instructor-status">) {
   return (
     <>
-      <PageHeader title="Instructor Status" />
+      <PageHeader title="Instructor Availability Status" />
       <Suspense fallback={<Skeleton className="h-[560px] rounded-xl" />}>
         <Content searchParams={searchParams} />
       </Suspense>

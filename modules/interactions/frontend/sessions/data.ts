@@ -146,7 +146,7 @@ export async function cancelSession(user: SessionUser, sessionId: string, reason
   const row = rows[0];
   if (!row) return { ok: false, error: "This interaction isn't in progress any more." };
   if (row.staff_id !== me && !(await canSeeInstructorStatus(user)))
-    return { ok: false, error: "Only the instructor (or someone with Instructor Status) can cancel this interaction." };
+    return { ok: false, error: "Only the instructor (or someone with Instructor Availability Status) can cancel this interaction." };
   // Already saved (in another tab): it is complete, not cancelled.
   if (await logSaved(row.interaction_id)) {
     await completeSession(sessionId);

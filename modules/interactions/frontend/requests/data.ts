@@ -683,7 +683,7 @@ export async function getRequest(user: SessionUser, id: string): Promise<Request
   if (allowed.reassignReason && !user.viewedBy && can("reassign", item.status) && !allowed.reassignTo.length) {
     const hall = await studentHall(db, item.niatId);
     allowed.reassignHint = hall
-      ? `No Support POC is listed for ${hall} (see Instructor Status). An admin adds one in Staff; until then, ask your Senior SDI to hand it over.`
+      ? `No Support POC is listed for ${hall} (see Instructor Availability Status). An admin adds one in Staff; until then, ask your Senior SDI to hand it over.`
       : "This student has no hall on record, so there is no Support POC to hand it to. Ask your Senior SDI to hand it over.";
   }
   return {

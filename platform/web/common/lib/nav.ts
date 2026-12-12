@@ -96,7 +96,7 @@ export const NAV: NavSection[] = [
       { href: "/admin/student-access", label: "Student Access", icon: "studentkey", roles: STUDENT_ACCESS },
       { href: "/admin/curriculum", label: "Question Bank", icon: "curriculum", roles: PANEL },
       // Who is Available or Busy in each hall: Super Admins, admins, Senior SDIs, and staff given it (core.page_access).
-      { href: "/instructor-status", label: "Instructor Status", icon: "status", roles: PANEL, grant: "instructor_status" },
+      { href: "/instructor-status", label: "Instructor Availability Status", icon: "status", roles: PANEL, grant: "instructor_status" },
       // Senior SDIs message their own team.
       { href: "/admin/messages", label: "Messages", icon: "messages", roles: PANEL },
       // Regular classes: hall attendance (the attendance service). Extra classes: Titan / Platinum / Diamond (modules/extra-classes).
