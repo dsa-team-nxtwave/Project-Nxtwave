@@ -9,9 +9,10 @@ Date : 04 Dec 2026
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { SearchField } from "@/common/components/search-field";
+import { isStaleDeploy, readDraft, STALE_DEPLOY_TEXT, writeDraft } from "@/common/lib/stale-deploy";
 import { cn } from "@/common/lib/utils";
 import { Button } from "@/common/ui/button";
 import { saveClassAction } from "@/modules/extra-classes/actions";
@@ -24,6 +25,10 @@ const CHOICES: { value: Mark; label: string; on: string }[] = [
   { value: "P", label: "Present", on: "bg-emerald-600 text-white dark:bg-emerald-500 dark:text-emerald-950" },
   { value: "A", label: "Absent", on: "bg-red-600 text-white dark:bg-red-400 dark:text-red-950" },
 ];
+/** Unsaved marks kept in this tab, so a reload (say, after NxtOne is updated) brings them back. */
+const DRAFT_KEY = "nxtone:extra-class-draft";
+type Draft = { batch: number; date: string; marks: Record<string, Mark> };
+
 const CHIP_NONE = "inline-flex h-6 shrink-0 items-center rounded-md border border-border bg-muted px-2 text-xs font-semibold text-muted-foreground";
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
@@ -86,21 +91,51 @@ export function MarkSheet({
       else next[id] = mark;
       return next;
     });
+  // After a reload: bring back this batch and day's unsaved marks.
+  useEffect(() => {
+    const draft = readDraft<Draft>(DRAFT_KEY);
+    if (!draft || draft.batch !== batch || draft.date !== date || !canEdit) return;
+    const ids = new Set(students.map((s) => s.niatId));
+    const kept = Object.fromEntries(Object.entries(draft.marks).filter(([id, m]) => ids.has(id) && (m === "P" || m === "A")));
+    if (!students.some((s) => kept[s.niatId] !== start[s.niatId])) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- runs once, after hydration (tab storage is browser-only)
+    setMarks(kept);
+    toast.info("Brought back your unsaved marks from before the page reloaded. Check them, then Save.");
+    // Only on opening this batch and day (the sheet is remounted for each).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Keep unsaved marks in this tab; saving or undoing them clears it.
+  useEffect(() => {
+    if (canEdit) writeDraft<Draft>(DRAFT_KEY, dirty ? { batch, date, marks } : null);
+  }, [canEdit, dirty, batch, date, marks]);
+
   const restAbsent = () => setMarks((m) => Object.fromEntries(students.map((s) => [s.niatId, m[s.niatId] ?? "A"])));
 
   function save() {
     startTransition(async () => {
-      const result = await saveClassAction({
-        batch,
-        date,
-        present: students.filter((s) => marks[s.niatId] === "P").map((s) => s.niatId),
-        absent: students.filter((s) => marks[s.niatId] === "A").map((s) => s.niatId),
-        version: saved?.version ?? null,
-      });
+      let result: Awaited<ReturnType<typeof saveClassAction>>;
+      try {
+        result = await saveClassAction({
+          batch,
+          date,
+          present: students.filter((s) => marks[s.niatId] === "P").map((s) => s.niatId),
+          absent: students.filter((s) => marks[s.niatId] === "A").map((s) => s.niatId),
+          version: saved?.version ?? null,
+        });
+      } catch (error) {
+        if (isStaleDeploy(error)) {
+          toast.error(`${STALE_DEPLOY_TEXT} Reload the page: your marks stay, then Save again.`, {
+            duration: Infinity,
+            action: { label: "Reload page", onClick: () => window.location.reload() },
+          });
+        } else toast.error("Couldn't save. Your marks are still here; try again.");
+        return;
+      }
       if (!result.ok) {
         toast.error(result.error);
         return;
       }
+      writeDraft(DRAFT_KEY, null);
       toast.success(result.message ?? "Saved.");
       router.refresh();
     });

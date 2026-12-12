@@ -23,6 +23,7 @@ import { saveAttendanceAction } from "@nxtone/attendance-ui/actions";
 import { LoadError, STICKY_ACTION_BAR } from "@nxtone/attendance-ui/components/states";
 import type { Mark, SheetRow } from "@nxtone/attendance-ui/types";
 import { searchMatcher } from "@/common/lib/search";
+import { isStaleDeploy, readDraft, STALE_DEPLOY_TEXT, writeDraft } from "@/common/lib/stale-deploy";
 import { cn } from "@/common/lib/utils";
 
 const control =
@@ -74,7 +75,11 @@ function inTab(r: SheetRow, tab: Tab) {
   return tab === "present" ? r.status === "P" : tab === "absent" ? r.status === "A" : r.status === null;
 }
 
-type Notice = { kind: "ok" | "error"; text: string; rows?: string[] } | null;
+type Notice = { kind: "ok" | "error"; text: string; rows?: string[]; reload?: boolean } | null;
+
+/** Unsaved marks kept in this tab, so a reload (say, after NxtOne is updated) brings them back. */
+const DRAFT_KEY = "nxtone:hall-sheet-draft";
+type Draft = { hall: string; date: string; edits: Record<string, "P" | "A"> };
 
 /** Per-row refusals from a failed save, whichever way it was saved. */
 function refusedRows(details: unknown): string[] {
@@ -169,13 +174,50 @@ export function HallSheet({
     return [...by.entries()].sort((a, b) => b[1].last.localeCompare(a[1].last));
   })();
 
-  // Warn before leaving with unsaved marks.
+  // Warn before leaving with unsaved marks (not when reloading on purpose: the marks are kept for the reload).
+  const reloading = useRef(false);
   useEffect(() => {
     if (!dirty) return;
-    const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!reloading.current) event.preventDefault();
+    };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
+
+  // A draft from before a reload: its date is opened, and its marks come back once that day's sheet loads for its
+  // hall. Until then (null = nothing to restore) the stored draft is left alone.
+  const pendingDraft = useRef<Draft | null>(null);
+  useEffect(() => {
+    const draft = readDraft<Draft>(DRAFT_KEY);
+    if (!draft || (urlHall !== undefined && urlHall !== draft.hall)) return;
+    pendingDraft.current = draft;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- runs once, after hydration (tab storage is browser-only)
+    setDate(draft.date);
+    // Only on opening the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const draft = pendingDraft.current;
+    if (!draft || !sheet.data || date !== draft.date || selectedHall !== draft.hall) return;
+    pendingDraft.current = null;
+    const countedIds = new Set(sheet.data.students.filter((r) => r.counted).map((r) => r.niat_id));
+    const kept = Object.fromEntries(Object.entries(draft.edits).filter(([id, m]) => countedIds.has(id) && (m === "P" || m === "A")));
+    const n = Object.keys(kept).length;
+    if (!n) return;
+    setEdits(kept);
+    setNotice({ kind: "ok", text: `Brought back your ${n} unsaved mark${n === 1 ? "" : "s"} from before the page reloaded. Check them, then Save.` });
+  }, [sheet.data, date, selectedHall]);
+  // Keep the unsaved marks in this tab; saving, undoing or switching clears them.
+  useEffect(() => {
+    if (pendingDraft.current || selectedHall === undefined) return;
+    writeDraft<Draft>(DRAFT_KEY, Object.keys(edits).length ? { hall: selectedHall, date, edits } : null);
+  }, [edits, date, selectedHall]);
+
+  function reloadKeepingMarks() {
+    reloading.current = true;
+    window.location.reload();
+  }
 
   const save = useMutation({
     mutationFn: async () => {
@@ -201,11 +243,19 @@ export function HallSheet({
       await queryClient.invalidateQueries({ queryKey: ["attendance"] });
     },
     onError: (error) =>
-      setNotice({
-        kind: "error",
-        text: error instanceof Error ? error.message : "Couldn't save. Your marks are still here; try again.",
-        rows: error instanceof SaveError ? error.rows : [],
-      }),
+      setNotice(
+        isStaleDeploy(error)
+          ? {
+              kind: "error",
+              text: `${STALE_DEPLOY_TEXT} Reload the page: your ${changed.length} unsaved mark${changed.length === 1 ? " stays" : "s stay"}, then Save again.`,
+              reload: true,
+            }
+          : {
+              kind: "error",
+              text: error instanceof Error ? error.message : "Couldn't save. Your marks are still here; try again.",
+              rows: error instanceof SaveError ? error.rows : [],
+            },
+      ),
   });
 
   function setHallInUrl(hall: string) {
@@ -226,6 +276,7 @@ export function HallSheet({
   }
 
   function doSwitch(next: { hall?: string; date?: string }) {
+    pendingDraft.current = null;
     setEdits({});
     setNotice(null);
     setActive(0);
@@ -284,6 +335,11 @@ export function HallSheet({
     notice ? (
       <div role={notice.kind === "error" ? "alert" : "status"} className={notice.kind === "ok" ? NOTICE.ok : NOTICE.error}>
         <p>{notice.text}</p>
+        {notice.reload ? (
+          <Button type="button" size="sm" className="mt-2" onClick={reloadKeepingMarks}>
+            Reload page
+          </Button>
+        ) : null}
         {notice.rows?.length ? (
           <ul
             className={cn("mt-1 list-disc pl-5 text-xs", inBar && "max-h-28 overflow-y-auto pr-1")}
